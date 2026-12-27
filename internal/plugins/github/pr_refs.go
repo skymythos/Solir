@@ -12,6 +12,8 @@ import (
 	"strings"
 )
 
+const pullRequestPathFields = 4
+
 var (
 	shorthandPRPattern = regexp.MustCompile(`([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)`)
 	urlPRPattern       = regexp.MustCompile(`https?://[^\s<>"'()]+/pull/[0-9]+[^\s<>"'()]*`)
@@ -53,7 +55,7 @@ func parsePRURL(raw string) (PRRef, error) {
 		return PRRef{}, errors.New("invalid pull request URL")
 	}
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if len(parts) < 4 || parts[2] != "pull" {
+	if len(parts) < pullRequestPathFields || parts[2] != "pull" {
 		return PRRef{}, errors.New("URL is not a pull request path")
 	}
 	num, err := strconv.Atoi(parts[3])

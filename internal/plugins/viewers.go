@@ -21,12 +21,26 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
+const (
+	maxViewers          = 24
+	maxViewerTitleBytes = 120
+	maxViewerExtensions = 64
+	maxViewerInputBytes = 128 << 20
+	maxViewerColumns    = 256
+	maxViewerCells      = 120000
+)
+
 var ErrViewer = errors.New("file viewer unavailable")
 var ErrViewerContent = errors.New("invalid or oversized viewer output")
 var viewerName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
 var viewerExtension = regexp.MustCompile(`^\.[a-z0-9][a-z0-9_+-]{0,30}$`)
 
 const viewerLimit = 2 << 20
+const viewerExecutionLimit = 6 * time.Second
+
+func viewerContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, viewerExecutionLimit)
+}
 
 func newViewerEpoch(manifest PluginManifest) string {
 	if len(manifest.Viewers) == 0 {
@@ -43,7 +57,7 @@ func normalizeViewers(list []FileViewer, manifest PluginManifest) ([]FileViewer,
 	if len(list) == 0 {
 		return nil, nil
 	}
-	if len(list) > 24 || manifest.WorkerEntrypoint == "" || len(manifest.WorkerSHA256) != 64 || !slices.Contains(manifest.Capabilities, "file_viewer") {
+	if len(list) > maxViewers || manifest.WorkerEntrypoint == "" || len(manifest.WorkerSHA256) != 64 || !slices.Contains(manifest.Capabilities, "file_viewer") {
 		return nil, ErrViewer
 	}
 	if len(manifest.Panels) > 0 && !permitsViewerPanel(manifest) {
@@ -63,10 +77,10 @@ func normalizeViewers(list []FileViewer, manifest PluginManifest) ([]FileViewer,
 }
 
 func validViewer(v FileViewer) bool {
-	if !viewerName.MatchString(v.ID) || strings.TrimSpace(v.Title) == "" || containsControlChars(v.Title) || len(v.Title) > 120 {
+	if !viewerName.MatchString(v.ID) || strings.TrimSpace(v.Title) == "" || containsControlChars(v.Title) || len(v.Title) > maxViewerTitleBytes {
 		return false
 	}
-	if !slices.Contains([]string{"text", "json", "csv", "tsv", "table"}, v.Format) || len(v.Extensions) == 0 || len(v.Extensions) > 64 {
+	if !slices.Contains([]string{"text", "json", "csv", "tsv", "table"}, v.Format) || len(v.Extensions) == 0 || len(v.Extensions) > maxViewerExtensions {
 		return false
 	}
 	for _, extension := range v.Extensions {
@@ -171,7 +185,7 @@ func (r *Registry) viewerBinary(m PluginManifest) (string, error) {
 		return "", ErrViewer
 	}
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 128<<20 {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxViewerInputBytes {
 		return "", ErrViewer
 	}
 	if err := verifyWorkerSHA256(path, m.WorkerSHA256); err != nil {
@@ -190,7 +204,7 @@ func (r *Registry) ViewFile(ctx context.Context, key, extension string, content 
 	if err != nil {
 		return "", "", err
 	}
-	lifetime, cancel := context.WithTimeout(ctx, 6*time.Second)
+	lifetime, cancel := viewerContext(ctx)
 	defer cancel()
 	proc, err := sandbox.StartOffline(lifetime, tool)
 	if err != nil {
@@ -254,7 +268,7 @@ func viewerRows(format string, data []byte) ([][]string, error) {
 		if errors.Is(err, io.EOF) {
 			return rows, nil
 		}
-		if err != nil || len(row) > 256 || (len(rows)+1)*len(row) > 120000 {
+		if err != nil || len(row) > maxViewerColumns || (len(rows)+1)*len(row) > maxViewerCells {
 			return nil, ErrViewerContent
 		}
 		rows = append(rows, row)
@@ -266,7 +280,7 @@ func viewerTable(format string, data []byte) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	if len(rows) == 0 || len(rows[0]) == 0 || len(rows[0]) > 256 || len(rows)*len(rows[0]) > 120000 {
+	if len(rows) == 0 || len(rows[0]) == 0 || len(rows[0]) > maxViewerColumns || len(rows)*len(rows[0]) > maxViewerCells {
 		return "", "", ErrViewerContent
 	}
 	for _, row := range rows {

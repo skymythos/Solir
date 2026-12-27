@@ -6,15 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
+	"github.com/SkyMythos-ai/skybot/internal/plugins/im"
 )
+
+const refreshMargin = 2 * time.Minute
 
 const (
 	PluginID                = "solir.dingtalk"
@@ -23,93 +25,46 @@ const (
 	maxResponseBytes        = 2 << 20
 )
 
-type Client struct {
-	HTTPClient *http.Client
-	BaseURL    string
-
-	tokenMu     sync.Mutex
-	cachedToken string
-	tokenExpiry time.Time
-	cachedKey   string
-}
+type Client im.Client
 
 func NewClient(baseURL string) *Client {
-	return &Client{
-		BaseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		HTTPClient: plugins.NewIMClient(),
-	}
-}
-
-func ValidateBaseURL(raw string) (string, error) {
-	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
-	if trimmed == "" {
-		return DefaultAPIBase, nil
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil || u.Hostname() == "" {
-		return "", fmt.Errorf("invalid dingtalk base URL %q", raw)
-	}
-	if u.Scheme != "https" && u.Scheme != "http" {
-		return "", fmt.Errorf("unsupported dingtalk base URL scheme %q", u.Scheme)
-	}
-	return strings.TrimRight(u.String(), "/"), nil
-}
-
-func (c *Client) SetBaseURL(base string) {
-	c.tokenMu.Lock()
-	c.BaseURL = strings.TrimRight(strings.TrimSpace(base), "/")
-	c.cachedToken = ""
-	c.tokenExpiry = time.Time{}
-	c.tokenMu.Unlock()
+	return (*Client)(im.NewClient(baseURL))
 }
 
 func (c *Client) AccessToken(ctx context.Context, clientID, clientSecret string) (string, error) {
-	key := clientID + "\x00" + clientSecret
-	c.tokenMu.Lock()
-	if c.cachedToken != "" && c.cachedKey == key && time.Now().Before(c.tokenExpiry) {
-		tok := c.cachedToken
-		c.tokenMu.Unlock()
-		return tok, nil
-	}
-	base := c.BaseURL
-	c.tokenMu.Unlock()
+	return c.Token(ctx, clientID, clientSecret, c.requestAccessToken)
+}
 
+func (c *Client) requestAccessToken(ctx context.Context, base, clientID, clientSecret string) (string, time.Duration, error) {
 	raw, err := c.postJSON(ctx, base+"/v1.0/oauth2/accessToken", nil, map[string]string{
 		"appKey":    clientID,
 		"appSecret": clientSecret,
 	})
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	var resp struct {
 		AccessToken string `json:"accessToken"`
 		ExpireIn    int64  `json:"expireIn"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	tok := strings.TrimSpace(resp.AccessToken)
 	if tok == "" {
-		return "", errors.New("dingtalk accessToken missing")
+		return "", 0, errors.New("dingtalk accessToken missing")
 	}
 	ttl := time.Duration(resp.ExpireIn) * time.Second
-	if ttl <= 2*time.Minute {
+	if ttl <= refreshMargin {
 		ttl = time.Hour
 	} else {
-		ttl -= 2 * time.Minute
+		ttl -= refreshMargin
 	}
-	c.tokenMu.Lock()
-	c.cachedToken = tok
-	c.cachedKey = key
-	c.tokenExpiry = time.Now().Add(ttl)
-	c.tokenMu.Unlock()
-	return tok, nil
+	return tok, ttl, nil
 }
 
 func (c *Client) OpenStreamConnection(ctx context.Context, clientID, clientSecret string) (string, error) {
-	c.tokenMu.Lock()
-	base := c.BaseURL
-	c.tokenMu.Unlock()
+	base := c.Base()
 
 	raw, err := c.postJSON(ctx, base+"/v1.0/gateway/connections/open", nil, map[string]any{
 		"clientId":     clientID,
@@ -142,53 +97,33 @@ func (c *Client) OpenStreamConnection(ctx context.Context, clientID, clientSecre
 }
 
 func (c *Client) SendGroupText(ctx context.Context, clientID, clientSecret, chatID, text string) (string, error) {
-	tok, err := c.AccessToken(ctx, clientID, clientSecret)
-	if err != nil {
-		return "", err
-	}
-	paramBytes, err := json.Marshal(map[string]string{"content": text})
-	if err != nil {
-		return "", err
-	}
-	c.tokenMu.Lock()
-	base := c.BaseURL
-	c.tokenMu.Unlock()
-
-	headers := http.Header{"x-acs-dingtalk-access-token": []string{tok}}
-	raw, err := c.postJSON(ctx, base+"/v1.0/robot/groupMessages/send", headers, map[string]any{
-		"openConversationId": strings.TrimSpace(chatID),
-		"robotCode":          clientID,
-		"msgKey":             "sampleText",
-		"msgParam":           string(paramBytes),
-	})
-	if err != nil {
-		return "", err
-	}
-	return extractProcessQueryKey(raw), nil
+	return c.sendGroup(ctx, clientID, clientSecret, chatID, "sampleText", map[string]string{"content": text})
 }
 
 func (c *Client) SendGroupActionCard(ctx context.Context, clientID, clientSecret, chatID string, card map[string]any) (string, error) {
+	return c.sendGroup(ctx, clientID, clientSecret, chatID, "sampleActionCard6", card)
+}
+
+func (c *Client) sendGroup(ctx context.Context, clientID, clientSecret, chatID, key string, payload any) (string, error) {
+	base := c.Base()
 	tok, err := c.AccessToken(ctx, clientID, clientSecret)
 	if err != nil {
 		return "", err
 	}
-	paramBytes, err := json.Marshal(card)
+	if base != c.Base() {
+		return "", errors.New("dingtalk endpoint changed during send")
+	}
+	params, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
 	}
-	c.tokenMu.Lock()
-	base := c.BaseURL
-	c.tokenMu.Unlock()
-
 	headers := http.Header{"x-acs-dingtalk-access-token": []string{tok}}
-	raw, err := c.postJSON(ctx, base+"/v1.0/robot/groupMessages/send", headers, map[string]any{
-		"openConversationId": strings.TrimSpace(chatID),
-		"robotCode":          clientID,
-		"msgKey":             "sampleActionCard6",
-		"msgParam":           string(paramBytes),
-		"msgtype":            "actionCard",
-		"actionCard":         card,
-	})
+	body := map[string]any{"openConversationId": strings.TrimSpace(chatID), "robotCode": clientID, "msgKey": key, "msgParam": string(params)}
+	if key == "sampleActionCard6" {
+		body["msgtype"] = "actionCard"
+		body["actionCard"] = payload
+	}
+	raw, err := c.postJSON(ctx, base+"/v1.0/robot/groupMessages/send", headers, body)
 	if err != nil {
 		return "", err
 	}
@@ -258,7 +193,7 @@ func (c *Client) postJSON(ctx context.Context, endpoint string, headers http.Hea
 	if err != nil {
 		return nil, err
 	}
-	if status < 200 || status >= 300 {
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
 		return nil, fmt.Errorf("dingtalk http %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	return raw, nil

@@ -16,6 +16,11 @@ import (
 )
 
 const (
+	githubPollNow    = "poll_now"
+	githubSyncMerged = "sync_merged"
+)
+
+const (
 	PluginID            = "solir.github"
 	KeychainRefPAT      = "solir.plugin.github.pat"
 	defaultPollInterval = 90 * time.Second
@@ -214,7 +219,7 @@ func (r *Runtime) Status(cfg map[string]string, getSecret func(string) (string, 
 
 func (r *Runtime) HandleAction(ctx context.Context, panelID, action, _ string) (*clefpb.PluginActionResponse, error) {
 	switch strings.TrimSpace(action) {
-	case "poll_now", "sync_merged":
+	case githubPollNow, githubSyncMerged:
 		changed, err := r.PollOnce(ctx)
 		if err != nil {
 			return &clefpb.PluginActionResponse{

@@ -13,6 +13,15 @@ import (
 	"time"
 )
 
+const maxRedirects = 5
+
+const (
+	githubCompleted = "COMPLETED"
+	githubMerged    = "MERGED"
+)
+
+const apiRequestLimit = 20 * time.Second
+
 const maxResponseBytes = 4 << 20
 
 type ViewerInfo struct {
@@ -71,7 +80,7 @@ type Client struct {
 func NewClient() *Client {
 	return &Client{
 		HTTPClient: &http.Client{
-			Timeout:       20 * time.Second,
+			Timeout:       apiRequestLimit,
 			Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment},
 			CheckRedirect: sameOriginRedirectGuard,
 		},
@@ -79,7 +88,7 @@ func NewClient() *Client {
 }
 
 func sameOriginRedirectGuard(req *http.Request, via []*http.Request) error {
-	if len(via) >= 5 {
+	if len(via) >= maxRedirects {
 		return errors.New("stopped after 5 redirects")
 	}
 	if len(via) == 0 || via[0].URL == nil || req.URL == nil {
@@ -149,7 +158,7 @@ func (c *Client) doREST(ctx context.Context, method, fullURL, token string, reqB
 	if err != nil {
 		return err
 	}
-	if status < 200 || status >= 300 {
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
 		return fmt.Errorf("github HTTP %d: %s", status, strings.TrimSpace(string(body)))
 	}
 	if out == nil || len(bytes.TrimSpace(body)) == 0 {
@@ -278,7 +287,7 @@ func mapGQLCheck(name, status, conclusion, detailsURL, ctxName, ctxState, target
 	if name != "" {
 		return PRCheck{Name: name, Status: status, Conclusion: conclusion, DetailsURL: detailsURL}
 	}
-	return PRCheck{Name: ctxName, Status: "COMPLETED", Conclusion: ctxState, DetailsURL: targetURL}
+	return PRCheck{Name: ctxName, Status: githubCompleted, Conclusion: ctxState, DetailsURL: targetURL}
 }
 
 func (c *Client) getPRStatusREST(ctx context.Context, ref PRRef, token string) (PRStatus, error) {
@@ -302,7 +311,7 @@ func (c *Client) getPRStatusREST(ctx context.Context, ref PRRef, token string) (
 	}
 	state := strings.ToUpper(raw.State)
 	if raw.Merged {
-		state = "MERGED"
+		state = githubMerged
 	}
 	st := PRStatus{
 		URL:       fallbackString(raw.HTMLURL, ref.URL),

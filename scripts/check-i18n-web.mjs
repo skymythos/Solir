@@ -117,14 +117,13 @@ export function webAudit(catalogs, errors) {
     }
     visit(ast, new Map([["t", "web"]]));
   }
-  function collectPluginFields(file, source) {
-    const fields = /^[ \t]*(?:LabelKey|DescriptionKey):[ \t]*"([^"\n]+)"/gm;
-    for (const [, key] of source.matchAll(fields)) {
+  function collectPluginFields(plugin, keys) {
+    for (const key of keys) {
       if (!Object.hasOwn(catalogs.web, key)) {
-        errors.push("[Web] " + file + " Unknown translation " + key);
+        errors.push("[Web] " + plugin + " Unknown translation " + key);
         continue;
       }
-      if (placeholders(catalogs.web[key]).length) errors.push("[Web] " + file + " Unexpected placeholder for " + key);
+      if (placeholders(catalogs.web[key]).length) errors.push("[Web] " + plugin + " Unexpected placeholder for " + key);
       unused.delete(key);
     }
   }

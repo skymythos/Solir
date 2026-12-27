@@ -7,13 +7,15 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
-	"time"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
-	"github.com/SkyMythos-ai/skybot/internal/ws"
 	"github.com/coder/websocket"
 )
+
+const frameSystem = "SYSTEM"
+
+const sessionRefused = "REFUSED"
 
 var (
 	errReconnectRequested = errors.New("dingtalk peer requested reconnect")
@@ -30,71 +32,20 @@ type streamFrame struct {
 	Data json.RawMessage `json:"data"`
 }
 
-func (r *Runtime) runWSLoop(ctx context.Context) {
-	backoff := time.Second
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-		wasConnected := r.runWSSession(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-		if wasConnected {
-			backoff = time.Second
-		}
-		timer := time.NewTimer(backoff)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-		if backoff < 30*time.Second {
-			backoff *= 2
-		}
-	}
-}
-
 func (r *Runtime) runWSSession(ctx context.Context) bool {
-	clientID, clientSecret, ok := r.credentials()
+	clientID, clientSecret, ok := r.session.Credentials()
 	if !ok {
-		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_UNCONFIGURED, "", "")
+		r.session.SetStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_UNCONFIGURED, "", "")
 		return false
 	}
-	wsURL, err := r.client.OpenStreamConnection(ctx, clientID, clientSecret)
+	wsURL, err := r.cfg.Client.OpenStreamConnection(ctx, clientID, clientSecret)
 	if err != nil {
-		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, clientID, err.Error())
+		r.session.SetStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, clientID, err.Error())
 		return false
 	}
-	conn, _, err := ws.Dial(ctx, wsURL, nil, r.client.HTTPClient.Transport)
-	if err != nil {
-		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, clientID, err.Error())
-		return false
-	}
-	defer func() {
-		if cErr := conn.CloseNow(); cErr != nil {
-			slog.Debug("dingtalk ws close error", "err", cErr)
-		}
-	}()
-
-	r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_CONNECTED, clientID, "")
-	for {
-		kind, raw, err := conn.Read(ctx)
-		if err != nil {
-			if ctx.Err() == nil {
-				r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_DISCONNECTED, clientID, err.Error())
-			}
-			return true
-		}
-		if kind != websocket.MessageText {
-			continue
-		}
-
-		if fErr := r.handleStreamFrame(ctx, conn, raw); errors.Is(fErr, errReconnectRequested) {
-			return true
-		}
-	}
+	return r.session.RunTextSocket(ctx, r.cfg.Client.HTTPClient.Transport, wsURL, clientID, func(ctx context.Context, conn *websocket.Conn, raw []byte) bool {
+		return errors.Is(r.handleStreamFrame(ctx, conn, raw), errReconnectRequested)
+	})
 }
 
 func (r *Runtime) handleStreamFrame(ctx context.Context, conn *websocket.Conn, payload []byte) error {
@@ -102,11 +53,11 @@ func (r *Runtime) handleStreamFrame(ctx context.Context, conn *websocket.Conn, p
 	if err := json.Unmarshal(payload, &frame); err != nil {
 		return err
 	}
-	if strings.EqualFold(frame.Type, "SYSTEM") {
+	if strings.EqualFold(frame.Type, frameSystem) {
 		return handleSystemFrame(ctx, conn, frame)
 	}
 	dataBytes := unwrapJSONPayload(frame.Data)
-	if ev, ok := parseCardAction(frame.Headers.MessageID, r.defaultChatID(), dataBytes); ok {
+	if ev, ok := parseCardAction(frame.Headers.MessageID, r.session.DefaultChatID(), dataBytes); ok {
 		var actionErr error
 		if r.cfg.OnIMCardAction != nil {
 			actionErr = r.cfg.OnIMCardAction(ctx, ev)
@@ -116,7 +67,7 @@ func (r *Runtime) handleStreamFrame(ctx context.Context, conn *websocket.Conn, p
 	if err := writeStreamAck(ctx, conn, frame.Headers.MessageID, nil); err != nil {
 		return err
 	}
-	ev, ok := parseInboundEvent(frame.Headers.MessageID, r.defaultChatID(), dataBytes)
+	ev, ok := parseInboundEvent(frame.Headers.MessageID, r.session.DefaultChatID(), dataBytes)
 	if !ok || !r.isInboundAllowed(ev.ChatID) || r.cfg.OnInboundEvent == nil {
 		return nil
 	}
@@ -287,7 +238,7 @@ func writeStreamAck(ctx context.Context, conn *websocket.Conn, msgID string, act
 	if actionErr != nil {
 		code = 403
 		msg = actionErr.Error()
-		if encoded, err := json.Marshal(map[string]string{"status": "REFUSED", "error": actionErr.Error()}); err == nil {
+		if encoded, err := json.Marshal(map[string]string{"status": sessionRefused, "error": actionErr.Error()}); err == nil {
 			dataStr = string(encoded)
 		}
 	}
@@ -307,9 +258,7 @@ func writeStreamAck(ctx context.Context, conn *websocket.Conn, msgID string, act
 }
 
 func (r *Runtime) isInboundAllowed(chatID string) bool {
-	r.mu.RLock()
-	dmPolicy := strings.TrimSpace(r.config["dm_policy"])
-	r.mu.RUnlock()
+	dmPolicy, _ := r.session.InboundPolicy("")
 	if strings.EqualFold(dmPolicy, "closed") && strings.TrimSpace(chatID) == "" {
 		return false
 	}

@@ -1,11 +1,5 @@
 package feishulark
 
-import (
-	"fmt"
-	"net/url"
-	"strings"
-)
-
 const (
 	PluginIDFeishu = "solir.feishu"
 	PluginIDLark   = "solir.lark"
@@ -38,18 +32,3 @@ var (
 		KeychainAppSecretRef: KeychainRefLarkAppSecret,
 	}
 )
-
-func ValidateBaseURL(raw string, expectedDefault string) (string, error) {
-	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
-	if trimmed == "" {
-		return expectedDefault, nil
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil || u.Hostname() == "" {
-		return "", fmt.Errorf("invalid base URL %q", raw)
-	}
-	if u.Scheme != "https" && u.Scheme != "http" {
-		return "", fmt.Errorf("unsupported base URL scheme %q", u.Scheme)
-	}
-	return strings.TrimRight(u.String(), "/"), nil
-}

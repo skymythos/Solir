@@ -9,6 +9,11 @@ import (
 	"strings"
 )
 
+const (
+	issuePageLimit       = 50
+	defaultIssuePageSize = 20
+)
+
 type IssueSummary struct {
 	Number    int    `json:"number"`
 	Title     string `json:"title"`
@@ -132,8 +137,8 @@ func (c *Client) ListIssues(ctx context.Context, host, owner, repo, state string
 	if cleanState == "" {
 		cleanState = "open"
 	}
-	if limit <= 0 || limit > 50 {
-		limit = 20
+	if limit <= 0 || limit > issuePageLimit {
+		limit = defaultIssuePageSize
 	}
 	urlStr := fmt.Sprintf(
 		"%s/repos/%s/%s/issues?state=%s&per_page=%d",

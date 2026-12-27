@@ -7,6 +7,8 @@ import (
 	"github.com/SkyMythos-ai/skybot/packages/i18n"
 )
 
+const initialBlockCapacity = 3
+
 type BlockActionButton struct {
 	Label string
 	Nonce string
@@ -14,7 +16,7 @@ type BlockActionButton struct {
 }
 
 func BuildReplyBlocks(title, text string, buttons []BlockActionButton) []map[string]any {
-	blocks := make([]map[string]any, 0, 3)
+	blocks := make([]map[string]any, 0, initialBlockCapacity)
 	if hdr := strings.TrimSpace(title); hdr != "" {
 		blocks = append(blocks, map[string]any{
 			"type": "header",

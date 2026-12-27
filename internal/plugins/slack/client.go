@@ -1,18 +1,21 @@
 package slack
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/SkyMythos-ai/skybot/internal/httpbody"
-	"github.com/SkyMythos-ai/skybot/internal/plugins"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
+
+	"github.com/SkyMythos-ai/skybot/internal/plugins/im"
+)
+
+const (
+	channelLimit        = 200
+	defaultChannelLimit = 50
+	messageLimit        = 100
+	defaultMessageLimit = 20
 )
 
 const (
@@ -45,51 +48,13 @@ type HistoryMessage struct {
 	Text     string `json:"text"`
 }
 
-type Client struct {
-	HTTPClient *http.Client
-	mu         sync.RWMutex
-	BaseURL    string
-}
+type Client im.Client
 
 func NewClient(baseURL string) *Client {
-	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if base == "" {
-		base = DefaultAPIBase
+	if strings.Trim(strings.TrimSpace(baseURL), "/") == "" {
+		baseURL = DefaultAPIBase
 	}
-	return &Client{
-		BaseURL:    base,
-		HTTPClient: plugins.NewIMClient(),
-	}
-}
-
-func (c *Client) SetBaseURL(baseURL string) {
-	c.mu.Lock()
-	c.BaseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if c.BaseURL == "" {
-		c.BaseURL = DefaultAPIBase
-	}
-	c.mu.Unlock()
-}
-
-func (c *Client) baseURLSnapshot() string {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.BaseURL
-}
-
-func ValidateBaseURL(raw string) (string, error) {
-	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
-	if trimmed == "" {
-		return DefaultAPIBase, nil
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil || u.Hostname() == "" {
-		return "", fmt.Errorf("invalid base URL %q", raw)
-	}
-	if u.Scheme != "https" && u.Scheme != "http" {
-		return "", fmt.Errorf("unsupported base URL scheme %q", u.Scheme)
-	}
-	return strings.TrimRight(u.String(), "/"), nil
+	return (*Client)(im.NewClient(baseURL))
 }
 
 func (c *Client) AuthTest(ctx context.Context, botToken string) (AuthTestResult, error) {
@@ -101,7 +66,7 @@ func (c *Client) AuthTest(ctx context.Context, botToken string) (AuthTestResult,
 		UserID string `json:"user_id"`
 		BotID  string `json:"bot_id"`
 	}
-	if err := c.doJSON(ctx, http.MethodPost, "/auth.test", botToken, map[string]any{}, &resp); err != nil {
+	if err := c.DoJSON(ctx, c.HTTPClient, http.MethodPost, "/auth.test", botToken, map[string]any{}, &resp); err != nil {
 		return AuthTestResult{}, err
 	}
 	if !resp.OK {
@@ -121,7 +86,7 @@ func (c *Client) OpenSocketModeURL(ctx context.Context, appToken string) (string
 		Error string `json:"error"`
 		URL   string `json:"url"`
 	}
-	if err := c.doJSON(ctx, http.MethodPost, "/apps.connections.open", appToken, map[string]any{}, &resp); err != nil {
+	if err := c.DoJSON(ctx, c.HTTPClient, http.MethodPost, "/apps.connections.open", appToken, map[string]any{}, &resp); err != nil {
 		return "", err
 	}
 	if !resp.OK || strings.TrimSpace(resp.URL) == "" {
@@ -150,7 +115,7 @@ func (c *Client) PostMessage(
 		Error string `json:"error"`
 		TS    string `json:"ts"`
 	}
-	if err := c.doJSON(ctx, http.MethodPost, "/chat.postMessage", botToken, body, &resp); err != nil {
+	if err := c.DoJSON(ctx, c.HTTPClient, http.MethodPost, "/chat.postMessage", botToken, body, &resp); err != nil {
 		return "", err
 	}
 	if !resp.OK {
@@ -176,7 +141,7 @@ func (c *Client) UpdateMessage(
 		OK    bool   `json:"ok"`
 		Error string `json:"error"`
 	}
-	if err := c.doJSON(ctx, http.MethodPost, "/chat.update", botToken, body, &resp); err != nil {
+	if err := c.DoJSON(ctx, c.HTTPClient, http.MethodPost, "/chat.update", botToken, body, &resp); err != nil {
 		return err
 	}
 	if !resp.OK {
@@ -185,23 +150,34 @@ func (c *Client) UpdateMessage(
 	return nil
 }
 
-func (c *Client) ListChannels(ctx context.Context, botToken string, limit int) ([]ChannelSummary, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	path := fmt.Sprintf("/conversations.list?types=public_channel,private_channel,im&limit=%d", limit)
-	var resp struct {
-		OK       bool             `json:"ok"`
-		Error    string           `json:"error"`
-		Channels []ChannelSummary `json:"channels"`
-	}
-	if err := c.doJSON(ctx, http.MethodGet, path, botToken, nil, &resp); err != nil {
-		return nil, err
+type conversationPage struct {
+	OK       bool             `json:"ok"`
+	Error    string           `json:"error"`
+	Channels []ChannelSummary `json:"channels"`
+	Messages []HistoryMessage `json:"messages"`
+}
+
+func (c *Client) conversation(ctx context.Context, botToken, method, params string) (conversationPage, error) {
+	var resp conversationPage
+	path := "/conversations." + method + "?" + params
+	if err := c.DoJSON(ctx, c.HTTPClient, http.MethodGet, path, botToken, nil, &resp); err != nil {
+		return resp, err
 	}
 	if !resp.OK {
-		return nil, fmt.Errorf("slack conversations.list failed: %s", resp.Error)
+		return resp, fmt.Errorf("slack conversations.%s failed: %s", method, resp.Error)
 	}
-	return resp.Channels, nil
+	return resp, nil
+}
+
+func (c *Client) ListChannels(ctx context.Context, botToken string, limit int) ([]ChannelSummary, error) {
+	if limit <= 0 || limit > channelLimit {
+		limit = defaultChannelLimit
+	}
+	page, err := c.conversation(ctx, botToken, "list", fmt.Sprintf("types=public_channel,private_channel,im&limit=%d", limit))
+	if err != nil {
+		return nil, err
+	}
+	return page.Channels, nil
 }
 
 func (c *Client) ListHistory(ctx context.Context, botToken, channel string, limit int) ([]HistoryMessage, error) {
@@ -209,64 +185,12 @@ func (c *Client) ListHistory(ctx context.Context, botToken, channel string, limi
 	if ch == "" {
 		return nil, errors.New("channel is required")
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 20
+	if limit <= 0 || limit > messageLimit {
+		limit = defaultMessageLimit
 	}
-	path := fmt.Sprintf("/conversations.history?channel=%s&limit=%d", url.QueryEscape(ch), limit)
-	var resp struct {
-		OK       bool             `json:"ok"`
-		Error    string           `json:"error"`
-		Messages []HistoryMessage `json:"messages"`
-	}
-	if err := c.doJSON(ctx, http.MethodGet, path, botToken, nil, &resp); err != nil {
-		return nil, err
-	}
-	if !resp.OK {
-		return nil, fmt.Errorf("slack conversations.history failed: %s", resp.Error)
-	}
-	return resp.Messages, nil
-}
-
-func (c *Client) buildJSONRequest(ctx context.Context, method, path, token string, body any) (*http.Request, error) {
-	base := c.baseURLSnapshot()
-	if base == "" {
-		return nil, errors.New("base URL is not configured")
-	}
-	var reader io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		reader = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, base+path, reader)
+	page, err := c.conversation(ctx, botToken, "history", fmt.Sprintf("channel=%s&limit=%d", url.QueryEscape(ch), limit))
 	if err != nil {
 		return nil, err
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json; charset=utf-8")
-	}
-	if tok := strings.TrimSpace(token); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	return req, nil
-}
-
-func (c *Client) doJSON(ctx context.Context, method, path, token string, body any, out any) error {
-	req, err := c.buildJSONRequest(ctx, method, path, token, body)
-	if err != nil {
-		return err
-	}
-	status, rawResp, err := httpbody.Do(c.HTTPClient, req, 4<<20)
-	if err != nil {
-		return err
-	}
-	if status < 200 || status >= 300 {
-		return fmt.Errorf("http %d: %s", status, strings.TrimSpace(string(rawResp)))
-	}
-	if out == nil || len(rawResp) == 0 {
-		return nil
-	}
-	return json.Unmarshal(rawResp, out)
+	return page.Messages, nil
 }

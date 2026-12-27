@@ -13,46 +13,28 @@ import (
 	"github.com/coder/websocket"
 )
 
-func (r *Runtime) runWSLoop(ctx context.Context) {
-	backoff := time.Second
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-		wasConnected := r.runWSSession(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-		if wasConnected {
-			backoff = time.Second
-		}
-		timer := time.NewTimer(backoff)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-		if backoff < 30*time.Second {
-			backoff *= 2
-		}
-	}
-}
+const (
+	defaultPingInterval = 60 * time.Second
+	minPingInterval     = 5 * time.Second
+	maxPingInterval     = 120 * time.Second
+)
+
+const eventIMMessageReceiveV1 = "im.message.receive_v1"
 
 func (r *Runtime) runWSSession(ctx context.Context) bool {
-	appID, appSecret, ok := r.credentials()
+	appID, appSecret, ok := r.session.Credentials()
 	if !ok {
-		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_UNCONFIGURED, "", "")
+		r.session.SetStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_UNCONFIGURED, "", "")
 		return false
 	}
-	ep, err := r.client.FetchWSEndpoint(ctx, appID, appSecret)
+	ep, err := r.cfg.Client.FetchWSEndpoint(ctx, appID, appSecret)
 	if err != nil {
-		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, "", err.Error())
+		r.session.SetStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, "", err.Error())
 		return false
 	}
-	conn, _, err := ws.Dial(ctx, ep.URL, nil, r.client.HTTPClient.Transport)
+	conn, _, err := ws.Dial(ctx, ep.URL, nil, r.cfg.Client.HTTPClient.Transport)
 	if err != nil {
-		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, "", err.Error())
+		r.session.SetStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, "", err.Error())
 		return false
 	}
 	defer func() {
@@ -61,7 +43,7 @@ func (r *Runtime) runWSSession(ctx context.Context) bool {
 		}
 	}()
 
-	r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_CONNECTED, appID, "")
+	r.session.SetStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_CONNECTED, appID, "")
 	pingInterval := resolvePingInterval(ep.ClientConfig.PingInterval)
 	sessionCtx, cancel := context.WithCancel(ctx)
 	pingDone := make(chan struct{})
@@ -78,7 +60,7 @@ func (r *Runtime) runWSSession(ctx context.Context) bool {
 		kind, payload, err := conn.Read(sessionCtx)
 		if err != nil {
 			if ctx.Err() == nil {
-				r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_DISCONNECTED, appID, err.Error())
+				r.session.SetStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_DISCONNECTED, appID, err.Error())
 			}
 			return true
 		}
@@ -95,14 +77,14 @@ func (r *Runtime) runWSSession(ctx context.Context) bool {
 
 func resolvePingInterval(seconds int) time.Duration {
 	if seconds <= 0 {
-		return 60 * time.Second
+		return defaultPingInterval
 	}
 	d := time.Duration(seconds) * time.Second
-	if d < 5*time.Second {
-		return 5 * time.Second
+	if d < minPingInterval {
+		return minPingInterval
 	}
-	if d > 120*time.Second {
-		return 120 * time.Second
+	if d > maxPingInterval {
+		return maxPingInterval
 	}
 	return d
 }
@@ -207,7 +189,7 @@ func (r *Runtime) handleEventPayload(ctx context.Context, payload []byte) {
 	if err := json.Unmarshal(payload, &env); err != nil {
 		return
 	}
-	if env.Header.EventType != "im.message.receive_v1" {
+	if env.Header.EventType != eventIMMessageReceiveV1 {
 		return
 	}
 	var msgEv messageReceiveEvent
@@ -268,7 +250,7 @@ func (r *Runtime) handleCardPayload(ctx context.Context, payload []byte) {
 	if targetID != "" && decision != "" && r.cfg.OnIMCardAction != nil {
 		if err := r.cfg.OnIMCardAction(ctx, plugins.IMCardActionEvent{
 			PluginID:  r.spec.PluginID,
-			ChatID:    fallbackTitle(body.OpenChatID, r.defaultChatID()),
+			ChatID:    fallbackTitle(body.OpenChatID, r.session.DefaultChatID()),
 			TargetID:  targetID,
 			Decision:  decision,
 			Actor:     actor,
@@ -309,10 +291,7 @@ func extractFeishuTextContent(msgType, rawContent string) string {
 }
 
 func (r *Runtime) isInboundAllowed(chatID, chatType string) bool {
-	r.mu.RLock()
-	dmPolicy := strings.TrimSpace(r.config["dm_policy"])
-	allowRaw := strings.TrimSpace(r.config["allow_chat_ids"])
-	r.mu.RUnlock()
+	dmPolicy, allowRaw := r.session.InboundPolicy("allow_chat_ids")
 
 	if strings.EqualFold(chatType, "p2p") && strings.EqualFold(dmPolicy, "closed") {
 		return false

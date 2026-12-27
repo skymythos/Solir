@@ -55,11 +55,12 @@ assert.match(audit('<p>&#128293;</p>'), /Lucide/);
 
 const pluginErrors = [];
 const pluginAudit = webAudit({ web: { title: "Title", hint: "Hint", legacy: "Unused", dynamic: "Open {{name}}" } }, pluginErrors);
-pluginAudit.collectPluginFields("catalog.go", '  LabelKey:  "title",\nDescriptionKey: "hint",\nKey: "legacy",\nLabelKey: "unknown",\nLabelKey: "dynamic",');
+pluginAudit.collectPluginFields("solir.feishu", ["title", "hint", "unknown"]);
+pluginAudit.collectPluginFields("solir.lark", ["hint", "dynamic"]);
 pluginAudit.finish();
 assert.deepEqual(pluginErrors, [
-  "[Web] catalog.go Unknown translation unknown",
-  "[Web] catalog.go Unexpected placeholder for dynamic",
+  "[Web] solir.feishu Unknown translation unknown",
+  "[Web] solir.lark Unexpected placeholder for dynamic",
   "[Gate 2] Unused web.json key legacy",
 ]);
 

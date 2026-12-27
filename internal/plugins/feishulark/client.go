@@ -1,19 +1,24 @@
 package feishulark
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/SkyMythos-ai/skybot/internal/httpbody"
-	"github.com/SkyMythos-ai/skybot/internal/plugins"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/plugins"
+	"github.com/SkyMythos-ai/skybot/internal/plugins/im"
+)
+
+const (
+	minTokenLifetimeSeconds = 300
+	refreshMargin           = 2 * time.Minute
+	chatPageLimit           = 100
+	defaultPageSize         = 20
+	messagePageLimit        = 50
 )
 
 type WSEndpointConfig struct {
@@ -44,35 +49,10 @@ type MessageSummary struct {
 	SenderID  string `json:"sender_id,omitempty"`
 }
 
-type Client struct {
-	HTTPClient *http.Client
-	BaseURL    string
-
-	tokenMu     sync.Mutex
-	cachedToken string
-	tokenExpiry time.Time
-	cachedKey   string
-}
+type Client im.Client
 
 func NewClient(baseURL string) *Client {
-	return &Client{
-		BaseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		HTTPClient: plugins.NewIMClient(),
-	}
-}
-
-func (c *Client) SetBaseURL(baseURL string) {
-	c.tokenMu.Lock()
-	c.BaseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	c.cachedToken = ""
-	c.tokenExpiry = time.Time{}
-	c.tokenMu.Unlock()
-}
-
-func (c *Client) baseURLSnapshot() string {
-	c.tokenMu.Lock()
-	defer c.tokenMu.Unlock()
-	return c.BaseURL
+	return (*Client)(im.NewClient(baseURL))
 }
 
 func (c *Client) TenantAccessToken(ctx context.Context, appID, appSecret string) (string, error) {
@@ -81,38 +61,28 @@ func (c *Client) TenantAccessToken(ctx context.Context, appID, appSecret string)
 	if aid == "" || sec == "" {
 		return "", errors.New("app_id and app_secret are required")
 	}
-	cacheKey := c.baseURLSnapshot() + "|" + aid + "|" + sec
-	c.tokenMu.Lock()
-	if c.cachedKey == cacheKey && c.cachedToken != "" && time.Now().Add(2*time.Minute).Before(c.tokenExpiry) {
-		tok := c.cachedToken
-		c.tokenMu.Unlock()
-		return tok, nil
-	}
-	c.tokenMu.Unlock()
+	return c.Token(ctx, aid, sec, c.requestTenantToken)
+}
 
+func (c *Client) requestTenantToken(ctx context.Context, base, aid, sec string) (string, time.Duration, error) {
 	var resp struct {
 		Code              int    `json:"code"`
 		Msg               string `json:"msg"`
 		TenantAccessToken string `json:"tenant_access_token"`
 		Expire            int    `json:"expire"`
 	}
-	err := c.doJSON(ctx, http.MethodPost, "/open-apis/auth/v3/tenant_access_token/internal", "", map[string]string{
+	err := plugins.DoIMJSON(ctx, c.HTTPClient, base, http.MethodPost, "/open-apis/auth/v3/tenant_access_token/internal", "", map[string]string{
 		"app_id":     aid,
 		"app_secret": sec,
 	}, &resp)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if resp.Code != 0 || strings.TrimSpace(resp.TenantAccessToken) == "" {
-		return "", fmt.Errorf("feishu/lark token error (%d): %s", resp.Code, resp.Msg)
+		return "", 0, fmt.Errorf("feishu/lark token error (%d): %s", resp.Code, resp.Msg)
 	}
-	ttl := time.Duration(max(resp.Expire, 300)) * time.Second
-	c.tokenMu.Lock()
-	c.cachedKey = cacheKey
-	c.cachedToken = resp.TenantAccessToken
-	c.tokenExpiry = time.Now().Add(ttl)
-	c.tokenMu.Unlock()
-	return resp.TenantAccessToken, nil
+	ttl := time.Duration(max(resp.Expire, minTokenLifetimeSeconds)) * time.Second
+	return resp.TenantAccessToken, ttl - refreshMargin, nil
 }
 
 func (c *Client) FetchWSEndpoint(ctx context.Context, appID, appSecret string) (WSEndpoint, error) {
@@ -129,7 +99,7 @@ func (c *Client) FetchWSEndpoint(ctx context.Context, appID, appSecret string) (
 			ClientConfig WSEndpointConfig `json:"ClientConfig"`
 		} `json:"data"`
 	}
-	err := c.doJSON(ctx, http.MethodPost, "/callback/ws/endpoint", "", map[string]string{
+	err := c.DoJSON(ctx, c.HTTPClient, http.MethodPost, "/callback/ws/endpoint", "", map[string]string{
 		"AppID":     aid,
 		"AppSecret": sec,
 	}, &resp)
@@ -157,7 +127,7 @@ func (c *Client) SendMessage(ctx context.Context, token, receiveIDType, receiveI
 			MessageID string `json:"message_id"`
 		} `json:"data"`
 	}
-	err := c.doJSON(ctx, http.MethodPost, path, token, map[string]string{
+	err := c.DoJSON(ctx, c.HTTPClient, http.MethodPost, path, token, map[string]string{
 		"receive_id": receiveID,
 		"msg_type":   msgType,
 		"content":    contentJSON,
@@ -180,7 +150,7 @@ func (c *Client) ReplyMessage(ctx context.Context, token, messageID, msgType, co
 			MessageID string `json:"message_id"`
 		} `json:"data"`
 	}
-	err := c.doJSON(ctx, http.MethodPost, path, token, map[string]any{
+	err := c.DoJSON(ctx, c.HTTPClient, http.MethodPost, path, token, map[string]any{
 		"msg_type":        msgType,
 		"content":         contentJSON,
 		"reply_in_thread": replyInThread,
@@ -200,7 +170,7 @@ func (c *Client) PatchCard(ctx context.Context, token, messageID, cardJSON strin
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
 	}
-	err := c.doJSON(ctx, http.MethodPatch, path, token, map[string]string{
+	err := c.DoJSON(ctx, c.HTTPClient, http.MethodPatch, path, token, map[string]string{
 		"content": cardJSON,
 	}, &resp)
 	if err != nil {
@@ -213,65 +183,31 @@ func (c *Client) PatchCard(ctx context.Context, token, messageID, cardJSON strin
 }
 
 func (c *Client) ListChats(ctx context.Context, token string, pageSize int) ([]ChatSummary, error) {
-	if pageSize <= 0 || pageSize > 100 {
-		pageSize = 20
+	if pageSize <= 0 || pageSize > chatPageLimit {
+		pageSize = defaultPageSize
 	}
 	path := fmt.Sprintf("/open-apis/im/v1/chats?page_size=%d", pageSize)
-	var resp struct {
-		Code int    `json:"code"`
-		Msg  string `json:"msg"`
-		Data struct {
-			Items []ChatSummary `json:"items"`
-		} `json:"data"`
-	}
-	if err := c.doJSON(ctx, http.MethodGet, path, token, nil, &resp); err != nil {
-		return nil, err
-	}
-	if resp.Code != 0 {
-		return nil, fmt.Errorf("list chats error (%d): %s", resp.Code, resp.Msg)
-	}
-	return resp.Data.Items, nil
+	return listItems[ChatSummary](ctx, c, path, token, "chats")
 }
 
 func (c *Client) ListMessages(ctx context.Context, token, containerID string, pageSize int) ([]MessageSummary, error) {
 	if strings.TrimSpace(containerID) == "" {
 		return nil, errors.New("container_id is required")
 	}
-	if pageSize <= 0 || pageSize > 50 {
-		pageSize = 20
+	if pageSize <= 0 || pageSize > messagePageLimit {
+		pageSize = defaultPageSize
 	}
 	path := fmt.Sprintf(
 		"/open-apis/im/v1/messages?container_id_type=chat&container_id=%s&page_size=%d",
 		url.QueryEscape(containerID),
 		pageSize,
 	)
-	var resp struct {
-		Code int    `json:"code"`
-		Msg  string `json:"msg"`
-		Data struct {
-			Items []struct {
-				MessageID string `json:"message_id"`
-				RootID    string `json:"root_id"`
-				ParentID  string `json:"parent_id"`
-				MsgType   string `json:"msg_type"`
-				CreateMS  string `json:"create_time"`
-				Body      struct {
-					Content string `json:"content"`
-				} `json:"body"`
-				Sender struct {
-					ID string `json:"id"`
-				} `json:"sender"`
-			} `json:"items"`
-		} `json:"data"`
-	}
-	if err := c.doJSON(ctx, http.MethodGet, path, token, nil, &resp); err != nil {
+	items, err := listItems[messageItem](ctx, c, path, token, "messages")
+	if err != nil {
 		return nil, err
 	}
-	if resp.Code != 0 {
-		return nil, fmt.Errorf("list messages error (%d): %s", resp.Code, resp.Msg)
-	}
-	out := make([]MessageSummary, 0, len(resp.Data.Items))
-	for _, it := range resp.Data.Items {
+	out := make([]MessageSummary, 0, len(items))
+	for _, it := range items {
 		out = append(out, MessageSummary{
 			MessageID: it.MessageID,
 			RootID:    it.RootID,
@@ -285,46 +221,33 @@ func (c *Client) ListMessages(ctx context.Context, token, containerID string, pa
 	return out, nil
 }
 
-func (c *Client) buildJSONRequest(ctx context.Context, method, path, token string, body any) (*http.Request, error) {
-	base := c.baseURLSnapshot()
-	if base == "" {
-		return nil, errors.New("base URL is not configured")
-	}
-	var reader io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		reader = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, base+path, reader)
-	if err != nil {
-		return nil, err
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json; charset=utf-8")
-	}
-	if tok := strings.TrimSpace(token); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	return req, nil
+type messageItem struct {
+	MessageID string `json:"message_id"`
+	RootID    string `json:"root_id"`
+	ParentID  string `json:"parent_id"`
+	MsgType   string `json:"msg_type"`
+	CreateMS  string `json:"create_time"`
+	Body      struct {
+		Content string `json:"content"`
+	} `json:"body"`
+	Sender struct {
+		ID string `json:"id"`
+	} `json:"sender"`
 }
 
-func (c *Client) doJSON(ctx context.Context, method, path, token string, body any, out any) error {
-	req, err := c.buildJSONRequest(ctx, method, path, token, body)
-	if err != nil {
-		return err
+func listItems[T any](ctx context.Context, c *Client, path, token, list string) ([]T, error) {
+	var resp struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+		Data struct {
+			Items []T `json:"items"`
+		} `json:"data"`
 	}
-	status, rawResp, err := httpbody.Do(c.HTTPClient, req, 4<<20)
-	if err != nil {
-		return err
+	if err := c.DoJSON(ctx, c.HTTPClient, http.MethodGet, path, token, nil, &resp); err != nil {
+		return nil, err
 	}
-	if status < 200 || status >= 300 {
-		return fmt.Errorf("http %d: %s", status, strings.TrimSpace(string(rawResp)))
+	if resp.Code != 0 {
+		return nil, fmt.Errorf("list %s error (%d): %s", list, resp.Code, resp.Msg)
 	}
-	if out == nil || len(rawResp) == 0 {
-		return nil
-	}
-	return json.Unmarshal(rawResp, out)
+	return resp.Data.Items, nil
 }

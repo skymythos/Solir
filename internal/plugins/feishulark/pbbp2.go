@@ -7,6 +7,12 @@ import (
 )
 
 const (
+	lastVarintField = 4
+	firstBytesField = 5
+	lastBytesField  = 9
+)
+
+const (
 	FrameMethodControl uint64 = 0
 	FrameMethodData    uint64 = 1
 
@@ -123,14 +129,14 @@ func UnmarshalPbbp2Frame(data []byte) (Pbbp2Frame, error) {
 
 func decodePbbp2Field(out *Pbbp2Frame, num protowire.Number, kind protowire.Type, data []byte) (int, error) {
 	switch {
-	case num <= 4 && kind == protowire.VarintType:
+	case num <= lastVarintField && kind == protowire.VarintType:
 		v, n := protowire.ConsumeVarint(data)
 		if n < 0 {
 			return 0, protowire.ParseError(n)
 		}
 		assignPbbp2Varint(out, num, v)
 		return n, nil
-	case num >= 5 && num <= 9 && kind == protowire.BytesType:
+	case num >= firstBytesField && num <= lastBytesField && kind == protowire.BytesType:
 		raw, n := protowire.ConsumeBytes(data)
 		if n < 0 {
 			return 0, protowire.ParseError(n)

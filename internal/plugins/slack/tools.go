@@ -6,50 +6,31 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
 	"github.com/SkyMythos-ai/skybot/internal/mcp"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
+	"github.com/SkyMythos-ai/skybot/internal/plugins/im"
 )
 
-func (r *Runtime) makeToolSpec(name, desc, risk string, required []string, props map[string]any) plugins.PluginToolSpec {
-	params := map[string]any{
-		"type":       "object",
-		"properties": props,
-	}
-	if len(required) > 0 {
-		params["required"] = required
-	}
-	return plugins.PluginToolSpec{
-		PluginID: PluginID,
-		RiskTier: risk,
-		Def: mcp.ToolDef{
-			Name:        name,
-			Description: desc,
-			Parameters:  params,
-		},
-	}
-}
-
-func (r *Runtime) buildToolSpecs() []plugins.PluginToolSpec {
+func (r *Runtime) Tools() []plugins.PluginToolSpec {
 	return []plugins.PluginToolSpec{
-		r.makeToolSpec("slack_send_message", "Post a message or Block Kit card to a Slack channel or DM.", plugins.ToolRiskConfirm, []string{"channel", "text"}, map[string]any{
+		im.ToolSpec(PluginID, "slack_send_message", "Post a message or Block Kit card to a Slack channel or DM.", plugins.ToolRiskConfirm, []string{"channel", "text"}, map[string]any{
 			"channel": map[string]any{"type": "string"},
 			"text":    map[string]any{"type": "string"},
 			"title":   map[string]any{"type": "string"},
 		}),
-		r.makeToolSpec("slack_reply_thread", "Reply inside a Slack message thread.", plugins.ToolRiskConfirm, []string{"channel", "thread_ts", "text"}, map[string]any{
+		im.ToolSpec(PluginID, "slack_reply_thread", "Reply inside a Slack message thread.", plugins.ToolRiskConfirm, []string{"channel", "thread_ts", "text"}, map[string]any{
 			"channel":   map[string]any{"type": "string"},
 			"thread_ts": map[string]any{"type": "string"},
 			"text":      map[string]any{"type": "string"},
 		}),
-		r.makeToolSpec("slack_list_channels", "List Slack channels and DMs accessible to the bot.", plugins.ToolRiskRead, nil, map[string]any{
+		im.ToolSpec(PluginID, "slack_list_channels", "List Slack channels and DMs accessible to the bot.", plugins.ToolRiskRead, nil, map[string]any{
 			"limit": map[string]any{"type": "integer"},
 		}),
-		r.makeToolSpec("slack_list_history", "Read recent messages from a Slack channel.", plugins.ToolRiskRead, []string{"channel"}, map[string]any{
+		im.ToolSpec(PluginID, "slack_list_history", "Read recent messages from a Slack channel.", plugins.ToolRiskRead, []string{"channel"}, map[string]any{
 			"channel": map[string]any{"type": "string"},
 			"limit":   map[string]any{"type": "integer"},
 		}),
-		r.makeToolSpec("slack_bind_session_route", "Bind a Slack channel and optional thread_ts return route to the active Solir session.", plugins.ToolRiskRead, []string{"channel"}, map[string]any{
+		im.ToolSpec(PluginID, "slack_bind_session_route", "Bind a Slack channel and optional thread_ts return route to the active Solir session.", plugins.ToolRiskRead, []string{"channel"}, map[string]any{
 			"channel":   map[string]any{"type": "string"},
 			"thread_ts": map[string]any{"type": "string"},
 		}),
@@ -67,7 +48,7 @@ func (r *Runtime) InvokeTool(ctx context.Context, call plugins.PluginToolCall) (
 	case "slack_list_history":
 		return r.toolListHistory(ctx, call.Input)
 	case "slack_bind_session_route":
-		return r.toolBindSessionRoute(call)
+		return r.session.BindThread(call, r.cfg.BridgeIndex, r.cfg.OnSessionRouteBound)
 	default:
 		return mcp.ToolResult{}, errors.New("unknown slack tool: " + call.ToolName)
 	}
@@ -85,7 +66,7 @@ func (r *Runtime) toolSendMessage(ctx context.Context, raw json.RawMessage) (mcp
 	if strings.TrimSpace(in.Channel) == "" || strings.TrimSpace(in.Text) == "" {
 		return mcp.ToolResult{}, errors.New("channel and text are required")
 	}
-	botTok, _, ok := r.credentials()
+	botTok, _, ok := r.session.Credentials()
 	if !ok {
 		return mcp.ToolResult{}, errors.New("bot_token and app_token are required")
 	}
@@ -93,11 +74,11 @@ func (r *Runtime) toolSendMessage(ctx context.Context, raw json.RawMessage) (mcp
 	if strings.TrimSpace(in.Title) != "" {
 		blocks = BuildReplyBlocks(in.Title, in.Text, nil)
 	}
-	ts, err := r.client.PostMessage(ctx, botTok, in.Channel, "", in.Text, blocks)
+	ts, err := r.cfg.Client.PostMessage(ctx, botTok, in.Channel, "", in.Text, blocks)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonResult(map[string]string{"ts": ts})
+	return plugins.JSONToolResult(map[string]string{"ts": ts})
 }
 
 func (r *Runtime) toolReplyThread(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -112,15 +93,15 @@ func (r *Runtime) toolReplyThread(ctx context.Context, raw json.RawMessage) (mcp
 	if strings.TrimSpace(in.Channel) == "" || strings.TrimSpace(in.ThreadTS) == "" || strings.TrimSpace(in.Text) == "" {
 		return mcp.ToolResult{}, errors.New("channel, thread_ts, and text are required")
 	}
-	botTok, _, ok := r.credentials()
+	botTok, _, ok := r.session.Credentials()
 	if !ok {
 		return mcp.ToolResult{}, errors.New("bot_token and app_token are required")
 	}
-	ts, err := r.client.PostMessage(ctx, botTok, in.Channel, in.ThreadTS, in.Text, nil)
+	ts, err := r.cfg.Client.PostMessage(ctx, botTok, in.Channel, in.ThreadTS, in.Text, nil)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonResult(map[string]string{"ts": ts})
+	return plugins.JSONToolResult(map[string]string{"ts": ts})
 }
 
 func (r *Runtime) toolListChannels(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -132,15 +113,15 @@ func (r *Runtime) toolListChannels(ctx context.Context, raw json.RawMessage) (mc
 			return mcp.ToolResult{}, err
 		}
 	}
-	botTok, _, ok := r.credentials()
+	botTok, _, ok := r.session.Credentials()
 	if !ok {
 		return mcp.ToolResult{}, errors.New("bot_token and app_token are required")
 	}
-	channels, err := r.client.ListChannels(ctx, botTok, in.Limit)
+	channels, err := r.cfg.Client.ListChannels(ctx, botTok, in.Limit)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonResult(channels)
+	return plugins.JSONToolResult(channels)
 }
 
 func (r *Runtime) toolListHistory(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -151,53 +132,13 @@ func (r *Runtime) toolListHistory(ctx context.Context, raw json.RawMessage) (mcp
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return mcp.ToolResult{}, err
 	}
-	botTok, _, ok := r.credentials()
+	botTok, _, ok := r.session.Credentials()
 	if !ok {
 		return mcp.ToolResult{}, errors.New("bot_token and app_token are required")
 	}
-	msgs, err := r.client.ListHistory(ctx, botTok, in.Channel, in.Limit)
+	msgs, err := r.cfg.Client.ListHistory(ctx, botTok, in.Channel, in.Limit)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonResult(msgs)
-}
-
-func (r *Runtime) toolBindSessionRoute(call plugins.PluginToolCall) (mcp.ToolResult, error) {
-	if r.cfg.BridgeIndex == nil {
-		return mcp.ToolResult{}, errors.New("bridge index is unavailable")
-	}
-	var in struct {
-		Channel  string `json:"channel"`
-		ThreadTS string `json:"thread_ts"`
-	}
-	if err := json.Unmarshal(call.Input, &in); err != nil {
-		return mcp.ToolResult{}, err
-	}
-	ch := strings.TrimSpace(in.Channel)
-	sid := strings.TrimSpace(call.SessionID)
-	if ch == "" || sid == "" {
-		return mcp.ToolResult{}, errors.New("channel and session_id are required")
-	}
-	route := bridgeindex.IMRoute{
-		PluginID:  PluginID,
-		ChatID:    ch,
-		ThreadID:  strings.TrimSpace(in.ThreadTS),
-		SessionID: sid,
-		ProjectID: strings.TrimSpace(call.ProjectID),
-	}
-	if err := r.cfg.BridgeIndex.PutIMRoute(route); err != nil {
-		return mcp.ToolResult{}, err
-	}
-	if r.cfg.OnSessionRouteBound != nil {
-		r.cfg.OnSessionRouteBound(sid, PluginID)
-	}
-	return jsonResult(route)
-}
-
-func jsonResult(v any) (mcp.ToolResult, error) {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	return mcp.TextToolResult(string(b), nil), nil
+	return plugins.JSONToolResult(msgs)
 }

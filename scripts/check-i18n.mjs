@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { auditNativeUsage, toCamel, toPascal, toUpperSnake } from "./i18n-keys.mjs";
@@ -233,8 +234,8 @@ runGate2(enCatalogs, errors);
 runGate3(errors);
 const audit = webAudit(enCatalogs, errors);
 const cjkScannedFiles = runGate4ZeroCJK(errors, audit);
-const pluginCatalog = "internal/plugins/catalog.go";
-audit.collectPluginFields(pluginCatalog, fs.readFileSync(path.join(root, pluginCatalog), "utf8"));
+const pluginKeys = JSON.parse(execFileSync("go", ["run", "./scripts/plugin-keys"], { encoding: "utf8" }));
+for (const [plugin, keys] of Object.entries(pluginKeys)) audit.collectPluginFields(plugin, keys);
 audit.finish();
 
 if (errors.length > 0) {

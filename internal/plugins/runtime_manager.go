@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/mcp"
 )
 
 type RuntimeManagerConfig struct {
@@ -67,10 +66,7 @@ func (m *RuntimeManager) RegisterRuntime(rt PluginRuntime) {
 	m.OnPluginLifecycleChanged(id)
 }
 
-func (m *RuntimeManager) SyncAll() {
-	if m == nil {
-		return
-	}
+func (m *RuntimeManager) runtimeIDs() []string {
 	m.mu.RLock()
 	ids := make([]string, 0, len(m.runtimes))
 	for id := range m.runtimes {
@@ -78,9 +74,15 @@ func (m *RuntimeManager) SyncAll() {
 	}
 	m.mu.RUnlock()
 	slices.Sort(ids)
+	return ids
+}
 
+func (m *RuntimeManager) SyncAll() {
+	if m == nil {
+		return
+	}
 	changed := false
-	for _, id := range ids {
+	for _, id := range m.runtimeIDs() {
 		if m.syncOne(id, false) {
 			changed = true
 		}
@@ -94,16 +96,8 @@ func (m *RuntimeManager) OnSecretsUpdated() {
 	if m == nil {
 		return
 	}
-	m.mu.RLock()
-	ids := make([]string, 0, len(m.runtimes))
-	for id := range m.runtimes {
-		ids = append(ids, id)
-	}
-	m.mu.RUnlock()
-	slices.Sort(ids)
-
 	anyChanged := false
-	for _, id := range ids {
+	for _, id := range m.runtimeIDs() {
 		if m.syncOne(id, true) {
 			anyChanged = true
 		}
@@ -170,95 +164,6 @@ func (m *RuntimeManager) syncOne(pluginID string, reconfigureRunning bool) bool 
 	m.running[pluginID] = true
 	m.mu.Unlock()
 	return true
-}
-
-func (m *RuntimeManager) rebuildToolIndex() bool {
-	m.mu.RLock()
-	prevNames := sortedToolMapKeys(m.toolIndex)
-	runtimes := make([]PluginRuntime, 0, len(m.runtimes))
-	for id, rt := range m.runtimes {
-		if m.running[id] {
-			runtimes = append(runtimes, rt)
-		}
-	}
-	m.mu.RUnlock()
-
-	next := make(map[string]PluginToolSpec)
-	for _, rt := range runtimes {
-		for _, spec := range rt.Tools() {
-			name := strings.TrimSpace(spec.Def.Name)
-			if name == "" {
-				continue
-			}
-			spec.PluginID = rt.ID()
-			next[name] = spec
-		}
-	}
-	nextNames := sortedToolMapKeys(next)
-
-	m.mu.Lock()
-	m.toolIndex = next
-	m.mu.Unlock()
-	return !slices.Equal(prevNames, nextNames)
-}
-
-func sortedToolMapKeys(m map[string]PluginToolSpec) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
-}
-
-func (m *RuntimeManager) ToolsRevision() uint64 {
-	if m == nil {
-		return 0
-	}
-	return m.toolsRevision.Load()
-}
-
-func (m *RuntimeManager) ActiveTools() []PluginToolSpec {
-	if m == nil {
-		return nil
-	}
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	names := sortedToolMapKeys(m.toolIndex)
-	out := make([]PluginToolSpec, 0, len(names))
-	for _, name := range names {
-		out = append(out, m.toolIndex[name])
-	}
-	return out
-}
-
-func (m *RuntimeManager) LookupTool(toolName string) (PluginToolSpec, bool) {
-	if m == nil {
-		return PluginToolSpec{}, false
-	}
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	spec, ok := m.toolIndex[strings.TrimSpace(toolName)]
-	return spec, ok
-}
-
-func (m *RuntimeManager) InvokeTool(ctx context.Context, call PluginToolCall) (mcp.ToolResult, string, error) {
-	if m == nil {
-		return mcp.ToolResult{}, "", errors.New("plugin runtime manager is not initialized")
-	}
-	spec, ok := m.LookupTool(call.ToolName)
-	if !ok {
-		return mcp.ToolResult{}, "", fmt.Errorf("unknown or disabled plugin tool %q", call.ToolName)
-	}
-	m.mu.RLock()
-	rt := m.runtimes[spec.PluginID]
-	running := m.running[spec.PluginID]
-	m.mu.RUnlock()
-	if rt == nil || !running {
-		return mcp.ToolResult{}, "", fmt.Errorf("plugin %q runtime is not active", spec.PluginID)
-	}
-	res, err := rt.InvokeTool(ctx, call)
-	return res, spec.RiskTier, err
 }
 
 func (m *RuntimeManager) EnrichEntries(entries []*clefpb.PluginEntry) []*clefpb.PluginEntry {
@@ -450,95 +355,6 @@ func (m *RuntimeManager) HandleAction(ctx context.Context, req *clefpb.PluginAct
 		return nil, fmt.Errorf("plugin %q does not support panel actions", cleanID)
 	}
 	return rt.HandleAction(ctx, req.GetPanelId(), req.GetAction(), req.GetPayloadJson())
-}
-
-func (m *RuntimeManager) activeIMRuntime(pluginID string) (IMDeliveryRuntime, error) {
-	if m == nil {
-		return nil, errors.New("plugin runtime manager is not initialized")
-	}
-	cleanID := strings.TrimSpace(pluginID)
-	if cleanID == "" {
-		return nil, errors.New("plugin_id is required")
-	}
-	m.mu.RLock()
-	rt := m.runtimes[cleanID]
-	running := m.running[cleanID]
-	m.mu.RUnlock()
-	if rt == nil || !running {
-		return nil, fmt.Errorf("plugin %q is not running", cleanID)
-	}
-	imRT, ok := rt.(IMDeliveryRuntime)
-	if !ok {
-		return nil, fmt.Errorf("plugin %q does not implement IM delivery", cleanID)
-	}
-	return imRT, nil
-}
-
-func (m *RuntimeManager) DeliverIMReply(ctx context.Context, pluginID string, target IMDeliveryTarget, text string) (string, error) {
-	imRT, err := m.activeIMRuntime(pluginID)
-	if err != nil {
-		return "", err
-	}
-	return imRT.DeliverReply(ctx, target, text)
-}
-
-func (m *RuntimeManager) PluginAllowsNonRedlineApproval(pluginID string) bool {
-	if m == nil || m.reg == nil {
-		return false
-	}
-	cfg, installed, enabled := m.reg.ConfigSnapshot(strings.TrimSpace(pluginID))
-	if !installed || !enabled {
-		return false
-	}
-	return strings.EqualFold(strings.TrimSpace(cfg["allow_non_redline_approval"]), "true")
-}
-
-func (m *RuntimeManager) NotifyApprovalToIMPlugins(
-	ctx context.Context,
-	notice IMApprovalNotice,
-	canInteractive bool,
-) error {
-	if m == nil || m.reg == nil {
-		return nil
-	}
-	m.mu.RLock()
-	ids := make([]string, 0, len(m.running))
-	for id, isRunning := range m.running {
-		if isRunning {
-			ids = append(ids, id)
-		}
-	}
-	m.mu.RUnlock()
-	slices.Sort(ids)
-
-	var firstErr error
-	for _, id := range ids {
-		if err := m.notifyOneIMPlugin(ctx, id, notice, canInteractive); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	return firstErr
-}
-
-func (m *RuntimeManager) notifyOneIMPlugin(
-	ctx context.Context,
-	pluginID string,
-	notice IMApprovalNotice,
-	canInteractive bool,
-) error {
-	cfg, installed, enabled := m.reg.ConfigSnapshot(pluginID)
-	chatID := strings.TrimSpace(cfg["default_chat_id"])
-	if !installed || !enabled || chatID == "" {
-		return nil
-	}
-	imRT, err := m.activeIMRuntime(pluginID)
-	if err != nil {
-		return nil
-	}
-	perPluginNotice := notice
-	perPluginNotice.AllowInteractiveDecision = canInteractive && strings.EqualFold(strings.TrimSpace(cfg["allow_non_redline_approval"]), "true")
-	_, err = imRT.DeliverApprovalNotice(ctx, IMDeliveryTarget{ChatID: chatID}, perPluginNotice)
-	return err
 }
 
 func (m *RuntimeManager) Close() error {

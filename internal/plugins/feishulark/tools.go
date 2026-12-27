@@ -6,57 +6,38 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
 	"github.com/SkyMythos-ai/skybot/internal/mcp"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
+	"github.com/SkyMythos-ai/skybot/internal/plugins/im"
 )
 
-func (r *Runtime) makeToolSpec(name, desc, risk string, required []string, props map[string]any) plugins.PluginToolSpec {
-	params := map[string]any{
-		"type":       "object",
-		"properties": props,
-	}
-	if len(required) > 0 {
-		params["required"] = required
-	}
-	return plugins.PluginToolSpec{
-		PluginID: r.spec.PluginID,
-		RiskTier: risk,
-		Def: mcp.ToolDef{
-			Name:        r.spec.ToolPrefix + name,
-			Description: desc,
-			Parameters:  params,
-		},
-	}
-}
-
-func (r *Runtime) buildToolSpecs() []plugins.PluginToolSpec {
+func (r *Runtime) Tools() []plugins.PluginToolSpec {
 	nameLabel := r.spec.DisplayName
 	return []plugins.PluginToolSpec{
-		r.makeToolSpec("send_message", "Send a text message to a "+nameLabel+" chat_id or open_id.", plugins.ToolRiskConfirm, []string{"receive_id", "text"}, map[string]any{
+		im.ToolSpec(r.spec.PluginID, r.spec.ToolPrefix+"send_message", "Send a text message to a "+nameLabel+" chat_id or open_id.", plugins.ToolRiskConfirm, []string{"receive_id", "text"}, map[string]any{
 			"receive_id_type": map[string]any{"type": "string", "description": "chat_id, open_id, or user_id"},
 			"receive_id":      map[string]any{"type": "string"},
 			"text":            map[string]any{"type": "string"},
 		}),
-		r.makeToolSpec("reply_message", "Reply to a specific "+nameLabel+" message ID, optionally inside its thread.", plugins.ToolRiskConfirm, []string{"message_id", "text"}, map[string]any{
+		im.ToolSpec(r.spec.PluginID, r.spec.ToolPrefix+"reply_message", "Reply to a specific "+nameLabel+" message ID, optionally inside its thread.", plugins.ToolRiskConfirm, []string{"message_id", "text"}, map[string]any{
 			"message_id":      map[string]any{"type": "string"},
 			"text":            map[string]any{"type": "string"},
 			"reply_in_thread": map[string]any{"type": "boolean"},
 		}),
-		r.makeToolSpec("send_card", "Send an interactive CardKit 2.0 markdown summary card to a "+nameLabel+" chat.", plugins.ToolRiskConfirm, []string{"receive_id", "body"}, map[string]any{
+		im.ToolSpec(r.spec.PluginID, r.spec.ToolPrefix+"send_card", "Send an interactive CardKit 2.0 markdown summary card to a "+nameLabel+" chat.", plugins.ToolRiskConfirm, []string{"receive_id", "body"}, map[string]any{
 			"receive_id_type": map[string]any{"type": "string"},
 			"receive_id":      map[string]any{"type": "string"},
 			"title":           map[string]any{"type": "string"},
 			"body":            map[string]any{"type": "string"},
 		}),
-		r.makeToolSpec("list_chats", "List accessible "+nameLabel+" chats/groups for the configured bot.", plugins.ToolRiskRead, nil, map[string]any{
+		im.ToolSpec(r.spec.PluginID, r.spec.ToolPrefix+"list_chats", "List accessible "+nameLabel+" chats/groups for the configured bot.", plugins.ToolRiskRead, nil, map[string]any{
 			"page_size": map[string]any{"type": "integer"},
 		}),
-		r.makeToolSpec("list_messages", "List recent messages inside a "+nameLabel+" chat.", plugins.ToolRiskRead, []string{"chat_id"}, map[string]any{
+		im.ToolSpec(r.spec.PluginID, r.spec.ToolPrefix+"list_messages", "List recent messages inside a "+nameLabel+" chat.", plugins.ToolRiskRead, []string{"chat_id"}, map[string]any{
 			"chat_id":   map[string]any{"type": "string"},
 			"page_size": map[string]any{"type": "integer"},
 		}),
-		r.makeToolSpec("bind_session_route", "Bind a "+nameLabel+" chat/thread return route to the active Solir session.", plugins.ToolRiskRead, []string{"chat_id"}, map[string]any{
+		im.ToolSpec(r.spec.PluginID, r.spec.ToolPrefix+"bind_session_route", "Bind a "+nameLabel+" chat/thread return route to the active Solir session.", plugins.ToolRiskRead, []string{"chat_id"}, map[string]any{
 			"chat_id":   map[string]any{"type": "string"},
 			"thread_id": map[string]any{"type": "string"},
 		}),
@@ -77,10 +58,19 @@ func (r *Runtime) InvokeTool(ctx context.Context, call plugins.PluginToolCall) (
 	case "list_messages":
 		return r.toolListMessages(ctx, call.Input)
 	case "bind_session_route":
-		return r.toolBindSessionRoute(call)
+		return r.session.BindThread(call, r.cfg.BridgeIndex, r.cfg.OnSessionRouteBound)
 	default:
 		return mcp.ToolResult{}, errors.New("unknown feishu/lark tool: " + call.ToolName)
 	}
+}
+
+func (r *Runtime) textContent(ctx context.Context, text string) (string, []byte, error) {
+	tok, err := r.tenantToken(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	body, err := json.Marshal(map[string]string{"text": text})
+	return tok, body, err
 }
 
 func (r *Runtime) toolSendMessage(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -95,19 +85,15 @@ func (r *Runtime) toolSendMessage(ctx context.Context, raw json.RawMessage) (mcp
 	if strings.TrimSpace(in.ReceiveID) == "" || strings.TrimSpace(in.Text) == "" {
 		return mcp.ToolResult{}, errors.New("receive_id and text are required")
 	}
-	tok, err := r.tenantToken(ctx)
+	tok, contentJSON, err := r.textContent(ctx, in.Text)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	contentJSON, err := json.Marshal(map[string]string{"text": in.Text})
+	msgID, err := r.cfg.Client.SendMessage(ctx, tok, in.ReceiveIDType, strings.TrimSpace(in.ReceiveID), "text", string(contentJSON))
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	msgID, err := r.client.SendMessage(ctx, tok, in.ReceiveIDType, strings.TrimSpace(in.ReceiveID), "text", string(contentJSON))
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	return jsonResult(map[string]string{"message_id": msgID})
+	return plugins.JSONToolResult(map[string]string{"message_id": msgID})
 }
 
 func (r *Runtime) toolReplyMessage(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -122,19 +108,15 @@ func (r *Runtime) toolReplyMessage(ctx context.Context, raw json.RawMessage) (mc
 	if strings.TrimSpace(in.MessageID) == "" || strings.TrimSpace(in.Text) == "" {
 		return mcp.ToolResult{}, errors.New("message_id and text are required")
 	}
-	tok, err := r.tenantToken(ctx)
+	tok, contentJSON, err := r.textContent(ctx, in.Text)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	contentJSON, err := json.Marshal(map[string]string{"text": in.Text})
+	msgID, err := r.cfg.Client.ReplyMessage(ctx, tok, in.MessageID, "text", string(contentJSON), in.ReplyInThread)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	msgID, err := r.client.ReplyMessage(ctx, tok, in.MessageID, "text", string(contentJSON), in.ReplyInThread)
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	return jsonResult(map[string]string{"message_id": msgID})
+	return plugins.JSONToolResult(map[string]string{"message_id": msgID})
 }
 
 func (r *Runtime) toolSendCard(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -158,11 +140,11 @@ func (r *Runtime) toolSendCard(ctx context.Context, raw json.RawMessage) (mcp.To
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	msgID, err := r.client.SendMessage(ctx, tok, in.ReceiveIDType, strings.TrimSpace(in.ReceiveID), "interactive", cardJSON)
+	msgID, err := r.cfg.Client.SendMessage(ctx, tok, in.ReceiveIDType, strings.TrimSpace(in.ReceiveID), "interactive", cardJSON)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonResult(map[string]string{"message_id": msgID})
+	return plugins.JSONToolResult(map[string]string{"message_id": msgID})
 }
 
 func (r *Runtime) toolListChats(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -178,11 +160,11 @@ func (r *Runtime) toolListChats(ctx context.Context, raw json.RawMessage) (mcp.T
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	chats, err := r.client.ListChats(ctx, tok, in.PageSize)
+	chats, err := r.cfg.Client.ListChats(ctx, tok, in.PageSize)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonResult(chats)
+	return plugins.JSONToolResult(chats)
 }
 
 func (r *Runtime) toolListMessages(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -197,49 +179,9 @@ func (r *Runtime) toolListMessages(ctx context.Context, raw json.RawMessage) (mc
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	msgs, err := r.client.ListMessages(ctx, tok, strings.TrimSpace(in.ChatID), in.PageSize)
+	msgs, err := r.cfg.Client.ListMessages(ctx, tok, strings.TrimSpace(in.ChatID), in.PageSize)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonResult(msgs)
-}
-
-func (r *Runtime) toolBindSessionRoute(call plugins.PluginToolCall) (mcp.ToolResult, error) {
-	if r.cfg.BridgeIndex == nil {
-		return mcp.ToolResult{}, errors.New("bridge index is unavailable")
-	}
-	var in struct {
-		ChatID   string `json:"chat_id"`
-		ThreadID string `json:"thread_id"`
-	}
-	if err := json.Unmarshal(call.Input, &in); err != nil {
-		return mcp.ToolResult{}, err
-	}
-	chatID := strings.TrimSpace(in.ChatID)
-	sid := strings.TrimSpace(call.SessionID)
-	if chatID == "" || sid == "" {
-		return mcp.ToolResult{}, errors.New("chat_id and session_id are required")
-	}
-	route := bridgeindex.IMRoute{
-		PluginID:  r.spec.PluginID,
-		ChatID:    chatID,
-		ThreadID:  strings.TrimSpace(in.ThreadID),
-		SessionID: sid,
-		ProjectID: strings.TrimSpace(call.ProjectID),
-	}
-	if err := r.cfg.BridgeIndex.PutIMRoute(route); err != nil {
-		return mcp.ToolResult{}, err
-	}
-	if r.cfg.OnSessionRouteBound != nil {
-		r.cfg.OnSessionRouteBound(sid, r.spec.PluginID)
-	}
-	return jsonResult(route)
-}
-
-func jsonResult(v any) (mcp.ToolResult, error) {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	return mcp.TextToolResult(string(b), nil), nil
+	return plugins.JSONToolResult(msgs)
 }

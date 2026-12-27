@@ -6,89 +6,34 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
-	"time"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
-	"github.com/SkyMythos-ai/skybot/internal/ws"
 	"github.com/coder/websocket"
 )
 
 var slackMentionRE = regexp.MustCompile(`<@[A-Z0-9_]+>\s*`)
 
-func (r *Runtime) runSocketModeLoop(ctx context.Context) {
-	backoff := time.Second
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-		wasConnected := r.runSocketModeSession(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-		if wasConnected {
-			backoff = time.Second
-		}
-		timer := time.NewTimer(backoff)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-		if backoff < 30*time.Second {
-			backoff *= 2
-		}
-	}
-}
-
 func (r *Runtime) runSocketModeSession(ctx context.Context) bool {
-	botTok, appTok, ok := r.credentials()
+	botTok, appTok, ok := r.session.Credentials()
 	if !ok {
-		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_UNCONFIGURED, "", "")
+		r.session.SetStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_UNCONFIGURED, "", "")
 		return false
 	}
-	authInfo, err := r.client.AuthTest(ctx, botTok)
+	authInfo, err := r.cfg.Client.AuthTest(ctx, botTok)
 	if err != nil {
-		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, "", err.Error())
+		r.session.SetStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, "", err.Error())
 		return false
 	}
 	r.setSelfIDs(authInfo.UserID, authInfo.BotID)
 	label := formatSlackAccountLabel(authInfo)
 
-	wsURL, err := r.client.OpenSocketModeURL(ctx, appTok)
+	wsURL, err := r.cfg.Client.OpenSocketModeURL(ctx, appTok)
 	if err != nil {
-		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, label, err.Error())
+		r.session.SetStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, label, err.Error())
 		return false
 	}
-	conn, _, err := ws.Dial(ctx, wsURL, nil, r.client.HTTPClient.Transport)
-	if err != nil {
-		r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR, label, err.Error())
-		return false
-	}
-	defer func() {
-		if cErr := conn.CloseNow(); cErr != nil {
-			slog.Debug("slack ws close error", "err", cErr)
-		}
-	}()
-
-	r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_CONNECTED, label, "")
-	for {
-		kind, raw, err := conn.Read(ctx)
-		if err != nil {
-			if ctx.Err() == nil {
-				r.setStatus(clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_DISCONNECTED, label, err.Error())
-			}
-			return true
-		}
-		if kind != websocket.MessageText {
-			continue
-		}
-
-		if shouldDisconnect := r.handleSocketEnvelope(ctx, conn, raw); shouldDisconnect {
-			return true
-		}
-	}
+	return r.session.RunTextSocket(ctx, r.cfg.Client.HTTPClient.Transport, wsURL, label, r.handleSocketEnvelope)
 }
 
 type socketEnvelope struct {
@@ -209,7 +154,7 @@ func (r *Runtime) handleInteractivePayload(ctx context.Context, raw json.RawMess
 	if targetID := strings.TrimSpace(actionVal.TargetID); targetID != "" && strings.TrimSpace(actionVal.Decision) != "" && r.cfg.OnIMCardAction != nil {
 		if err := r.cfg.OnIMCardAction(ctx, plugins.IMCardActionEvent{
 			PluginID: PluginID,
-			ChatID:   fallbackStr(body.Channel.ID, r.defaultChatID()),
+			ChatID:   fallbackStr(body.Channel.ID, r.session.DefaultChatID()),
 			TargetID: targetID,
 			Decision: strings.ToLower(strings.TrimSpace(actionVal.Decision)),
 			Actor:    strings.TrimSpace(body.User.ID),
@@ -233,10 +178,7 @@ func (r *Runtime) handleInteractivePayload(ctx context.Context, raw json.RawMess
 }
 
 func (r *Runtime) isInboundAllowed(channel, channelType string) bool {
-	r.mu.RLock()
-	dmPolicy := strings.TrimSpace(r.config["dm_policy"])
-	allowRaw := strings.TrimSpace(r.config["allow_channel_ids"])
-	r.mu.RUnlock()
+	dmPolicy, allowRaw := r.session.InboundPolicy("allow_channel_ids")
 
 	if (strings.EqualFold(channelType, "im") || strings.HasPrefix(channel, "D")) && strings.EqualFold(dmPolicy, "closed") {
 		return false

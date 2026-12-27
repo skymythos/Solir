@@ -12,6 +12,13 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
 )
 
+const (
+	githubList    = "list"
+	githubAttach  = "attach"
+	githubSetMode = "set_mode"
+	githubDetach  = "detach"
+)
+
 func (r *Runtime) Tools() []plugins.PluginToolSpec {
 	return []plugins.PluginToolSpec{
 		toolSpec(PluginID, plugins.ToolRiskRead, "github_get_pr_status", "Get GitHub PR Status", "Fetch PR state, mergeability, review decision, and check rollup.", objSchema([]string{"pr"}, map[string]any{
@@ -97,12 +104,8 @@ func strProp(desc string) map[string]any {
 
 func (r *Runtime) InvokeTool(ctx context.Context, call plugins.PluginToolCall) (mcp.ToolResult, error) {
 	switch call.ToolName {
-	case "github_get_pr_status":
-		return r.toolGetPRStatus(ctx, call.Input)
-	case "github_get_pr_details":
-		return r.toolGetPRDetails(ctx, call.Input)
-	case "github_get_pr_changes":
-		return r.toolGetPRChanges(ctx, call.Input)
+	case "github_get_pr_status", "github_get_pr_details", "github_get_pr_changes", "github_merge_pr":
+		return r.runPRTool(ctx, strings.TrimSpace(call.ToolName), call.Input)
 	case "github_list_issues":
 		return r.toolListIssues(ctx, call.Input)
 	case "github_manage_session_prs":
@@ -115,79 +118,58 @@ func (r *Runtime) InvokeTool(ctx context.Context, call plugins.PluginToolCall) (
 		return r.toolResolveReviewThread(ctx, call.Input)
 	case "github_comment_issue":
 		return r.toolCommentIssue(ctx, call.Input)
-	case "github_merge_pr":
-		return r.toolMergePR(ctx, call.Input)
 	default:
 		return mcp.ToolResult{}, fmt.Errorf("unknown github tool %q", call.ToolName)
 	}
 }
 
-func (r *Runtime) toolGetPRStatus(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
+func (r *Runtime) authorizePR(ctx context.Context, pr string) (PRRef, string, error) {
+	ref, err := ParsePRRef(pr, r.defaultHost())
+	if err != nil {
+		return PRRef{}, "", err
+	}
+	token, err := r.requireToken(ctx, ref.Host)
+	return ref, token, err
+}
+
+func (r *Runtime) runPRTool(ctx context.Context, tool string, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
-		PR string `json:"pr"`
+		PR            string `json:"pr"`
+		Method        string `json:"method"`
+		CommitTitle   string `json:"commit_title"`
+		CommitMessage string `json:"commit_message"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return mcp.ToolResult{}, err
 	}
-	ref, err := ParsePRRef(in.PR, r.defaultHost())
+	ref, tok, err := r.authorizePR(ctx, in.PR)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	tok, err := r.requireToken(ctx, ref.Host)
-	if err != nil {
-		return mcp.ToolResult{}, err
+	if tool == "github_merge_pr" {
+		res, err := r.client.MergePR(ctx, ref, in.Method, in.CommitTitle, in.CommitMessage, tok)
+		if err != nil {
+			return mcp.ToolResult{}, err
+		}
+		return plugins.JSONToolResult(res)
+	}
+	if tool == "github_get_pr_details" {
+		details, err := r.client.GetPRDetails(ctx, ref, tok)
+		if err != nil {
+			return mcp.ToolResult{}, err
+		}
+		return plugins.JSONToolResult(details)
 	}
 	st, err := r.client.GetPRStatus(ctx, ref, tok)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonResult(st)
-}
-
-func (r *Runtime) toolGetPRDetails(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
-	var in struct {
-		PR string `json:"pr"`
-	}
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return mcp.ToolResult{}, err
-	}
-	ref, err := ParsePRRef(in.PR, r.defaultHost())
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	tok, err := r.requireToken(ctx, ref.Host)
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	details, err := r.client.GetPRDetails(ctx, ref, tok)
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	return jsonResult(details)
-}
-
-func (r *Runtime) toolGetPRChanges(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
-	var in struct {
-		PR string `json:"pr"`
-	}
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return mcp.ToolResult{}, err
-	}
-	ref, err := ParsePRRef(in.PR, r.defaultHost())
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	tok, err := r.requireToken(ctx, ref.Host)
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	st, err := r.client.GetPRStatus(ctx, ref, tok)
-	if err != nil {
-		return mcp.ToolResult{}, err
+	if tool == "github_get_pr_status" {
+		return plugins.JSONToolResult(st)
 	}
 	key := ObservationKey(ref)
 	prevSig, changed := r.recordObservation(key, st)
-	return jsonResult(map[string]any{
+	return plugins.JSONToolResult(map[string]any{
 		"key":                key,
 		"changed":            changed,
 		"previous_signature": prevSig,
@@ -219,7 +201,7 @@ func (r *Runtime) toolListIssues(ctx context.Context, raw json.RawMessage) (mcp.
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonResult(issues)
+	return plugins.JSONToolResult(issues)
 }
 
 func (r *Runtime) toolManageSessionPRs(sessionID string, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -242,19 +224,19 @@ func (r *Runtime) toolManageSessionPRs(sessionID string, raw json.RawMessage) (m
 }
 
 func (r *Runtime) applySessionPRAction(sid, action, prRaw, modeRaw string) (mcp.ToolResult, error) {
-	if action == "list" {
+	if action == githubList {
 		refs, err := r.cfg.BridgeIndex.ListPRSessionRefs(sid)
 		if err != nil {
 			return mcp.ToolResult{}, err
 		}
-		return jsonResult(refs)
+		return plugins.JSONToolResult(refs)
 	}
 	ref, err := singlePRRef(prRaw, r.defaultHost())
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
 	switch action {
-	case "attach", "set_mode":
+	case githubAttach, githubSetMode:
 		mode := normalizeWatchMode(modeRaw, r.defaultWatchMode())
 		if err := r.cfg.BridgeIndex.PutPRSessionRef(bridgeindex.PRSessionRef{
 			SessionID: sid,
@@ -268,7 +250,7 @@ func (r *Runtime) applySessionPRAction(sid, action, prRaw, modeRaw string) (mcp.
 		}); err != nil {
 			return mcp.ToolResult{}, err
 		}
-	case "detach":
+	case githubDetach:
 		if err := r.cfg.BridgeIndex.DeletePRSessionRef(sid, ref.URL); err != nil {
 			return mcp.ToolResult{}, err
 		}
@@ -280,7 +262,7 @@ func (r *Runtime) applySessionPRAction(sid, action, prRaw, modeRaw string) (mcp.
 		return mcp.ToolResult{}, err
 	}
 	r.notifySessionPRsChanged(sid, refs)
-	return jsonResult(refs)
+	return plugins.JSONToolResult(refs)
 }
 
 func (r *Runtime) toolCreatePR(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -306,7 +288,7 @@ func (r *Runtime) toolCreatePR(ctx context.Context, raw json.RawMessage) (mcp.To
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonResult(created)
+	return plugins.JSONToolResult(created)
 }
 
 func (r *Runtime) toolReplyReviewThread(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -330,7 +312,7 @@ func (r *Runtime) toolReplyReviewThread(ctx context.Context, raw json.RawMessage
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonResult(map[string]string{"url": replyURL})
+	return plugins.JSONToolResult(map[string]string{"url": replyURL})
 }
 
 func (r *Runtime) toolResolveReviewThread(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -353,7 +335,7 @@ func (r *Runtime) toolResolveReviewThread(ctx context.Context, raw json.RawMessa
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonResult(map[string]bool{"resolved": resolved})
+	return plugins.JSONToolResult(map[string]bool{"resolved": resolved})
 }
 
 func (r *Runtime) toolCommentIssue(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -379,40 +361,7 @@ func (r *Runtime) toolCommentIssue(ctx context.Context, raw json.RawMessage) (mc
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonResult(map[string]string{"url": commentURL})
-}
-
-func (r *Runtime) toolMergePR(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
-	var in struct {
-		PR            string `json:"pr"`
-		Method        string `json:"method"`
-		CommitTitle   string `json:"commit_title"`
-		CommitMessage string `json:"commit_message"`
-	}
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return mcp.ToolResult{}, err
-	}
-	ref, err := ParsePRRef(in.PR, r.defaultHost())
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	tok, err := r.requireToken(ctx, ref.Host)
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	res, err := r.client.MergePR(ctx, ref, in.Method, in.CommitTitle, in.CommitMessage, tok)
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	return jsonResult(res)
-}
-
-func jsonResult(v any) (mcp.ToolResult, error) {
-	raw, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return mcp.ToolResult{}, err
-	}
-	return mcp.TextToolResult(string(raw), nil), nil
+	return plugins.JSONToolResult(map[string]string{"url": commentURL})
 }
 
 func singlePRRef(raw, host string) (PRRef, error) {
