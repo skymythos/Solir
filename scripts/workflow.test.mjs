@@ -481,6 +481,41 @@ test("delivery binds scenario, implementation, binary, inputs and actual frames"
   assert.throws(() => run("deliver"), /capture again/);
 });
 
+test("CI recovers an unadvertised comparison commit without changing refs", (t) => {
+  const { cwd, git, flow } = project(t);
+  const origin = project(t);
+  mkdirSync(join(origin.cwd, "proto"));
+  origin.write("proto/former.proto", 'syntax = "proto3";');
+  origin.git("add", "proto");
+  const base = origin.git(
+    "-c",
+    "user.name=Tests",
+    "-c",
+    "user.email=tests@local",
+    "commit-tree",
+    origin.git("write-tree"),
+    "-m",
+    "test: simulate the former branch tip"
+  );
+  const prepare = (revision) =>
+    execFileSync("bash", [resolve("scripts/workflow-ensure-base.sh"), revision], {
+      cwd,
+      stdio: "pipe",
+    });
+  prepare(git("rev-parse", "HEAD"));
+  prepare("0".repeat(40));
+  assert.throws(() => prepare("HEAD"), /Invalid comparison commit/);
+  git("remote", "add", "origin", origin.cwd);
+  const refs = git("show-ref");
+  assert.throws(() => flow("model-plan", "--base", base));
+  prepare(base);
+  assert.equal(git("ls-tree", "--name-only", base, "--", "proto"), "proto");
+  assert.equal(flow("model-plan", "--base", base), "required=true");
+  assert.equal(git("rev-parse", "--is-shallow-repository"), "false");
+  assert.equal(git("show-ref"), refs);
+  assert.throws(() => prepare("f".repeat(40)));
+});
+
 test("integration runs Go tests and only Nightly adds race and timed fuzzing", () => {
   const make = readFileSync("Makefile", "utf8");
   assert.match(make, /^check-go: check-go-static test-go$/m);

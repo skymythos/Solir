@@ -15,11 +15,16 @@ jobs:
     name: Integration gate
     runs-on: macos-26
     timeout-minutes: 60
+    env:
+      QUALITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Ensure the integration base is available
+        run: bash scripts/workflow-ensure-base.sh "$QUALITY_BASE"
 
       - name: Select Xcode with macOS 26+ SDK
         run: bash scripts/select-xcode.sh
@@ -62,20 +67,16 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run Solir Gate (make check-gate)
-        env:
-          QUALITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: make check-gate
 
       - name: Select models for the integration diff
         id: models
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [[ "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+          if [[ "$QUALITY_BASE" == 0000000000000000000000000000000000000000 ]]; then
             echo "required=true" >> "$GITHUB_OUTPUT"
             echo "full=true" >> "$GITHUB_OUTPUT"
           else
-            node scripts/workflow.mjs model-plan --base "$BASE" >> "$GITHUB_OUTPUT"
+            node scripts/workflow.mjs model-plan --base "$QUALITY_BASE" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Install Lean 4
@@ -98,11 +99,10 @@ jobs:
       - name: Check affected state models
         if: steps.models.outputs.required == 'true'
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           FULL: ${{ steps.models.outputs.full }}
         run: |
           if [[ "$FULL" == true ]]; then
             make check-formal
           else
-            node scripts/workflow.mjs models --base "$BASE"
+            node scripts/workflow.mjs models --base "$QUALITY_BASE"
           fi
