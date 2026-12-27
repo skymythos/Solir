@@ -1,5 +1,5 @@
 import { useDispatch, useSlice } from "../primitives/StaveContext";
-import { openTurn } from "./workbench/turnTab";
+import { openTurn } from "../lib/turnTab";
 import { GitBranch, RefreshCw, CornerUpLeft, FileDiff } from "lucide-react";
 import { AnswerFeedback } from "./NoteActions";
 import { ResponseChoice } from "./ResponseChoice";

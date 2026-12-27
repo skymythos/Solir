@@ -6,7 +6,7 @@ import {
   detectRichPreviewKind,
   isDefaultPreviewKind,
   type RichPreviewKind,
-} from "../../primitives/RichDocumentPreview";
+} from "./review/RichDocumentPreview";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { editorText } from "../../primitives/editorSource";
 import { comparisonText } from "../../primitives/comparisonText";
@@ -14,13 +14,16 @@ import type { ComparisonPosition } from "../../primitives/editorComparison";
 import type { EditorTools } from "../../primitives/editorTools";
 import { useTextSearch } from "../../primitives/useTextSearch";
 import { writableCopy } from "./treeEntries";
-import { useToolView, useToolKeys } from "./ToolChrome";
+import { useToolView, useToolKeys } from "../ui/ToolChrome";
 import { useProjectSearch } from "./useProjectSearch";
 import { useFileExtensions } from "./useFileExtensions";
 import { useCodeNavigation } from "./useCodeNavigation";
-import { useToolFind } from "./ToolFind";
+import { useToolFind } from "../ui/ToolFind";
 
-export type FileViewerMode = NonNullable<ToolOptions["mode"]>;
+const fileNoteChars = 4096;
+const selectionChars = 1024;
+
+type FileViewerMode = NonNullable<ToolOptions["mode"]>;
 
 function sourceFor(path: string): UnifiedAnnotationSourceName {
   if (/\.pdf$/i.test(path)) return "pdf";
@@ -128,7 +131,7 @@ function previewSelection(dom: HTMLElement | null) {
     !dom.contains(range.focusNode)
   )
     return;
-  return range.toString().slice(0, 4096);
+  return range.toString().slice(0, fileNoteChars);
 }
 
 function useFileActions(m: ReturnType<typeof useFileModel>) {
@@ -150,7 +153,7 @@ function useFileActions(m: ReturnType<typeof useFileModel>) {
     if (!m.path || m.file.isBinary) return;
     toSource();
     setJump(false);
-    find.show(replacing && m.canEdit, tools.current?.selected().text.slice(0, 1024));
+    find.show(replacing && m.canEdit, tools.current?.selected().text.slice(0, selectionChars));
   }
   function showJump() {
     toSource();
@@ -182,7 +185,7 @@ function useFileActions(m: ReturnType<typeof useFileModel>) {
     if (selected) {
       const { line, endLine, text, lineText } = selected;
       return m.adjust({
-        fileNote: { line, endLine, text: (text || lineText).slice(0, 4096), comment: "" },
+        fileNote: { line, endLine, text: (text || lineText).slice(0, fileNoteChars), comment: "" },
       });
     }
     m.adjust({ fileNote: { page, text: "", comment: "" } });

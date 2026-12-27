@@ -1,7 +1,7 @@
 import { ComposerDock } from "../components/ComposerDock";
 import { TooltipProvider } from "../components/ui/tooltip";
 import { SendPromptRequestSchema } from "@solir/protocol";
-import { PullRequestTab } from "../components/workbench/PullRequestTab";
+import { PullRequestTab } from "../components/workbench/review/PullRequestTab";
 import { selectedFile } from "@solir/stave";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
@@ -62,8 +62,8 @@ import {
 import { createObjectGraph, type BrowserSlotBridge } from "@solir/stave";
 import { parseDelimitedGrid } from "../primitives/csvParser";
 import { StaveProvider } from "../primitives/StaveContext";
-import { ResourceTab } from "../components/workbench/ConversationResources";
-import { RecentOutputs } from "../components/workbench/SummaryActivity";
+import { ResourceTab } from "../components/conversation/ConversationResources";
+import { RecentOutputs } from "../components/conversation/SummaryActivity";
 import { PortsPanel } from "../components/workbench/PortsPanel";
 import { ProjectScriptsBar } from "../components/workbench/ProjectScriptsBar";
 import { RichDiffView } from "../components/workbench/RichDiffView";
@@ -266,7 +266,7 @@ function makeWave2BHarness(outputs?: readonly StreamBlock[]) {
         reviewDecision: "APPROVED",
         isDraft: false,
         checks: [
-          { name: "vite-plus/test", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "" },
+          { name: "vitest", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "" },
           { name: "lint-gate", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "" },
         ],
       })

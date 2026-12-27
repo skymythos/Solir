@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { StreamBlock } from "@solir/protocol";
 import type { Capabilities, NativeModules } from "@solir/native-spec";
 import { createObjectGraph, TIMELINE_BOOKMARKS_STORAGE_KEY } from "@solir/stave";
-import { ConversationTimelineRail } from "../components/workspace/ConversationTimelineRail";
+import { ConversationTimelineRail } from "../components/conversation/ConversationTimelineRail";
 import { ChatMainCanvas } from "../components/workspace/WorkspaceSubViews";
 import {
   buildConversationTurns,

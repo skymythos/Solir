@@ -7,7 +7,7 @@ import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { ProcessAgents } from "./ProcessAgents";
-import { useToolView } from "./ToolChrome";
+import { useToolView } from "../ui/ToolChrome";
 
 function ProcessOutput({ item }: { readonly item: SessionProcess }) {
   const { t } = useI18n();

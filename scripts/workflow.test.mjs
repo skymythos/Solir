@@ -174,7 +174,7 @@ const pageOwner = "packages/ui-react/src/Composer.tsx";
 function pageFixture(cwd, dir, write) {
   const modules = [
     "apps/canvas/src/main.tsx",
-    "packages/ui-react/src/components/workspace/SolirWorkspace.tsx",
+    "packages/ui-react/src/components/shell/SolirWorkspace.tsx",
     pageOwner,
   ];
   const sources = {};

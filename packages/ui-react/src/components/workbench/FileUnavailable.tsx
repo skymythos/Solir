@@ -11,7 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
-import { OpenInHostMenu } from "./OpenInHostMenu";
+import { OpenInHostMenu } from "../OpenInHostMenu";
 import type { FileViewer } from "./useFileViewer";
 import { Button } from "../ui/button";
 
@@ -45,7 +45,7 @@ const formats: readonly Format[] = [
   { match: /^rtf$/, icon: FileText, label: "viewer.formatRtf" },
 ];
 
-export function unsupportedFormat(path: string, mediaType: string | null) {
+function unsupportedFormat(path: string, mediaType: string | null) {
   const ext = /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
   const known = formats.find((item) => item.match.test(ext));
   if (known) return known;

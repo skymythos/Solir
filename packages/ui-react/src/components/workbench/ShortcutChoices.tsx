@@ -5,7 +5,7 @@ import { useDispatch } from "../../primitives/StaveContext";
 import { cn } from "../../lib/utils";
 import { PopoverContent } from "../ui/popover";
 import { NewBadge, iconButton } from "./ShortcutTile";
-import type { WorkbenchTool, ShortcutOptions, ToolActions } from "./workbenchTools";
+import type { WorkbenchTool, ShortcutOptions, ToolActions } from "../../lib/workbenchTools";
 
 const rowClass =
   "flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:bg-accent";

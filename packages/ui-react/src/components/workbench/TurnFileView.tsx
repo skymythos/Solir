@@ -8,13 +8,16 @@ import {
   detectRichPreviewKind,
   isDefaultPreviewKind,
   RichDocumentPreview,
-} from "../../primitives/RichDocumentPreview";
+} from "./review/RichDocumentPreview";
 import { useTextSearch } from "../../primitives/useTextSearch";
 import { CopyButton } from "../CopyButton";
 import { Button } from "../ui/button";
-import { ToolBar, ToolButton, useToolKeys, useToolView } from "./ToolChrome";
-import { ToolFind, useToolFind } from "./ToolFind";
+import { ToolBar, ToolButton, useToolKeys, useToolView } from "../ui/ToolChrome";
+import { ToolFind, useToolFind } from "../ui/ToolFind";
 import { SavedToolbar } from "./SavedToolbar";
+
+const minimumZoom = 0.2;
+const maximumZoom = 5;
 
 const CodeMirrorEditor = lazy(() => import("../../primitives/CodeMirrorEditor"));
 type Document = NonNullable<StaveState["turnFile"]>["document"];
@@ -77,15 +80,15 @@ function SavedActions({
         <>
           <ToolButton
             label={t("viewer.zoomOut")}
-            disabled={zoom <= 0.2}
-            onClick={() => m.adjust({ zoom: Math.max(0.2, zoom - 0.2) })}
+            disabled={zoom <= minimumZoom}
+            onClick={() => m.adjust({ zoom: Math.max(minimumZoom, zoom - 0.2) })}
           >
             <Minus />
           </ToolButton>
           <ToolButton
             label={t("viewer.zoomIn")}
-            disabled={zoom >= 5}
-            onClick={() => m.adjust({ zoom: Math.min(5, zoom + 0.2) })}
+            disabled={zoom >= maximumZoom}
+            onClick={() => m.adjust({ zoom: Math.min(maximumZoom, zoom + 0.2) })}
           >
             <Plus />
           </ToolButton>

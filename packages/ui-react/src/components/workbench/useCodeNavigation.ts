@@ -4,9 +4,9 @@ import type { EditorPoint, EditorTools } from "../../primitives/editorTools";
 import type { LanguageServer } from "@solir/protocol";
 import { useI18n, type TranslateFn, type MessageKey } from "../../i18n";
 import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
-import { languageForFile } from "../settings/languages";
+import { languageForFile } from "../../lib/languages";
 
-const statuses: Readonly<Record<string, MessageKey>> = {
+const statuses = {
   ready: "codeNav.ready",
   waiting: "codeNav.waiting",
   runtime: "codeNav.runtime",
@@ -21,9 +21,16 @@ const statuses: Readonly<Record<string, MessageKey>> = {
   busy: "codeNav.busy",
   workspace: "codeNav.workspace",
   cancelled: "codeNav.cancelled",
-};
+} as const satisfies Readonly<Record<string, MessageKey>>;
+type ServiceStatus = keyof typeof statuses;
+
+function serviceStatus(candidate: string): ServiceStatus {
+  if (Object.hasOwn(statuses, candidate)) return candidate as ServiceStatus;
+  return "failed";
+}
+
 export function statusKey(status: string): MessageKey {
-  return statuses[status] ?? "codeNav.failed";
+  return statuses[serviceStatus(status)];
 }
 
 function fileShortcut(e: KeyboardEvent) {
@@ -42,8 +49,8 @@ function historyShortcut(e: KeyboardEvent) {
   return;
 }
 
-function serviceLabel(t: TranslateFn, status: string, server?: LanguageServer) {
-  let label = t(statusKey(status));
+function serviceLabel(t: TranslateFn, status: ServiceStatus, server?: LanguageServer) {
+  let label = t(statuses[status]);
   if (server?.active && status === "ready") label = t("codeNav.active");
   if (status === "runtime" && server?.missingRuntime)
     label = t("codeNav.missingRuntime", { name: server.missingRuntime });
@@ -54,7 +61,7 @@ function useNavigationStatus() {
   const { t } = useI18n();
   const { query, response } = useSlice((s) => s.codeNavigation);
   const workspace = useSlice((s) => s.connected && !!s.activeSessionId);
-  let status = query?.error ?? response?.status ?? "waiting";
+  let status = serviceStatus(query?.error ?? response?.status ?? "waiting");
   if (!workspace) status = "workspace";
   const server = response?.server;
   const label = serviceLabel(t, status, server);

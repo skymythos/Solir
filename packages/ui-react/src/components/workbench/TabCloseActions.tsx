@@ -14,7 +14,7 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { ContextMenuItem, ContextMenuSeparator } from "../ui/context-menu";
-import { useTabMenu } from "./useTabMenu";
+import { useTabMenu } from "../ui/useTabMenu";
 
 export type CloseGroup = { readonly viewKey: string; readonly tabIds: readonly string[] };
 

@@ -13,7 +13,7 @@ import { rankShortcuts } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
 import { ShortcutMenu } from "./ShortcutMenu";
-import type { WorkbenchTool, ToolActions, ShortcutList } from "./workbenchTools";
+import type { WorkbenchTool, ToolActions, ShortcutList } from "../../lib/workbenchTools";
 
 const CustomizeGrid = lazy(() => import("./CustomizeGrid"));
 

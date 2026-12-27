@@ -1,6 +1,7 @@
+import { commitWidth } from "@solir/protocol";
 import { useRef, useState, type ReactNode } from "react";
 import { CommitForm } from "./GitCommitForm";
-import { useTabMenu } from "./useTabMenu";
+import { useTabMenu } from "../ui/useTabMenu";
 import type { Review } from "./useReview";
 import { cn } from "../../lib/utils";
 import { ArrowDown, ArrowUp, ChevronDown, GitBranch, GitCommitHorizontal } from "lucide-react";
@@ -117,7 +118,7 @@ export function GitBranchPopover({ status, compact, m, children }: Props) {
             <code className="me-auto truncate" title={status.branch}>
               {status.branch || t("git.detachedHead")}
             </code>
-            <code className="shrink-0">{status.headSha.slice(0, 8)}</code>
+            <code className="shrink-0">{status.headSha.slice(0, commitWidth.standard)}</code>
           </div>
           <CommitOption m={m} show={show} />
           <GitChangesList files={status.files} />

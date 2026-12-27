@@ -9,7 +9,7 @@ import { useAppFrame, useAppSource } from "../primitives/appFrame";
 import { useI18n } from "../i18n";
 import { Button } from "./ui/button";
 import { cn } from "../lib/utils";
-import { ToolButton } from "./workbench/ToolChrome";
+import { ToolButton } from "./ui/ToolChrome";
 
 type ResourceProps = { readonly block: StreamBlock; readonly wide?: boolean };
 export function AppResourceTab({ tab }: { readonly tab: WorkspaceTabDescriptor }) {

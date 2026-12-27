@@ -2,8 +2,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { SubagentActivityItem, SubagentStatusName } from "@solir/protocol";
 import { StaveScheduler, type AuthoritativeApprovalRecord } from "@solir/stave";
-import { DelegatedTasks } from "../components/workspace/DelegatedTasks";
-import { cellsFor } from "../components/workspace/TaskMeter";
+import { DelegatedTasks } from "../components/conversation/DelegatedTasks";
+import { cellsFor } from "../components/conversation/TaskMeter";
 import { replacesTool, useThreadApproval } from "../components/portal/ThreadApproval";
 
 function ThreadApproval() {

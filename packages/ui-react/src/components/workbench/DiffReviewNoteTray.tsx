@@ -3,7 +3,7 @@ import { ChevronDown, MessageSquareText, Send, Trash2, Loader2 } from "lucide-re
 import { useI18n } from "../../i18n";
 import { useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import { InlineDiffNoteComposer, ReviewComment } from "./ReviewComment";
 import type { Review } from "./useReview";
 

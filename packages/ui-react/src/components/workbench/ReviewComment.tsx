@@ -5,10 +5,10 @@ import { ChevronDown, ChevronRight, Copy, MessageSquarePlus, Pencil, Trash2 } fr
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import type { ReviewComments } from "./useReviewComments";
-import { ToolButton, ToolItem, ToolMenu } from "./ToolChrome";
+import { ToolButton, ToolItem, ToolMenu } from "../ui/ToolChrome";
 import { Button } from "../ui/button";
 
-export function noteLocation(target: ReviewAnchor) {
+function noteLocation(target: ReviewAnchor) {
   if (target.lineNumber === null) return target.filePath;
   let number = String(target.lineNumber);
   if (target.lineStart && target.lineStart !== target.lineNumber)

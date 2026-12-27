@@ -2,8 +2,10 @@ import { useState, useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { CheckCircle2, Circle, GripVertical } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
-import type { ShortcutList } from "./workbenchTools";
+import type { ShortcutList } from "../../lib/workbenchTools";
 import { gridClass, iconButton, tileClass } from "./ShortcutTile";
+
+const dragThreshold = 5;
 
 type Drag = {
   readonly source: string;
@@ -69,7 +71,7 @@ function useDrag({ tools, onOrder, onExit }: GridProps) {
       if (!drag || drag.source !== id || !e.isPrimary) return;
       const x = e.clientX - drag.originX;
       const y = e.clientY - drag.originY;
-      if (!moved.current && Math.hypot(x, y) < 5) return;
+      if (!moved.current && Math.hypot(x, y) < dragThreshold) return;
       moved.current = true;
       setDrag({ ...drag, x, y, target: targetAt(e) });
     },

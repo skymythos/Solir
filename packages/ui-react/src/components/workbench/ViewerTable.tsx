@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 
 const pageSize = 50;
 const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });

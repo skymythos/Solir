@@ -4,7 +4,7 @@ import type { OfficeDocument, DocumentSection, DocumentValue } from "@solir/prot
 import { changeDocument, documentValues } from "@solir/stave";
 import { cn } from "../../lib/utils";
 import { useI18n } from "../../i18n";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import { documentKey, useDocumentEdits, type DocumentEdits } from "./useDocumentEdits";
 import type { FileViewer } from "./useFileViewer";
 import { SheetGrid } from "./SheetGrid";
@@ -17,6 +17,8 @@ type Props = {
   canEdit: boolean;
   change: (index: number, value: string) => void;
 };
+const paragraphsPerPage = 100;
+
 export function OfficeEditor({ m, model }: { m: FileViewer; model: OfficeDocument }) {
   const { t } = useI18n();
   const [active, show] = useState(0);
@@ -146,7 +148,7 @@ function Document(props: Props) {
   const [page, show] = useState(0);
   const { edits, section } = props;
   const rows = useMemo(() => paragraphsFor(section), [section]);
-  const pages = Math.ceil(rows.length / 100);
+  const pages = Math.ceil(rows.length / paragraphsPerPage);
   return (
     <>
       <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1 text-xs text-muted-foreground">
@@ -186,9 +188,11 @@ function Document(props: Props) {
           aria-label={t("sheet.doc")}
           className="mx-auto min-h-full max-w-3xl rounded-sm border border-border bg-card px-[8%] py-[9%] font-serif text-sm text-card-foreground shadow-sm"
         >
-          {rows.slice(page * 100, page * 100 + 100).map((runs, index) => (
-            <WordLine key={index} runs={runs} model={props} />
-          ))}
+          {rows
+            .slice(page * paragraphsPerPage, page * paragraphsPerPage + paragraphsPerPage)
+            .map((runs, index) => (
+              <WordLine key={index} runs={runs} model={props} />
+            ))}
         </article>
       </div>
     </>

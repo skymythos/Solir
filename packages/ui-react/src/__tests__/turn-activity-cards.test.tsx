@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { StreamBlock } from "@solir/protocol";
 import type { Capabilities, NativeModules } from "@solir/native-spec";
-import { StreamBlockRow } from "../components/StreamBlockRow";
+import { StreamBlockRow } from "../components/conversation/StreamBlockRow";
 import {
   createObjectGraph,
   blockResources,
@@ -17,7 +17,7 @@ import { StaveProvider } from "../primitives/StaveContext";
 import { FileChangeDiffCard } from "../components/FileChangeDiffCard";
 import { TerminalToolCard } from "../components/TerminalToolCard";
 import { ThinkingCard } from "../components/ThinkingCard";
-import { TurnActivityDisclosure } from "../components/TurnActivityDisclosure";
+import { TurnActivityDisclosure } from "../components/conversation/TurnActivityDisclosure";
 
 function makeBlock(overrides: Partial<StreamBlock>): StreamBlock {
   return {

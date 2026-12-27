@@ -36,8 +36,8 @@ import {
 import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
 import { ComposerPortalDock } from "../components/portal/ComposerPortalDock";
-import { HostCliDiscoveryCard } from "../components/settings/HostCliDiscoveryCard";
-import { SandboxProfilesCard } from "../components/settings/SandboxProfilesCard";
+import { HostCliDiscoveryCard } from "../components/settings/general/HostCliDiscoveryCard";
+import { SandboxProfilesCard } from "../components/settings/general/SandboxProfilesCard";
 
 afterEach(cleanup);
 

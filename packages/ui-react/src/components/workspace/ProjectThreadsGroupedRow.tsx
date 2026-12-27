@@ -1,3 +1,4 @@
+import type { ThreadItemProps } from "./threadViewProps";
 import { ArrowUpRight, GitBranch, MessageSquare, ShieldAlert } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
@@ -7,7 +8,7 @@ import {
   formatCompactTime,
   formatThreadRuntimeBadge,
   type EnrichedThreadItem,
-} from "./threadOverviewModel";
+} from "../../lib/threadOverviewModel";
 
 function groupedRowClass(selected: boolean): string {
   if (selected) {
@@ -66,13 +67,7 @@ export function GroupedThreadRow({
   onSelect,
   onOpen,
   onReviewApproval,
-}: {
-  readonly item: EnrichedThreadItem;
-  readonly selected: boolean;
-  readonly onSelect: (id: string) => void;
-  readonly onOpen: (id: string) => void;
-  readonly onReviewApproval: (approvalId: string) => void;
-}) {
+}: ThreadItemProps) {
   const { t } = useI18n();
   const sess = item.session;
   return (
@@ -88,11 +83,8 @@ export function GroupedThreadRow({
         onClick={() => onSelect(sess.id)}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
       >
-        {item.isWorktree ? (
-          <GitBranch className="size-4 shrink-0 text-primary/80" />
-        ) : (
-          <MessageSquare className="size-4 shrink-0 text-primary/80" />
-        )}
+        {item.isWorktree && <GitBranch className="size-4 shrink-0 text-primary/80" />}
+        {!item.isWorktree && <MessageSquare className="size-4 shrink-0 text-primary/80" />}
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="truncate font-sans text-[13.5px] font-medium text-foreground">

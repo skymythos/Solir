@@ -52,8 +52,8 @@ import { HistoryDialog } from "../components/dialogs/HistoryDialog";
 import { FullModeCompactComposer } from "../components/workbench/FullModeCompactComposer";
 import { ComposerDock } from "../components/ComposerDock";
 import { ContextUsageBadge } from "../components/ContextUsageBadge";
-import { StreamBlockRow } from "../components/StreamBlockRow";
-import { AppearanceSettingsSection } from "../components/settings/SettingsGeneralSections";
+import { StreamBlockRow } from "../components/conversation/StreamBlockRow";
+import { AppearanceSettingsSection } from "../components/settings/general/SettingsGeneralSections";
 
 afterEach(cleanup);
 

@@ -2,7 +2,7 @@ import { useMemo, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, Check, FolderClosed } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useSlice } from "../../primitives/StaveContext";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import { TreeReadStatus, useTreeListing } from "./useTreeListing";
 import type { SearchForm } from "./useProjectSearch";
 import { treeEntries } from "./treeEntries";

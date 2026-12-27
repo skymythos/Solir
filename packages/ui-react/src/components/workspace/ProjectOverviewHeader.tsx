@@ -2,13 +2,13 @@ import { BookOpen, Columns3, GitFork, Layers, ListFilter, Package, Search } from
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Input } from "../ui/primitives";
-import type { ProjectOverviewSection, ProjectOverviewViewMode } from "./projectSessions";
+import type { ProjectOverviewSection, ProjectOverviewViewMode } from "../../lib/projectSessions";
 import { FILTER_LABEL_KEYS } from "./ThreadStatusBadge";
 import {
   THREAD_FILTER_ORDER,
   type ThreadFilterCategory,
   type ThreadFilterCounts,
-} from "./threadOverviewModel";
+} from "../../lib/threadOverviewModel";
 
 function overviewSectionTabClass(active: boolean): string {
   if (active) {

@@ -15,7 +15,7 @@ import {
 } from "./workflow-scope.mjs";
 
 const entry = "apps/canvas/src/main.tsx";
-const shell = "packages/ui-react/src/components/workspace/SolirWorkspace.tsx";
+const shell = "packages/ui-react/src/components/shell/SolirWorkspace.tsx";
 const ui = /^(?:packages\/ui-react|apps\/canvas)\/src\/.+\.(tsx|css)$/;
 const native = /^apps\/(?:desktop|ios|android|macos|electron)\/.+\.(swift|kt|rs|tsx|ts)$/;
 

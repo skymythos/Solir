@@ -8,7 +8,9 @@ import {
   formatCompactTime,
   formatThreadRuntimeBadge,
   type EnrichedThreadItem,
-} from "./threadOverviewModel";
+} from "../../lib/threadOverviewModel";
+
+const recentBlockCount = 4;
 
 export function DrawerNavControls({
   index,
@@ -225,7 +227,7 @@ export function DrawerPreviewTab({
   readonly onOpen: () => void;
 }) {
   const { t } = useI18n();
-  const recentIds = blockIds.slice(-4);
+  const recentIds = blockIds.slice(-recentBlockCount);
 
   if (recentIds.length === 0) {
     return (

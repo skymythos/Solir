@@ -24,7 +24,7 @@ import {
 } from "@solir/protocol";
 import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
-import { HostCliDiscoveryCard } from "../components/settings/HostCliDiscoveryCard";
+import { HostCliDiscoveryCard } from "../components/settings/general/HostCliDiscoveryCard";
 
 afterEach(cleanup);
 

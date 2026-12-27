@@ -93,7 +93,7 @@ function useDiffPath(block: StreamBlock) {
   return { filePath, name };
 }
 
-import { openTurn } from "./workbench/turnTab";
+import { openTurn } from "../lib/turnTab";
 export function FileChangeDiffCard({
   block,
   detailMode,

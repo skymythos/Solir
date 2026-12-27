@@ -1,9 +1,10 @@
+import { reviewLimits } from "@solir/stave";
 import { useCallback, type KeyboardEvent } from "react";
 import { MessageSquarePlus, X } from "lucide-react";
 import type { UnifiedAnnotationSourceName } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { Button } from "../ui/button";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import type { FileViewer } from "./useFileViewer";
 
 type Note = NonNullable<FileViewer["comment"]>;
@@ -87,7 +88,7 @@ export function InlineFileAnnotationBar({ m, selection }: { m: FileViewer; selec
         <textarea
           value={comment}
           rows={1}
-          maxLength={8192}
+          maxLength={reviewLimits.noteChars}
           data-testid="solir-file-annotation-input"
           ref={attach}
           placeholder={t("annotate.placeholder")}

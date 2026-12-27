@@ -4,7 +4,7 @@ import { currentSources, type WorkspaceTabDescriptor } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { useWorkspaceRead, useRepository } from "../../primitives/useWorkspaceRead";
-import { ToolBar, ToolButton } from "./ToolChrome";
+import { ToolBar, ToolButton } from "../ui/ToolChrome";
 import { SavedContent } from "./TurnFileView";
 import { FolderList, PathBrowser, GitHubSource, RetryRead } from "./PathBrowser";
 import { RootPicker, openLinked } from "./RootPicker";

@@ -8,7 +8,7 @@ import {
   type LauncherContext,
   type LaunchResult,
   type LaunchTarget,
-} from "./newTabHelpers";
+} from "../../lib/newTabHelpers";
 
 interface SearchProps {
   readonly context: LauncherContext;

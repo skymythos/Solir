@@ -4,7 +4,7 @@ import { currentSources, repositoryReader } from "@solir/stave";
 import type { DiffFileSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
-import { ToolBar, ToolButton } from "./ToolChrome";
+import { ToolBar, ToolButton } from "../ui/ToolChrome";
 import { RootPicker } from "./RootPicker";
 import { RetryRead } from "./PathBrowser";
 import type { Review } from "./useReview";

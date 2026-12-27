@@ -5,7 +5,7 @@ import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { useRepository, useWorkspaceRead } from "../../primitives/useWorkspaceRead";
 import { useI18n } from "../../i18n";
 import { Popover, PopoverTrigger, PopoverContent } from "../ui/popover";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 
 type Props = { root?: string; path: string; open?: (path: string) => void };
 function parent(path: string) {

@@ -9,12 +9,11 @@ import { FileCode2, Pin, PinOff, X } from "lucide-react";
 import { type WorkspaceTabDescriptor, WORKSPACE_NEW_TAB_KIND } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
-import { SideChatStatus } from "./SideChatSummary";
+import { SideChatStatus } from "../conversation/SideChatSummary";
 import { useDispatch } from "../../primitives/StaveContext";
 import { TabDetachControls } from "./TabDetachControls";
 import { WorkspaceTabMenu } from "./WorkspaceTabMenu";
-import { tabMeta } from "./workbenchTools";
-export { resolveTabLabel } from "./workbenchTools";
+import { tabMeta } from "../../lib/workbenchTools";
 
 import { RenameTab, revealActiveTab } from "./RenameTab";
 type IconComponent = ComponentType<{ className?: string }>;
@@ -39,7 +38,7 @@ function TabIconAction(props: {
   );
 }
 
-export interface WorkspaceTabPillProps {
+interface WorkspaceTabPillProps {
   readonly tab: WorkspaceTabDescriptor;
   readonly label: string;
   readonly isActive: boolean;

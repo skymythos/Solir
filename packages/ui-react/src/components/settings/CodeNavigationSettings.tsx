@@ -5,8 +5,8 @@ import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/primitives";
-import { languages, languageName } from "./languages";
-import { RegisterServer } from "./RegisterServer";
+import { languages, languageName } from "../../lib/languages";
+import { RegisterServer } from "../RegisterServer";
 
 const row = "flex min-h-11 items-center justify-between gap-3 px-4 py-2.5 text-[13px]";
 function Group({ label, children }: { label: string; children: ReactNode }) {

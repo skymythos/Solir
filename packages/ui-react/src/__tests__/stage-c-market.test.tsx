@@ -30,11 +30,11 @@ import {
 } from "@solir/protocol";
 import { A2UI_BASIC_CATALOG_ID, createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
-import { SidebarContent } from "../components/SidebarContent";
+import { SidebarContent } from "../components/sidebar/SidebarContent";
 import { SettingsPage } from "../components/settings/SettingsPage";
 import { WorkbenchTabBody } from "../components/workbench/WorkbenchTabBody";
 import { MarketPluginCard } from "../components/workspace/MarketPluginCard";
-import { PluginSlotPanels } from "../components/workspace/MarketPluginPanelRenderer";
+import { PluginSlotPanels } from "../components/a2ui/MarketPluginPanelRenderer";
 import { MarketSubView } from "../components/workspace/MarketSubView";
 
 afterEach(cleanup);

@@ -22,7 +22,7 @@ import {
 } from "@solir/protocol";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import { createObjectGraph, type BrowserSlotBridge } from "@solir/stave";
-import { EmbeddedBrowserSlotView } from "../components/workbench/EmbeddedBrowserSlotView";
+import { EmbeddedBrowserSlotView } from "../components/workbench/browser/EmbeddedBrowserSlotView";
 import { ToolBoundary } from "../components/workbench/ToolBoundary";
 import { TerminalTabView } from "../components/workbench/TerminalTabView";
 import { WorkbenchPanel } from "../components/workbench/WorkbenchPanel";

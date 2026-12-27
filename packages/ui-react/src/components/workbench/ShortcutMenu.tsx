@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Popover, PopoverTrigger } from "../ui/popover";
 import { iconButton } from "./ShortcutTile";
-import type { ShortcutOptions } from "./workbenchTools";
+import type { ShortcutOptions } from "../../lib/workbenchTools";
 
 const ShortcutChoices = lazy(() => import("./ShortcutChoices"));
 

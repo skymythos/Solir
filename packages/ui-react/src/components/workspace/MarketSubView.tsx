@@ -7,7 +7,7 @@ import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
 import { ConfigImportPanel } from "./ConfigImportPanel";
 import { MarketPluginCard } from "./MarketPluginCard";
-import { MarketPluginPanelRenderer } from "./MarketPluginPanelRenderer";
+import { MarketPluginPanelRenderer } from "../a2ui/MarketPluginPanelRenderer";
 
 type MarketTab = "plugins" | "skills" | "import";
 

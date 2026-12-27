@@ -11,7 +11,7 @@ import { ReviewNavigation } from "./ReviewControls";
 import { DiffToolbar } from "./DiffToolbar";
 import { FindInFiles } from "./FindInFiles";
 import { WorkspaceTree } from "./WorkspaceTree";
-import { ToolFind } from "./ToolFind";
+import { ToolFind } from "../ui/ToolFind";
 import { useReview, type Review } from "./useReview";
 
 function emptyTitle(m: Review): MessageKey {

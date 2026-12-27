@@ -16,7 +16,7 @@ import {
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Popover, PopoverTrigger, PopoverContent } from "../ui/popover";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import type { TerminalModel } from "./useTerminalSurface";
 
 const row =

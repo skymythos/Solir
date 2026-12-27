@@ -6,9 +6,9 @@ import {
   searchLauncher,
   suggestedFiles,
   type LauncherContext,
-} from "../components/workbench/newTabHelpers";
-import { sideChatLabels } from "../components/workbench/sideChatLabels";
-import { workspaceLabel, workbenchTools } from "../components/workbench/workbenchTools";
+} from "../lib/newTabHelpers";
+import { sideChatLabels } from "../components/conversation/sideChatLabels";
+import { workspaceLabel, workbenchTools } from "../lib/workbenchTools";
 
 function file(path: string): WorkspaceFileNode {
   return { path, name: path.split("/").at(-1) ?? path, kind: "file", size: 12 };

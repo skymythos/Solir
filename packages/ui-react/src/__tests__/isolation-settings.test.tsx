@@ -24,8 +24,8 @@ import {
 import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
 import { ComposerDock } from "../components/ComposerDock";
-import { StreamBlockRow } from "../components/StreamBlockRow";
-import { IsolationSettingsSection } from "../components/settings/SettingsGeneralSections";
+import { StreamBlockRow } from "../components/conversation/StreamBlockRow";
+import { IsolationSettingsSection } from "../components/settings/general/SettingsGeneralSections";
 
 function emitResponse(
   listeners: ReadonlySet<(buf: ArrayBuffer) => void>,

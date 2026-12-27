@@ -6,17 +6,17 @@ import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
-import { PluginSlotPanels } from "../workspace/MarketPluginPanelRenderer";
+import { PluginSlotPanels } from "../a2ui/MarketPluginPanelRenderer";
 import { ArchiveSettingsSection } from "./ArchiveSettingsSection";
 import { AuditTelemetrySettingsSection } from "./AuditTelemetrySettingsSection";
 import { ConnectorSettingsSection } from "./ConnectorSettingsSection";
 import { HooksSettingsSection } from "./HooksSettingsSection";
-import { MaasSettingsSection } from "./MaasSettingsSection";
+import { MaasSettingsSection } from "./maas/MaasSettingsSection";
 import {
   AppearanceSettingsSection,
   IsolationSettingsSection,
   P2PSettingsSection,
-} from "./SettingsGeneralSections";
+} from "./general/SettingsGeneralSections";
 import { CodeNavigationSettings } from "./CodeNavigationSettings";
 import { SettingsSidebarNav } from "./SettingsSidebarNav";
 

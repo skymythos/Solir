@@ -1,7 +1,7 @@
 import { FilePathLabel } from "./FilePathLabel";
 import { createContext, useContext, type ReactNode } from "react";
 import { useI18n, type TranslateFn } from "../i18n";
-import { openTurn } from "./workbench/turnTab";
+import { openTurn } from "../lib/turnTab";
 import type { WorkspaceProject, StreamBlock } from "@solir/protocol";
 import type { StaveObjectGraph } from "@solir/stave";
 import type { MarkdownLinkTarget } from "../lib/markdownInline";

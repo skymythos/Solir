@@ -7,7 +7,7 @@ import { createObjectGraph } from "@solir/stave";
 import { AutoScrollViewport, scrollViewportToBlock } from "../primitives/AutoScrollViewport";
 import { VirtualizedMessageList } from "../primitives/VirtualizedMessageList";
 import { SolirWorkspace, StaveProvider, useSlice } from "../index";
-import { StreamBlockRow } from "../components/StreamBlockRow";
+import { StreamBlockRow } from "../components/conversation/StreamBlockRow";
 
 const EMPTY_DESCRIPTORS: readonly BlockStructuralDescriptor[] = Object.freeze([]);
 

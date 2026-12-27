@@ -4,20 +4,20 @@ import { type WorkspaceTabDescriptor, detachedTabId, WORKSPACE_NEW_TAB_KIND } fr
 import { useI18n } from "../../i18n";
 import { NativeComponentSlot } from "../../primitives/NativeComponentRegistry";
 import { useSlice } from "../../primitives/StaveContext";
-import { PluginPanelCard } from "../workspace/PluginPanelCard";
+import { PluginPanelCard } from "../a2ui/PluginPanelCard";
 import {
   collectActivePanels,
   panelTarget,
   PluginSlotPanels,
-} from "../workspace/MarketPluginPanelRenderer";
+} from "../a2ui/MarketPluginPanelRenderer";
 import { BackgroundProcesses } from "./BackgroundProcesses";
-import { PullRequestTab } from "./PullRequestTab";
+import { PullRequestTab } from "./review/PullRequestTab";
 import { AppResourceTab } from "../AppResource";
-import { ResourceTab } from "./ConversationResources";
+import { ResourceTab } from "../conversation/ConversationResources";
 import { ToolBoundary } from "./ToolBoundary";
-import { EmbeddedBrowserSlotView } from "./EmbeddedBrowserSlotView";
+import { EmbeddedBrowserSlotView } from "./browser/EmbeddedBrowserSlotView";
 import { TurnFileView } from "./TurnFileView";
-import { SideChatPanel } from "./SideChatPanel";
+import { SideChatPanel } from "../conversation/SideChatPanel";
 import { TerminalTabView } from "./TerminalTabView";
 import { WorkbenchNewTabView } from "./WorkbenchNewTabView";
 import {

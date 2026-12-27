@@ -31,7 +31,7 @@ import { createObjectGraph } from "@solir/stave";
 import { SpotlightCommandDialog } from "../components/dialogs/SpotlightCommandDialog";
 import { ArchiveSettingsSection } from "../components/settings/ArchiveSettingsSection";
 import { SettingsPage } from "../components/settings/SettingsPage";
-import { OpenInHostMenu } from "../components/workbench/OpenInHostMenu";
+import { OpenInHostMenu } from "../components/OpenInHostMenu";
 import { WorkbenchFileViewer } from "../components/workbench/WorkbenchFileViewer";
 import { WorkspaceTabStrip } from "../components/workbench/WorkspaceTabStrip";
 import { ProjectTasksOverviewPanel } from "../components/workspace/ProjectTasksOverviewPanel";

@@ -3,14 +3,16 @@ import { MarkdownToolbar } from "./MarkdownToolbar";
 import { OfficeEditor } from "./OfficeEditor";
 import { DelimitedEditor } from "./DelimitedEditor";
 import { FileEditorActions } from "./FileEditorActions";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import { ChooseFile, UnreadableFile, UnsupportedFile } from "./FileUnavailable";
 import { Loader2 } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { useI18n } from "../../i18n";
-import { RichDocumentPreview } from "../../primitives/RichDocumentPreview";
+import { RichDocumentPreview } from "./review/RichDocumentPreview";
 import { editorSource } from "../../primitives/editorSource";
 import type { FileViewer } from "./useFileViewer";
+
+const documentZoom = { minimum: 0.25, maximum: 4 } as const;
 
 const CodeMirrorEditor = lazy(() => import("../../primitives/CodeMirrorEditor"));
 
@@ -22,7 +24,7 @@ function ZoomControls({ m }: { m: FileViewer }) {
     <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-border bg-popover/95 p-0.5 shadow-sm backdrop-blur-sm">
       <ToolButton
         label={t("viewer.zoomOut")}
-        disabled={zoom <= 0.25}
+        disabled={zoom <= documentZoom.minimum}
         onClick={() => m.adjust({ zoom: zoom - 0.25 })}
       >
         <Minus />
@@ -36,7 +38,7 @@ function ZoomControls({ m }: { m: FileViewer }) {
       </ToolButton>
       <ToolButton
         label={t("viewer.zoomIn")}
-        disabled={zoom >= 4}
+        disabled={zoom >= documentZoom.maximum}
         onClick={() => m.adjust({ zoom: zoom + 0.25 })}
       >
         <Plus />

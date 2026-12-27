@@ -1,8 +1,9 @@
+import { workbenchLimits } from "@solir/stave";
 import { ArrowLeft, LockKeyhole } from "lucide-react";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { useI18n } from "../../i18n";
-import { ToolBar, ToolButton } from "./ToolChrome";
-import { openTurn } from "./turnTab";
+import { ToolBar, ToolButton } from "../ui/ToolChrome";
+import { openTurn } from "../../lib/turnTab";
 import type { WorkspaceTabDescriptor, TurnReference } from "@solir/stave";
 interface Props {
   readonly tab: WorkspaceTabDescriptor;
@@ -33,7 +34,7 @@ export function SavedToolbar({ tab, turn }: Props) {
       void dispatch({
         kind: "workspaceTab.upsert",
         activate: true,
-        tab: { id, kind: "diff", order: 0, title: turn.id.slice(0, 8) },
+        tab: { id, kind: "diff", order: 0, title: turn.id.slice(0, workbenchLimits.turnPrefix) },
       }).then(() =>
         dispatch({
           kind: "tool.adjust",
@@ -54,7 +55,7 @@ export function SavedToolbar({ tab, turn }: Props) {
   let side = t("review.turnAfter");
   if (turn.side === "before") side = t("review.turnBefore");
   if (turn.commit) {
-    side = turn.id.slice(0, 8);
+    side = turn.id.slice(0, workbenchLimits.turnPrefix);
     if (turn.side === "before") side += "^";
   }
   return (

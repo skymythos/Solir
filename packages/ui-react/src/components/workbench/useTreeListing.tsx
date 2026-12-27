@@ -4,8 +4,10 @@ import type { StaveState } from "@solir/stave";
 import type { WorkspaceFileNode } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useSlice, useDispatch, useStaveGraph } from "../../primitives/StaveContext";
-import { ToolMenu, ToolItem } from "./ToolChrome";
+import { ToolMenu, ToolItem } from "../ui/ToolChrome";
 import { cn } from "../../lib/utils";
+
+const maximumRevealDepth = 32;
 
 type Catalog = NonNullable<StaveState["fileCatalog"]>;
 type Query = { filter?: string; directory?: string };
@@ -23,10 +25,12 @@ function listing(files: StaveState["files"], catalog?: Catalog, filter = "") {
   return result;
 }
 
-function readState(
-  catalog: Catalog | undefined,
-  filter: string
-): { status: string; directory?: string } | undefined {
+type ListingState = {
+  status: NonNullable<ReturnType<typeof pageFor>>["status"] | "queued" | "partial";
+  directory?: string;
+};
+
+function readState(catalog: Catalog | undefined, filter: string): ListingState | undefined {
   if (!catalog) return;
   if (catalog.status !== "ready") return { status: catalog.status };
   if (!catalog.truncated) return;
@@ -38,7 +42,7 @@ function readState(
   return folderState(catalog);
 }
 
-function folderState(catalog: Catalog) {
+function folderState(catalog: Catalog): ListingState | undefined {
   for (const [directory, folder] of catalog.folders) {
     if (folder.status === "failed") return { status: "failed", directory };
     if (folder.truncated) return { status: "partial" };
@@ -85,7 +89,7 @@ export function useTreeListing(changedOnly: boolean, term: string) {
     if (changedOnly || !catalog?.truncated) return;
     read({ directory: "" });
     const parts = path.split("/");
-    for (let n = 1; n < Math.min(32, parts.length); n++)
+    for (let n = 1; n < Math.min(maximumRevealDepth, parts.length); n++)
       read({ directory: parts.slice(0, n).join("/") });
   }
   return { files, folders, request, status: state?.status, retry, toggle, reveal };

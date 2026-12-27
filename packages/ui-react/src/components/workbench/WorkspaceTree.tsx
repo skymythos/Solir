@@ -14,7 +14,7 @@ import {
 import type { DiffFileSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useSlice } from "../../primitives/StaveContext";
-import { ToolButton, toggleEntry, useToolView } from "./ToolChrome";
+import { ToolButton, toggleEntry, useToolView } from "../ui/ToolChrome";
 import { moveRow, treeEntries, visibleEntries, type TreeEntry } from "./treeEntries";
 
 interface TreeProps {

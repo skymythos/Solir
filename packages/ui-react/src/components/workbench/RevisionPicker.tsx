@@ -1,10 +1,13 @@
+import { commitWidth } from "@solir/protocol";
 import { useCallback, useState } from "react";
 import { ChevronLeft, GitBranch, GitCommitHorizontal, LoaderCircle } from "lucide-react";
 import { useRepository, useWorkspaceRead } from "../../primitives/useWorkspaceRead";
 import { useI18n } from "../../i18n";
-import { ToolItem } from "./ToolChrome";
+import { ToolItem } from "../ui/ToolChrome";
 import { RetryRead } from "./PathBrowser";
 import type { Review } from "./useReview";
+
+const isoDateLength = 10;
 
 interface Props {
   m: Review;
@@ -32,12 +35,14 @@ export function RevisionPicker({ source, m, back, close: closeMenu }: Props) {
       return (await reader.branches()).map((b) => ({
         value: b.name,
         name: b.name,
-        detail: b.headSha.slice(0, 8),
+        detail: b.headSha.slice(0, commitWidth.standard),
       }));
     return (await reader.commits()).map((c) => ({
       value: c.sha,
       name: c.subject || c.shortSha,
-      detail: [c.shortSha, c.author, c.authoredAt.slice(0, 10)].filter(Boolean).join(" · "),
+      detail: [c.shortSha, c.author, c.authoredAt.slice(0, isoDateLength)]
+        .filter(Boolean)
+        .join(" · "),
     }));
   }, [source, reader]);
   const { mount, data, failed, retry } = useWorkspaceRead(key + source, read);

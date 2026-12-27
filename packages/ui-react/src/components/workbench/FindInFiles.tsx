@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n";
 import { createTextMatcher, type TextMatcher } from "../../primitives/findMatches";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { SearchScope, SearchMask } from "./SearchScope";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import { SearchFolders } from "./SearchFolders";
 import {
   useSearchForm,
@@ -13,6 +13,8 @@ import {
   type SearchForm,
   type SearchSeed,
 } from "./useProjectSearch";
+
+const maximumHits = 32;
 
 type FormProps = { form: SearchForm };
 
@@ -52,7 +54,7 @@ function SearchMessage({ form }: FormProps) {
 
 const markClass = "rounded-xs bg-amber-300/55 text-foreground dark:bg-amber-400/25";
 function MatchedText({ text, matcher }: { text: string; matcher: TextMatcher }) {
-  const { hits } = matcher(text, 32);
+  const { hits } = matcher(text, maximumHits);
   const result = [];
   let previous = 0;
   for (const { from, to } of hits) {

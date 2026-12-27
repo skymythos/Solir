@@ -1,5 +1,5 @@
 import { ConfirmCloseTabs, TabCloseActions, type CloseGroup } from "./TabCloseActions";
-import { useTabMenu } from "./useTabMenu";
+import { useTabMenu } from "../ui/useTabMenu";
 import { Archive, Copy, Link2, Pencil, Pin, PinOff, Plus, RotateCw } from "lucide-react";
 import { WORKSPACE_NEW_TAB_KIND, type WorkspaceTabDescriptor } from "@solir/stave";
 import { useState, type ReactNode } from "react";
@@ -12,7 +12,7 @@ import {
   ContextMenuTrigger,
 } from "../ui/context-menu";
 import { TabDetachControls } from "./TabDetachControls";
-import { browserUrl } from "./newTabHelpers";
+import { browserUrl } from "../../lib/newTabHelpers";
 
 function ArchiveSideChat({ id }: { readonly id: string }) {
   const { t } = useI18n();

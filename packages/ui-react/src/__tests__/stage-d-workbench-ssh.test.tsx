@@ -27,8 +27,8 @@ import {
 } from "@solir/protocol";
 import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
-import { P2PSettingsSection } from "../components/settings/SettingsGeneralSections";
-import { RemoteSshSettingsCard } from "../components/settings/RemoteSshSettingsCard";
+import { P2PSettingsSection } from "../components/settings/general/SettingsGeneralSections";
+import { RemoteSshSettingsCard } from "../components/settings/general/RemoteSshSettingsCard";
 import { WorkbenchFileViewer } from "../components/workbench/WorkbenchFileViewer";
 import { WorkspaceTabStrip } from "../components/workbench/WorkspaceTabStrip";
 

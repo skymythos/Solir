@@ -1,13 +1,14 @@
+import { percentScale } from "../../lib/units";
 import { useCallback, useState, type MouseEvent } from "react";
 import { ArrowLeft, ArrowRight, Braces, Check, Copy, Loader2, Settings2, X } from "lucide-react";
 import { useDispatch, useStaveGraph } from "../../primitives/StaveContext";
 import { useI18n } from "../../i18n";
-import { RegisterServer } from "../settings/RegisterServer";
-import { languageName } from "../settings/languages";
+import { RegisterServer } from "../RegisterServer";
+import { languageName } from "../../lib/languages";
 import { Button } from "../ui/button";
 import { ContextMenuItem, ContextMenuSeparator } from "../ui/context-menu";
 import { Popover, PopoverTrigger, PopoverContent } from "../ui/popover";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import type { FileViewer } from "./useFileViewer";
 import type { CodeNavigation } from "./useCodeNavigation";
 
@@ -153,7 +154,7 @@ function ServerProgress({ nav }: { nav: CodeNavigation }) {
       className="h-1.5 w-full accent-foreground"
       aria-label={t("codeNav.progress")}
       value={Number.parseInt(progress, 10)}
-      max={100}
+      max={percentScale}
     />
   );
 }

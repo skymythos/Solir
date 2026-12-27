@@ -3,9 +3,11 @@ import { currentSources, terminalOwner, type IntentDispatcher } from "@solir/sta
 import { Check, Folders, FolderPlus, Layers3, Loader2, Minus } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useSlice, useDispatch } from "../../primitives/StaveContext";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import { Popover, PopoverTrigger, PopoverContent } from "../ui/popover";
 import { AddSource, Directory } from "./TerminalSources";
+
+const multipleRoots = 2;
 
 export function openLinked(
   dispatch: IntentDispatcher["dispatch"],
@@ -27,7 +29,7 @@ type Props = { root?: string; compare?: (key: string) => void };
 function AllRoots({ root, compare, close }: Props & { close: () => void }) {
   const { t } = useI18n();
   const count = useSlice((s) => currentSources(s)?.roots.length ?? 0);
-  if (!compare || count < 2) return null;
+  if (!compare || count < multipleRoots) return null;
   return (
     <button
       type="button"

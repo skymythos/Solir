@@ -1,3 +1,4 @@
+import type { ThreadItemProps, ThreadGroupProps, ThreadViewProps } from "./threadViewProps";
 import { ArrowUpRight, GitBranch, MessageSquare, ShieldAlert } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
@@ -8,10 +9,8 @@ import {
   formatCompactTime,
   groupThreadsByColumn,
   KANBAN_COLUMNS,
-  type EnrichedThreadItem,
   type KanbanColumnId,
-  type ThreadFilterCategory,
-} from "./threadOverviewModel";
+} from "../../lib/threadOverviewModel";
 
 function cardRingClass(selected: boolean): string {
   if (selected) {
@@ -20,19 +19,7 @@ function cardRingClass(selected: boolean): string {
   return "border-border/80 bg-card/85 hover:border-border-strong hover:bg-card";
 }
 
-function KanbanThreadCard({
-  item,
-  selected,
-  onSelect,
-  onOpen,
-  onReviewApproval,
-}: {
-  readonly item: EnrichedThreadItem;
-  readonly selected: boolean;
-  readonly onSelect: (id: string) => void;
-  readonly onOpen: (id: string) => void;
-  readonly onReviewApproval: (approvalId: string) => void;
-}) {
+function KanbanThreadCard({ item, selected, onSelect, onOpen, onReviewApproval }: ThreadItemProps) {
   const { t } = useI18n();
   const sess = item.session;
 
@@ -58,12 +45,13 @@ function KanbanThreadCard({
         </h3>
 
         <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-          {item.isWorktree ? (
+          {item.isWorktree && (
             <>
               <GitBranch className="size-3 shrink-0 text-primary/75" />
               <span className="max-w-[140px] truncate">{item.branchLabel || sess.cli}</span>
             </>
-          ) : (
+          )}
+          {!item.isWorktree && (
             <>
               <MessageSquare className="size-3 shrink-0 text-primary/75" />
               <span>{t("projectOverview.modeDirect")}</span>
@@ -110,17 +98,8 @@ function KanbanColumnPanel({
   columnId,
   items,
   selectedId,
-  onSelect,
-  onOpen,
-  onReviewApproval,
-}: {
-  readonly columnId: KanbanColumnId;
-  readonly items: readonly EnrichedThreadItem[];
-  readonly selectedId: string | null;
-  readonly onSelect: (id: string) => void;
-  readonly onOpen: (id: string) => void;
-  readonly onReviewApproval: (approvalId: string) => void;
-}) {
+  ...actions
+}: ThreadGroupProps & { readonly columnId: KanbanColumnId }) {
   const { t } = useI18n();
   const meta = COLUMN_META[columnId];
 
@@ -147,22 +126,20 @@ function KanbanColumnPanel({
       </header>
 
       <div className="flex flex-1 flex-col gap-2.5">
-        {items.length === 0 ? (
+        {items.length === 0 && (
           <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-border/70 bg-card/30 px-3 py-6 text-center text-[11.5px] text-muted-foreground">
             {t("projectOverview.emptyColumn")}
           </div>
-        ) : (
+        )}
+        {items.length > 0 &&
           items.map((item) => (
             <KanbanThreadCard
               key={item.session.id}
               item={item}
               selected={selectedId === item.session.id}
-              onSelect={onSelect}
-              onOpen={onOpen}
-              onReviewApproval={onReviewApproval}
+              {...actions}
             />
-          ))
-        )}
+          ))}
       </div>
     </section>
   );
@@ -170,54 +147,29 @@ function KanbanColumnPanel({
 
 export function ProjectThreadsKanbanBoard({
   items,
-  totalCount,
   activeFilter,
   selectedId,
-  onSelect,
-  onOpen,
-  onReviewApproval,
-}: {
-  readonly items: readonly EnrichedThreadItem[];
-  readonly totalCount: number;
-  readonly activeFilter: ThreadFilterCategory;
-  readonly selectedId: string | null;
-  readonly onSelect: (id: string) => void;
-  readonly onOpen: (id: string) => void;
-  readonly onReviewApproval: (approvalId: string) => void;
-}) {
+  ...actions
+}: ThreadViewProps) {
   const { t } = useI18n();
-
-  if (totalCount === 0 && activeFilter !== "archived") {
-    return (
-      <div className="p-6">
-        <div className="mx-auto max-w-lg rounded-2xl border border-dashed border-border bg-card/55 p-8 text-center">
-          <MessageSquare className="mx-auto mb-2 size-5 text-muted-foreground" />
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {t("projectTabs.emptyThreads")}
-          </p>
-        </div>
-      </div>
-    );
-  }
 
   if (activeFilter === "archived") {
     return (
       <ScrollArea className="min-h-0 flex-1">
         <div data-testid="solir-tasks-kanban-board" className="p-4 pb-24">
-          {items.length === 0 ? (
+          {items.length === 0 && (
             <div className="rounded-2xl border border-dashed border-border bg-card/55 p-8 text-center text-xs text-muted-foreground">
               {t("projectOverview.emptyFiltered")}
             </div>
-          ) : (
+          )}
+          {items.length > 0 && (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
               {items.map((item) => (
                 <KanbanThreadCard
                   key={item.session.id}
                   item={item}
                   selected={selectedId === item.session.id}
-                  onSelect={onSelect}
-                  onOpen={onOpen}
-                  onReviewApproval={onReviewApproval}
+                  {...actions}
                 />
               ))}
             </div>
@@ -241,9 +193,7 @@ export function ProjectThreadsKanbanBoard({
             columnId={colId}
             items={grouped[colId]}
             selectedId={selectedId}
-            onSelect={onSelect}
-            onOpen={onOpen}
-            onReviewApproval={onReviewApproval}
+            {...actions}
           />
         ))}
       </div>

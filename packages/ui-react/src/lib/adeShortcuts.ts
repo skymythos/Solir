@@ -1,8 +1,8 @@
 import type { AppIntent, StaveState } from "@solir/stave";
 import { activeConnectorCluster, canCloseInGroup, WORKSPACE_CHAT_HOME_TAB_ID } from "@solir/stave";
-import { groupSidebar } from "../components/sidebarGroups";
+import { groupSidebar } from "./sidebarGroups";
 
-export interface ShortcutKeyEvent {
+interface ShortcutKeyEvent {
   readonly key: string;
   readonly code?: string;
   readonly metaKey: boolean;
@@ -12,7 +12,7 @@ export interface ShortcutKeyEvent {
   readonly isComposing?: boolean;
 }
 
-export type ShortcutDispatch = (intent: AppIntent) => Promise<void> | void;
+type ShortcutDispatch = (intent: AppIntent) => Promise<void> | void;
 
 const PINNED_DIGIT_INDEX: Readonly<Record<string, number>> = {
   "1": 0,
@@ -258,7 +258,7 @@ function switchChatInput(ev: KeyboardEvent, state: StaveState) {
   if (!/Macintosh|Mac OS X/.test(navigator.userAgent) || blocked(state)) return false;
   return toggleChatFocus();
 }
-export function toggleChatFocus() {
+function toggleChatFocus() {
   if (!document.getElementById("solir-sidechat-input")) return false;
   const side = document.activeElement?.closest('[data-testid="solir-side-chat"]');
   return focusChatInput(!side);

@@ -4,8 +4,8 @@ import { Square } from "lucide-react";
 import { useSlice, useDispatch } from "../../primitives/StaveContext";
 import { useI18n } from "../../i18n";
 import { Button } from "../ui/button";
-import { SUBAGENT_STATUS_META } from "../workspace/SubagentInspectorSections";
-import { SubagentInspectorDrawer } from "../workspace/SubagentInspectorDrawer";
+import { SUBAGENT_STATUS_META } from "../conversation/SubagentInspectorSections";
+import { SubagentInspectorDrawer } from "../conversation/SubagentInspectorDrawer";
 
 function useManagedAgents() {
   const dispatch = useDispatch();

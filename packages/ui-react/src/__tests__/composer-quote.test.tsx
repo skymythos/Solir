@@ -4,7 +4,7 @@ import type { Capabilities, NativeModules } from "@solir/native-spec";
 import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
 import { ComposerDock } from "../components/ComposerDock";
-import { StreamBlockRow } from "../components/StreamBlockRow";
+import { StreamBlockRow } from "../components/conversation/StreamBlockRow";
 import { buildQuoteExcerpt, splitLeadingQuote } from "../lib/quoteFormatting";
 
 function makeTestCapabilities(): Capabilities {

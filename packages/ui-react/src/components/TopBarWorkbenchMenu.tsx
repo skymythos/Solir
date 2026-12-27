@@ -1,7 +1,7 @@
 import { ListTree } from "lucide-react";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
-import { WorkspaceLayoutControls } from "./workbench/WorkspaceLayoutControls";
+import { WorkspaceLayoutControls } from "./WorkspaceLayoutControls";
 
 export function SummaryToggle() {
   const dispatch = useDispatch();

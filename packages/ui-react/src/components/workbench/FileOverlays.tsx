@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { ToolButton } from "./ToolChrome";
-import { ToolFind } from "./ToolFind";
+import { ToolButton } from "../ui/ToolChrome";
+import { ToolFind } from "../ui/ToolFind";
 import type { FileViewer } from "./useFileViewer";
 
 function JumpLine({ m }: { m: FileViewer }) {

@@ -10,7 +10,7 @@ import {
 import { useI18n } from "../../i18n";
 import { DropdownMenuSeparator } from "../ui/dropdown-menu";
 import type { FileViewer } from "./useFileViewer";
-import { ToolItem } from "./ToolChrome";
+import { ToolItem } from "../ui/ToolChrome";
 export function SourceOptions({ m }: { m: FileViewer }) {
   const { t } = useI18n();
   if (m.file.isBinary) return null;

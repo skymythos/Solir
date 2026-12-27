@@ -2,7 +2,7 @@ import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { useI18n } from "../i18n";
 import { resolveCliDisplayName } from "./CliBrandIcon";
 import { RefreshCw } from "lucide-react";
-import { SandboxOtherAccountBox } from "./settings/HostCliDiscoveryParts";
+import { SandboxOtherAccountBox } from "./HostCliDiscoveryParts";
 import type { useRuntimeConnection } from "./useRuntimeConnection";
 
 type RuntimeConnection = ReturnType<typeof useRuntimeConnection>["connection"];

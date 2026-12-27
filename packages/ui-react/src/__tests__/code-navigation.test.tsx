@@ -6,7 +6,7 @@ import { CodeLocations } from "../components/workbench/CodeLocations";
 import type { FileViewer } from "../components/workbench/useFileViewer";
 import { initialChoice } from "../components/workbench/useLocationResults";
 import { SettingsSidebarNav } from "../components/settings/SettingsSidebarNav";
-import { languageForFile } from "../components/settings/languages";
+import { languageForFile } from "../lib/languages";
 
 vi.mock("../i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 afterEach(cleanup);

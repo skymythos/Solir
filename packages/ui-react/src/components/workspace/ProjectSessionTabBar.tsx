@@ -3,8 +3,8 @@ import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { partitionProjectSessionsForUi } from "./projectSessions";
-import { formatThreadRuntimeBadge } from "./threadOverviewModel";
+import { partitionProjectSessionsForUi } from "../../lib/projectSessions";
+import { formatThreadRuntimeBadge } from "../../lib/threadOverviewModel";
 
 function projectTabToneClass(isActive: boolean): string {
   if (isActive) {

@@ -43,8 +43,8 @@ import {
 } from "@solir/protocol";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import { createObjectGraph, selectedFile } from "@solir/stave";
-import { groupSidebar } from "../components/sidebarGroups";
-import { partitionProjectSessionsForUi } from "../components/workspace/projectSessions";
+import { groupSidebar } from "../lib/sidebarGroups";
+import { partitionProjectSessionsForUi } from "../lib/projectSessions";
 import { SolirWorkspace, StaveProvider } from "../index";
 import { RichDiffView } from "../components/workbench/RichDiffView";
 import { parseUnifiedPatch } from "../primitives/diffPatch";

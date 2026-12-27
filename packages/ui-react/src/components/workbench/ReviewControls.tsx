@@ -1,11 +1,14 @@
+import { commitWidth } from "@solir/protocol";
 import { RevisionPicker } from "./RevisionPicker";
 import { ChevronDown, ChevronLeft, ChevronRight, Check } from "lucide-react";
 import { REVIEW_SOURCES, type ReviewSource } from "@solir/stave";
 import { useState } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../ui/dropdown-menu";
-import { ToolButton, ToolItem } from "./ToolChrome";
+import { ToolButton, ToolItem } from "../ui/ToolChrome";
 import type { Review } from "./useReview";
+
+const multipleFiles = 2;
 
 const sources: Record<ReviewSource, MessageKey> = {
   session: "review.session",
@@ -51,7 +54,7 @@ export function ReviewSourceMenu({ m }: { m: Review }) {
     m.changeSource(source);
   }
   let current = t(sources[m.source]);
-  if (m.source === "commit") current = m.options.base?.slice(0, 8) || current;
+  if (m.source === "commit") current = m.options.base?.slice(0, commitWidth.standard) || current;
   if (m.source === "turn") return <SavedTurnSource m={m} />;
   if (m.source === "branch") current = (m.status?.branch ?? "HEAD") + " → " + m.options.base;
   return (
@@ -110,7 +113,7 @@ export function ReviewSourceMenu({ m }: { m: Review }) {
 
 export function ReviewNavigation({ m }: { m: Review }) {
   const { t } = useI18n();
-  if (!m.path || m.files.length < 2) return null;
+  if (!m.path || m.files.length < multipleFiles) return null;
   const index = m.files.findIndex((file) => file.path === m.path);
   function step(delta: number) {
     m.select(m.files[(index + delta + m.files.length) % m.files.length]?.path);

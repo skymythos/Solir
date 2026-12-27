@@ -1,16 +1,20 @@
-import { useSideChatLabels } from "./sideChatLabels";
+import { useSideChatLabels } from "../conversation/sideChatLabels";
 import { useTranslation } from "react-i18next";
 import { activeWorkspaceDir, type WorkspaceTabDescriptor } from "@solir/stave";
 import { Puzzle } from "lucide-react";
-import { collectActivePanels, panelTarget } from "../workspace/MarketPluginPanelRenderer";
+import { collectActivePanels, panelTarget } from "../a2ui/MarketPluginPanelRenderer";
 import { useI18n } from "../../i18n";
 import { useNativeComponentRegistered } from "../../primitives/NativeComponentRegistry";
 import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
-import { RecentOutputs } from "./SummaryActivity";
+import { RecentOutputs } from "../conversation/SummaryActivity";
 import { NewTabLaunchSection } from "./NewTabLauncherParts";
 import { NewTabSearch, SuggestedFiles } from "./NewTabSearch";
-import { resolveFileTabTitle, type LaunchTarget, type LauncherContext } from "./newTabHelpers";
-import { existingToolTab, workbenchTools, type WorkbenchTool } from "./workbenchTools";
+import {
+  resolveFileTabTitle,
+  type LaunchTarget,
+  type LauncherContext,
+} from "../../lib/newTabHelpers";
+import { existingToolTab, workbenchTools, type WorkbenchTool } from "../../lib/workbenchTools";
 
 function useLauncherContext(nativeBrowser: boolean): LauncherContext {
   const { t, locale } = useI18n();

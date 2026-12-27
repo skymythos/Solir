@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from "react";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { SessionOverviewCard } from "../SessionOverviewCard";
+import { SessionOverviewCard } from "./SessionOverviewCard";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
-import { PanelResizeHandle } from "./PanelResizeHandle";
+import { PanelResizeHandle } from "../PanelResizeHandle";
+
+const minimumDockHeight = 260;
 
 function onResize(listener: () => void) {
   window.addEventListener("resize", listener);
@@ -26,7 +28,10 @@ function useAvailableWidth() {
   if (left) available -= sidebar;
   const together = available - Math.min(tool, viewport * 0.64);
   if (split) available = together;
-  return { max: Math.min(Math.floor(viewport / 2), available), canDockWithTools: together >= 260 };
+  return {
+    max: Math.min(Math.floor(viewport / 2), available),
+    canDockWithTools: together >= minimumDockHeight,
+  };
 }
 
 function VisibleSummary() {
@@ -38,7 +43,7 @@ function VisibleSummary() {
   const navigate = () => {
     if (!canDockWithTools) close();
   };
-  if (max >= 260)
+  if (max >= minimumDockHeight)
     return (
       <aside
         data-testid="solir-summary"

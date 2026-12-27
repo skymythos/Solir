@@ -1,9 +1,9 @@
 import { CloseSideChatDialog } from "./CloseSideChatDialog";
 import { useState } from "react";
-import { TabAccessoryTarget } from "./TabAccessory";
+import { TabAccessoryTarget } from "../ui/TabAccessory";
 import { useTranslation } from "react-i18next";
 import { useSlice } from "../../primitives/StaveContext";
-import { floatingBrowser } from "./floatingBrowser";
+import { floatingBrowser } from "../../lib/floatingBrowser";
 import { FullModeCompactComposer } from "./FullModeCompactComposer";
 import { WorkbenchTabBody } from "./WorkbenchTabBody";
 import { WorkspaceTabStrip } from "./WorkspaceTabStrip";

@@ -4,10 +4,10 @@ import { Columns2, GitPullRequest, Rows2, Search } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { applyCommand } from "../../primitives/diffReview";
 import { DropdownMenuSeparator } from "../ui/dropdown-menu";
-import { PullRequestStatusCard } from "./PullRequestStatusCard";
+import { PullRequestStatusCard } from "./review/PullRequestStatusCard";
 import { WorkbenchUtilityStrip } from "./WorkbenchUtilityStrip";
 import { ReviewSourceMenu, ReviewNavigation, DiscardChanges } from "./ReviewControls";
-import { ToolBar, ToolButton, ToolItem, ToolMenu, TreeButton } from "./ToolChrome";
+import { ToolBar, ToolButton, ToolItem, ToolMenu, TreeButton } from "../ui/ToolChrome";
 import { GitControlBar } from "./GitControlBar";
 import { inIndex, inWorktree, type Review } from "./useReview";
 

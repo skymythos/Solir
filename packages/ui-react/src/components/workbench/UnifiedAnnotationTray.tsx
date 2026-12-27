@@ -1,10 +1,11 @@
+import { reviewLimits } from "@solir/stave";
 import { useState } from "react";
 import { Loader2, Pencil, Send, Trash2, X } from "lucide-react";
 import type { UnifiedAnnotationItem, UnifiedAnnotationSourceName } from "@solir/protocol";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import { focusNote, submitOnEnter } from "./FileNote";
 
 const SOURCE_LABEL_KEYS: Readonly<Record<UnifiedAnnotationSourceName, MessageKey>> = {
@@ -62,7 +63,7 @@ function NoteRow({ item, edit, change, blocked }: NoteRowProps) {
             <textarea
               value={edit.text}
               ref={focusNote}
-              maxLength={8192}
+              maxLength={reviewLimits.noteChars}
               aria-label={t("viewer.editNote")}
               onChange={(e) => change({ ...edit, text: e.target.value })}
               onKeyDown={(e) => submitOnEnter(e, () => change())}

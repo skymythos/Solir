@@ -1,7 +1,7 @@
-import { useSideChatLabels } from "./sideChatLabels";
+import { useSideChatLabels } from "../conversation/sideChatLabels";
 import { SummaryToggle } from "../TopBarWorkbenchMenu";
-import { tabCountLabel, WorkspaceLayoutControls } from "./WorkspaceLayoutControls";
-import { useTabMenu } from "./useTabMenu";
+import { tabCountLabel, WorkspaceLayoutControls } from "../WorkspaceLayoutControls";
+import { useTabMenu } from "../ui/useTabMenu";
 import { useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, FileCode2, MessageSquare, Plus, RotateCcw } from "lucide-react";
 import { detachedTabId, WORKSPACE_CHAT_HOME_TAB_ID } from "@solir/stave";
@@ -18,7 +18,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import { tabMeta, workspaceLabel } from "./workbenchTools";
+import { tabMeta, workspaceLabel } from "../../lib/workbenchTools";
 
 function TabListMenu() {
   const dispatch = useDispatch();

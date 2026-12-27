@@ -13,7 +13,7 @@ import {
   DrawerWorktreeTab,
 } from "./ProjectThreadDrawerTabs";
 import { ThreadStatusBadge } from "./ThreadStatusBadge";
-import { formatThreadRuntimeBadge, type EnrichedThreadItem } from "./threadOverviewModel";
+import { formatThreadRuntimeBadge, type EnrichedThreadItem } from "../../lib/threadOverviewModel";
 
 type DrawerTabId = "overview" | "worktree" | "preview";
 
@@ -31,6 +31,17 @@ function resolveGoalSnippet(firstUser: StreamBlock | undefined, fallbackTitle: s
   return fallbackTitle;
 }
 
+interface DrawerHeaderProps {
+  readonly item: EnrichedThreadItem;
+  readonly index: number;
+  readonly total: number;
+  readonly onPrev: () => void;
+  readonly onNext: () => void;
+  readonly onClose: () => void;
+  readonly onOpen: (id: string) => void;
+  readonly onStop: (id: string) => void;
+}
+
 function DrawerHeader({
   item,
   index,
@@ -40,16 +51,7 @@ function DrawerHeader({
   onClose,
   onOpen,
   onStop,
-}: {
-  readonly item: EnrichedThreadItem;
-  readonly index: number;
-  readonly total: number;
-  readonly onPrev: () => void;
-  readonly onNext: () => void;
-  readonly onClose: () => void;
-  readonly onOpen: (id: string) => void;
-  readonly onStop: (id: string) => void;
-}) {
+}: DrawerHeaderProps) {
   const { t } = useI18n();
   return (
     <div className="space-y-3 border-b border-border/75 p-4">
@@ -143,26 +145,12 @@ function DrawerSubTabBar({
 }
 
 export function ProjectThreadDetailDrawer({
-  item,
-  index,
-  total,
-  onPrev,
-  onNext,
-  onClose,
-  onOpen,
   onReviewApproval,
-  onStop,
-}: {
-  readonly item: EnrichedThreadItem;
-  readonly index: number;
-  readonly total: number;
-  readonly onPrev: () => void;
-  readonly onNext: () => void;
-  readonly onClose: () => void;
-  readonly onOpen: (id: string) => void;
+  ...header
+}: DrawerHeaderProps & {
   readonly onReviewApproval: (approvalId: string) => void;
-  readonly onStop: (id: string) => void;
 }) {
+  const { item, onOpen } = header;
   const [tab, setTab] = useState<DrawerTabId>("overview");
   const descriptors = useSlice(
     (s) => s.blockDescriptorsBySession[item.session.id] ?? EMPTY_DESCRIPTORS
@@ -177,16 +165,7 @@ export function ProjectThreadDetailDrawer({
       data-testid="solir-thread-detail-drawer"
       className="flex min-h-0 w-[340px] shrink-0 flex-col border-l border-border/80 bg-card/90 xl:w-[390px]"
     >
-      <DrawerHeader
-        item={item}
-        index={index}
-        total={total}
-        onPrev={onPrev}
-        onNext={onNext}
-        onClose={onClose}
-        onOpen={onOpen}
-        onStop={onStop}
-      />
+      <DrawerHeader {...header} />
       <DrawerSubTabBar tab={tab} onSelect={setTab} />
       <ScrollArea className="min-h-0 flex-1">
         <div className="p-4 pb-24">

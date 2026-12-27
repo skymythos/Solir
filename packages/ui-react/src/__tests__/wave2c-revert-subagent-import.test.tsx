@@ -40,9 +40,9 @@ import {
 } from "@solir/protocol";
 import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
-import { StreamBlockRow } from "../components/StreamBlockRow";
+import { StreamBlockRow } from "../components/conversation/StreamBlockRow";
 import { ConfigImportPanel } from "../components/workspace/ConfigImportPanel";
-import { OrchestrationStatusStrip } from "../components/workspace/OrchestrationStatusStrip";
+import { OrchestrationStatusStrip } from "../components/conversation/OrchestrationStatusStrip";
 
 if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = class ResizeObserver {

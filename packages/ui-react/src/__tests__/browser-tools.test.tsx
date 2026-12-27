@@ -5,7 +5,7 @@ import {
   displayAddress,
   inlinePreview,
   keyboardPreview,
-} from "../components/workbench/browserSuggestions";
+} from "../components/workbench/browser/browserSuggestions";
 const library: Library = {
   bar: true,
   entries: [{ id: "1", name: "Local guide", parent: "", url: "https://docs.example/guide" }],

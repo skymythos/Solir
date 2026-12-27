@@ -1,7 +1,8 @@
+import { reviewLimits } from "@solir/stave";
 import { useCallback } from "react";
 import { Loader2 } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { RichDocumentPreview } from "../../primitives/RichDocumentPreview";
+import { RichDocumentPreview } from "./review/RichDocumentPreview";
 import type { FileReviewProps } from "./DiffFileActions";
 
 interface Side {
@@ -48,7 +49,7 @@ function useVisibleReviewMedia({ m, file }: FileReviewProps) {
   const path = file.path;
   const entry = media?.get(path);
   const pending = [...(media?.values() ?? [])].filter((item) => item.status === "loading").length;
-  const enabled = phase === "ready" && pending < 2;
+  const enabled = phase === "ready" && pending < reviewLimits.concurrentLoads;
   const request = useCallback(
     () => void dispatch({ kind: "review.media", path }),
     [dispatch, path]

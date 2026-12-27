@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, RefreshCw, X } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import type { FileViewer } from "./useFileViewer";
 
 function RefreshPatch({ m }: { m: FileViewer }) {

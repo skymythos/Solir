@@ -1,7 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import type { NavigationQuery } from "@solir/stave";
 import { useI18n, type MessageKey } from "../../i18n";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import type { FileViewer } from "./useFileViewer";
 
 type LocationStats = { count: number; query: NavigationQuery };

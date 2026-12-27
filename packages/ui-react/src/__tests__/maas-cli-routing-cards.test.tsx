@@ -15,7 +15,7 @@ import {
 } from "@solir/protocol";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import { createObjectGraph } from "@solir/stave";
-import { MaasCliRoutingCards } from "../components/settings/MaasCliRoutingCards";
+import { MaasCliRoutingCards } from "../components/settings/maas/MaasCliRoutingCards";
 import { StaveProvider } from "../primitives/StaveContext";
 
 afterEach(cleanup);

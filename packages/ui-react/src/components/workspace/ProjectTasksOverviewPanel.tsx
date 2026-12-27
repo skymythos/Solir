@@ -10,7 +10,7 @@ import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
-import { OpenInHostMenu } from "../workbench/OpenInHostMenu";
+import { OpenInHostMenu } from "../OpenInHostMenu";
 import { ProjectArtifactsPanel } from "./ProjectArtifactsPanel";
 import { ProjectDagBoardPanel } from "./ProjectDagBoardPanel";
 import { ProjectMemoryPanel } from "./ProjectMemoryPanel";
@@ -20,13 +20,13 @@ import {
   projectSessions,
   type ProjectOverviewSection,
   type ProjectOverviewViewMode,
-} from "./projectSessions";
+} from "../../lib/projectSessions";
 import {
   buildEnrichedThreads,
   computeThreadFilterCounts,
   filterEnrichedThreads,
   type ThreadFilterCategory,
-} from "./threadOverviewModel";
+} from "../../lib/threadOverviewModel";
 
 const EMPTY_ARTIFACTS: readonly ProjectArtifactSummary[] = Object.freeze([]);
 

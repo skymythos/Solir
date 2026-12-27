@@ -19,7 +19,7 @@ import {
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import { A2UI_BASIC_CATALOG_ID, createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../index";
-import { StreamBlockRow } from "../components/StreamBlockRow";
+import { StreamBlockRow } from "../components/conversation/StreamBlockRow";
 
 function createSurfaceTestGraph(ndjson: string) {
   const listeners = new Set<(frame: ArrayBuffer) => void>();

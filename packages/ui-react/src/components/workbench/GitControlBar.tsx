@@ -3,7 +3,7 @@ import { ChevronDown, Loader2, RefreshCw } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import { GitBranchPopover } from "./GitBranchPopover";
 import { type Review } from "./useReview";
 

@@ -10,8 +10,11 @@ import { Redo2, Undo2 } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { columnName, type Address } from "../../primitives/tableOperations";
 import { cn } from "../../lib/utils";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 import { documentKey, type DocumentEdits } from "./useDocumentEdits";
+
+const rowWindow = 70;
+const columnWindow = 24;
 
 type Props = {
   readonly at: Address;
@@ -123,8 +126,11 @@ export function SheetGrid(props: Props) {
   const start = Math.max(0, Math.floor(scroll.top / rowHeight) - 5);
   const top = Math.min(start, Math.max(0, height - 40));
   const first = Math.min(Math.max(0, Math.floor(scroll.left / 144) - 2), Math.max(0, width - 16));
-  const rows = Array.from({ length: Math.min(height - top, 70) }, (_, i) => top + i);
-  const columns = Array.from({ length: Math.min(width - first, 24) }, (_, i) => i + first);
+  const rows = Array.from({ length: Math.min(height - top, rowWindow) }, (_, i) => top + i);
+  const columns = Array.from(
+    { length: Math.min(width - first, columnWindow) },
+    (_, i) => i + first
+  );
   function choose(next: Address) {
     takeFocus();
     props.select(next);

@@ -1,6 +1,7 @@
+import { workspaceLimits } from "@solir/stave";
 import { ChevronDown, FolderClosed, X } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { ToolButton, ToolMenu, ToolItem } from "./ToolChrome";
+import { ToolButton, ToolMenu, ToolItem } from "../ui/ToolChrome";
 import type { SearchForm } from "./useProjectSearch";
 type FormProps = { form: SearchForm };
 
@@ -14,7 +15,7 @@ export function SearchMask({ form }: FormProps) {
         aria-label={t("contentSearch.types")}
         placeholder={t("contentSearch.maskHint")}
         className="h-7 w-32 min-w-0 rounded-md bg-foreground/[0.05] px-2 text-xs outline-none focus:ring-1 focus:ring-ring"
-        maxLength={256}
+        maxLength={workspaceLimits.mask}
         value={fileMask}
         onChange={(e) => form.change({ fileMask: e.target.value })}
         onKeyDown={(event) => {

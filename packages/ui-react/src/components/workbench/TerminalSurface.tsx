@@ -22,14 +22,15 @@ import {
   ContextMenuItem,
 } from "../ui/context-menu";
 import { DropdownMenuSeparator } from "../ui/dropdown-menu";
-import { ToolButton, ToolItem, ToolMenu } from "./ToolChrome";
-import { ToolFind } from "./ToolFind";
+import { ToolButton, ToolItem, ToolMenu } from "../ui/ToolChrome";
+import { ToolFind } from "../ui/ToolFind";
 import { TerminalSources } from "./TerminalSources";
 import { TerminalPrompt, SourceWarning } from "./TerminalPrompt";
-import { TabAccessory } from "./TabAccessory";
+import { TabAccessory } from "../ui/TabAccessory";
 import { WorkbenchUtilityStrip } from "./WorkbenchUtilityStrip";
 
 import {
+  terminalFont,
   useSurface,
   type TerminalProps as Props,
   type TerminalModel as Model,
@@ -78,7 +79,7 @@ function Options({ m }: { m: Model }) {
         <span className="me-auto">{t("terminal.textSize")}</span>
         <ToolButton
           label={t("terminal.decrease")}
-          disabled={m.size <= 8}
+          disabled={m.size <= terminalFont.minimum}
           onClick={() => m.zoom(-1)}
         >
           <Minus />
@@ -88,7 +89,7 @@ function Options({ m }: { m: Model }) {
         </ToolButton>
         <ToolButton
           label={t("terminal.increase")}
-          disabled={m.size >= 32}
+          disabled={m.size >= terminalFont.maximum}
           onClick={() => m.zoom(1)}
         >
           <Plus />

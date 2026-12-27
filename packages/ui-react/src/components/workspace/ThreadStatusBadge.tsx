@@ -1,3 +1,4 @@
+import { turnStatus } from "@solir/protocol";
 import type { MessageKey } from "../../i18n";
 import { useI18n } from "../../i18n";
 import { Badge } from "../ui/badge";
@@ -5,7 +6,7 @@ import type {
   EnrichedThreadItem,
   KanbanColumnId,
   ThreadFilterCategory,
-} from "./threadOverviewModel";
+} from "../../lib/threadOverviewModel";
 
 const THREAD_STATUS_CONFIG = {
   waiting_approval: {
@@ -68,16 +69,16 @@ export const FILTER_LABEL_KEYS: Readonly<Record<ThreadFilterCategory, MessageKey
 };
 
 function getThreadStatusConfig(status: string) {
-  if (status === "waiting_approval") return THREAD_STATUS_CONFIG.waiting_approval;
-  if (status === "failed") return THREAD_STATUS_CONFIG.failed;
-  if (status === "stopped") return THREAD_STATUS_CONFIG.stopped;
-  if (status === "interrupted") return THREAD_STATUS_CONFIG.interrupted;
+  if (status === turnStatus.waitingApproval) return THREAD_STATUS_CONFIG.waiting_approval;
+  if (status === turnStatus.failed) return THREAD_STATUS_CONFIG.failed;
+  if (status === turnStatus.stopped) return THREAD_STATUS_CONFIG.stopped;
+  if (status === turnStatus.interrupted) return THREAD_STATUS_CONFIG.interrupted;
   return null;
 }
 
 export function ThreadStatusBadge({ status }: { readonly status: string }) {
   const { t } = useI18n();
-  if (status === "running") {
+  if (status === turnStatus.running) {
     return (
       <Badge variant="outline" className="gap-1 border-emerald-500/40 text-emerald-600">
         <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />

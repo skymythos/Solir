@@ -13,7 +13,7 @@ import {
 } from "../ui/context-menu";
 import type { FileViewer } from "./useFileViewer";
 import { definitionClick, NavigationContextItems } from "./CodeNavigationMenu";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 
 function quote(m: FileViewer) {
   const selection = m.tools.current?.selected();

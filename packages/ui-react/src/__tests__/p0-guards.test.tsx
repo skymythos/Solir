@@ -16,10 +16,10 @@ import {
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import { createObjectGraph } from "@solir/stave";
 import { NewProjectDialog } from "../components/dialogs/NewProjectDialog";
-import { MaasGatewayForm } from "../components/settings/MaasGatewayForm";
-import { MaasGatewayPanel } from "../components/settings/MaasGatewayPanel";
-import { IsolationSettingsSection } from "../components/settings/SettingsGeneralSections";
-import { SessionOverviewCard } from "../components/SessionOverviewCard";
+import { MaasGatewayForm } from "../components/settings/maas/MaasGatewayForm";
+import { MaasGatewayPanel } from "../components/settings/maas/MaasGatewayPanel";
+import { IsolationSettingsSection } from "../components/settings/general/SettingsGeneralSections";
+import { SessionOverviewCard } from "../components/workspace/SessionOverviewCard";
 import { StaveProvider } from "../primitives/StaveContext";
 
 function makeUiTestGraph(supportsFilePicker: boolean) {

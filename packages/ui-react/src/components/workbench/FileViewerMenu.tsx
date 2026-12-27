@@ -1,8 +1,8 @@
 import { Code2, FileJson2, Table2, Puzzle } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { DropdownMenuLabel } from "../ui/dropdown-menu";
-import { ToolItem } from "./ToolChrome";
-import { OpenInHostMenu } from "./OpenInHostMenu";
+import { ToolItem } from "../ui/ToolChrome";
+import { OpenInHostMenu } from "../OpenInHostMenu";
 import type { FileViewer } from "./useFileViewer";
 
 export function ViewerIcon({ extension, className }: { extension?: string; className?: string }) {

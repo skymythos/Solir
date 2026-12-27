@@ -1,11 +1,16 @@
+import { searchLimits } from "../../lib/searchLimits";
 import { promptChoice } from "../../primitives/terminalKeys";
 import { currentSources } from "@solir/stave";
 import type { PtySessionSummary, TerminalSource } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { useTerminal } from "../../primitives/useTerminal";
-import { useToolKeys, useToolView } from "./ToolChrome";
-import { useToolFind } from "./ToolFind";
+import { useToolKeys, useToolView } from "../ui/ToolChrome";
+import { useToolFind } from "../ui/ToolFind";
+
+export const terminalFont = { minimum: 8, maximum: 32, default: 13 } as const;
+const multipleSources = 2;
+
 export interface TerminalProps {
   session: PtySessionSummary;
   connected: boolean;
@@ -22,7 +27,7 @@ function useSources({ session, connected }: TerminalProps) {
     !roots.some((r) => r.key === session.sourceKey)
   );
   const pristine = Boolean(connected && session.ownerSessionId && !session.hasInput);
-  const hint = pristine && !outside && roots.length >= 2;
+  const hint = pristine && !outside && roots.length >= multipleSources;
   const newSource = (root: TerminalSource) =>
     void dispatch({ kind: "pty.spawn", profile: "sandboxed", sourceKey: root.key });
   function openSource(root: TerminalSource) {
@@ -58,7 +63,7 @@ export function useSurface(props: TerminalProps) {
   const { t } = useI18n();
   const dispatch = useDispatch();
   const { options, adjust } = useToolView();
-  const size = options.fontSize ?? 13;
+  const size = options.fontSize ?? terminalFont.default;
   const find = useToolFind();
   const { session } = props;
   const sources = useSources(props);
@@ -75,19 +80,28 @@ export function useSurface(props: TerminalProps) {
   );
   const resume = (sessionId: string) => void dispatch({ kind: "pty.select", sessionId });
   const terminal = useTerminal(session.sessionId, props.connected, size, find);
-  const show = () => find.show(false, terminal.text().slice(0, 256));
-  const zoom = (delta: number) => adjust({ fontSize: Math.min(32, Math.max(8, size + delta)) });
-  const reset = () => adjust({ fontSize: 13 });
+  const show = () => find.show(false, terminal.text().slice(0, searchLimits.selectionChars));
+  const zoom = (delta: number) =>
+    adjust({
+      fontSize: Math.min(terminalFont.maximum, Math.max(terminalFont.minimum, size + delta)),
+    });
+  const reset = () => adjust({ fontSize: terminalFont.default });
   const keys = useToolKeys((event) => {
     if (sources.select(event, find.open)) return true;
     const key = event.key.toLowerCase();
     if (!editShortcut(event) || terminal.failed) return false;
-    if (key === "f") show();
-    else if (key === "g" && find.open) terminal.query(1 - 2 * Number(event.shiftKey));
-    else if (["+", "="].includes(key)) zoom(1);
-    else if (key === "-") zoom(-1);
-    else if (key === "0") reset();
-    else return false;
+    if (key === "g" && !find.open) return false;
+    const shortcuts = new Map<string, () => void>([
+      ["f", show],
+      ["g", () => terminal.query(1 - 2 * Number(event.shiftKey))],
+      ["+", () => zoom(1)],
+      ["=", () => zoom(1)],
+      ["-", () => zoom(-1)],
+      ["0", reset],
+    ]);
+    const invoke = shortcuts.get(key);
+    if (!invoke) return false;
+    invoke();
     return true;
   });
   const copy = () =>

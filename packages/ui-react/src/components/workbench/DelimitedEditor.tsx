@@ -9,7 +9,7 @@ import {
 } from "../../primitives/tableOperations";
 import { useI18n } from "../../i18n";
 import type { FileViewer } from "./useFileViewer";
-import { ToolButton, ToolMenu, ToolItem } from "./ToolChrome";
+import { ToolButton, ToolMenu, ToolItem } from "../ui/ToolChrome";
 import { SheetGrid } from "./SheetGrid";
 import { useDocumentEdits } from "./useDocumentEdits";
 

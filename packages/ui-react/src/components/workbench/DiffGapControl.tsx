@@ -3,7 +3,7 @@ import type { ReviewDirection } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import type { ReviewGap } from "../../primitives/diffPatch";
 import type { FileReviewProps } from "./DiffFileActions";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 
 export function DiffGapControl({ m, file, gap }: FileReviewProps & { gap: ReviewGap }) {
   const { t } = useI18n();

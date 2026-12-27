@@ -4,7 +4,7 @@ import { useI18n } from "../../i18n";
 import { DraftFormatting } from "../DraftFormatting";
 import type { DraftRange } from "../../lib/draftFormatting";
 import type { FileViewer } from "./useFileViewer";
-import { ToolButton } from "./ToolChrome";
+import { ToolButton } from "../ui/ToolChrome";
 export function MarkdownToolbar({ m }: { readonly m: FileViewer }) {
   const { t } = useI18n();
   const [open, show] = useState(false);

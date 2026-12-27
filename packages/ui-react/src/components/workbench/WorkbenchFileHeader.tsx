@@ -16,7 +16,7 @@ import { RootPicker } from "./RootPicker";
 import { DropdownMenuSeparator } from "../ui/dropdown-menu";
 import { CodeNavigationMenu, CodeHistory } from "./CodeNavigationMenu";
 import { FileViewerMenu } from "./FileViewerMenu";
-import { ToolBar, ToolButton, ToolItem, ToolMenu, TreeButton } from "./ToolChrome";
+import { ToolBar, ToolButton, ToolItem, ToolMenu, TreeButton } from "../ui/ToolChrome";
 import type { FileViewer } from "./useFileViewer";
 import { WorkbenchUtilityStrip } from "./WorkbenchUtilityStrip";
 

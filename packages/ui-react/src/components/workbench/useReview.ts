@@ -1,16 +1,17 @@
+import { searchLimits } from "../../lib/searchLimits";
 import { openLinked } from "./RootPicker";
 import { useMemo, useState } from "react";
-import { openTurn } from "./turnTab";
+import { openTurn } from "../../lib/turnTab";
 import { useI18n } from "../../i18n";
 import { type ReviewSource, type ToolOptions } from "@solir/stave";
 import type { DiffFileSummary, GitFileStatusSummary } from "@solir/protocol";
 import { useSlice } from "../../primitives/StaveContext";
 import { matchReview } from "../../primitives/diffReview";
 import { useDiffPosition } from "../../primitives/viewPosition";
-import { useToolView, useToolKeys } from "./ToolChrome";
+import { useToolView, useToolKeys } from "../ui/ToolChrome";
 import { useReviewLayout, reviewWindow } from "./useReviewLayout";
 import { useProjectSearch } from "./useProjectSearch";
-import { useToolFind } from "./ToolFind";
+import { useToolFind } from "../ui/ToolFind";
 import { useReviewComments } from "./useReviewComments";
 import { useReviewData } from "./useReviewData";
 
@@ -54,7 +55,7 @@ function useReviewFind(
     const key = event.key.toLowerCase();
 
     if (key === "f" && !event.shiftKey) {
-      find.show(false, window.getSelection()?.toString().slice(0, 256));
+      find.show(false, window.getSelection()?.toString().slice(0, searchLimits.selectionChars));
       return true;
     }
     if (key !== "g" || !find.open) return false;
@@ -66,7 +67,7 @@ function useReviewFind(
   return { find, active, matches, keys, projectSearch };
 }
 
-export type DiscardTarget = {
+type DiscardTarget = {
   paths: readonly string[];
   untracked: boolean;
   patch?: string;

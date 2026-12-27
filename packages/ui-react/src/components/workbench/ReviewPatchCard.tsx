@@ -20,9 +20,11 @@ import { useFileActions } from "./useFileActions";
 import { FileHeading, HunkActions, canChangeHunks, type FileReviewProps } from "./DiffFileActions";
 import { useInlineReview } from "./useInlineReview";
 import { InlineDiffNoteComposer } from "./ReviewComment";
-import { toggleEntry } from "./ToolChrome";
+import { toggleEntry } from "../ui/ToolChrome";
 
-const DiffRenderer = lazy(() => import("../../primitives/DiffRenderer"));
+const DiffRenderer = lazy(() => import("./review/DiffRenderer"));
+
+const patchPageSize = 2000;
 
 function LineMenu({
   m,
@@ -86,7 +88,7 @@ function richPreview({ m, file }: FileReviewProps) {
 }
 
 function useCardLines({ m, file }: FileReviewProps) {
-  const [limit, setLimit] = useState(2000);
+  const [limit, setLimit] = useState(patchPageSize);
   const context = m.context?.get(file.path) ?? Boolean(m.isRepo && !m.options.fullContext);
   const raw = useMemo(
     () => reviewLines(file.path, file.patch, m.options.hideImports, context || undefined),
@@ -181,7 +183,7 @@ function ReviewBody({ m, file }: FileReviewProps) {
         <button
           type="button"
           className="w-full cursor-pointer p-2 text-xs text-muted-foreground hover:bg-secondary"
-          onClick={() => setLimit(stop + 2000)}
+          onClick={() => setLimit(stop + patchPageSize)}
         >
           {t("review.showMore")}
         </button>
