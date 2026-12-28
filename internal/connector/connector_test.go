@@ -18,6 +18,25 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
+func TestJobRegistryLookupAndCancellation(t *testing.T) {
+	r := NewJobRegistry(nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r.jobs["live"] = &trackedJob{payload: JobStatusPayload{JobID: "live"}, cancel: cancel}
+	if _, ok := r.Status("missing"); ok {
+		t.Fatal("unknown job returned a status")
+	}
+	if _, ok := r.Cancel("missing"); ok || ctx.Err() != nil {
+		t.Fatal("unknown job canceled a running command")
+	}
+	if status, ok := r.Status(" live "); !ok || status.JobID != "live" {
+		t.Fatal("job status lookup failed")
+	}
+	if status, ok := r.Cancel(" live "); !ok || status.JobID != "live" || ctx.Err() == nil {
+		t.Fatal("job cancellation failed")
+	}
+}
+
 func TestPairConnectSandboxHandAndRemoteEvents(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "user")
 	workDir := filepath.Join(home, "work", "repo")

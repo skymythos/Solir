@@ -180,8 +180,11 @@ func TestScanLocalMaterialsRequiresDiscoveryGrantAndScrubsSecrets(t *testing.T) 
 		t.Fatalf("BuildStoredManifestZip: %v", err)
 	}
 	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
-	if err != nil || len(zr.File) != 1 || zr.File[0].Name != "manifest.json" || zr.File[0].Method != zip.Store {
-		t.Fatalf("expected single STORE manifest.json entry, got err=%v files=%+v", err, zr.File)
+	if err != nil {
+		t.Fatalf("open manifest archive: %v", err)
+	}
+	if len(zr.File) != 1 || zr.File[0].Name != "manifest.json" || zr.File[0].Method != zip.Store {
+		t.Fatalf("expected single STORE manifest.json entry, got files=%+v", zr.File)
 	}
 	if binary.LittleEndian.Uint32(zipBytes[:4]) != 0x04034b50 || binary.LittleEndian.Uint16(zipBytes[8:10]) != 0 {
 		t.Fatalf("zip local header must use STORE method and zero encryption flags for fusion-harness storedManifest()")

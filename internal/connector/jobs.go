@@ -104,24 +104,23 @@ func (r *JobRegistry) runTracked(runCtx context.Context, entry *trackedJob, spec
 	}
 }
 
-func (r *JobRegistry) lookup(jobID string) (*trackedJob, bool) {
+func (r *JobRegistry) lookup(jobID string) *trackedJob {
 	r.mu.RLock()
-	entry, ok := r.jobs[strings.TrimSpace(jobID)]
-	r.mu.RUnlock()
-	return entry, ok
+	defer r.mu.RUnlock()
+	return r.jobs[strings.TrimSpace(jobID)]
 }
 
 func (r *JobRegistry) Status(jobID string) (JobStatusPayload, bool) {
-	entry, ok := r.lookup(jobID)
-	if !ok {
+	entry := r.lookup(jobID)
+	if entry == nil {
 		return JobStatusPayload{}, false
 	}
 	return r.snapshot(entry), true
 }
 
 func (r *JobRegistry) Cancel(jobID string) (JobStatusPayload, bool) {
-	entry, ok := r.lookup(jobID)
-	if !ok {
+	entry := r.lookup(jobID)
+	if entry == nil {
 		return JobStatusPayload{}, false
 	}
 	if entry.cancel != nil {
