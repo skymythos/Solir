@@ -66,6 +66,7 @@ func TestWordEdits(t *testing.T) {
 	if _, err = locked.Edit(t.Context(), []*pb.DocumentEdit{{Text: "x"}}); !errors.Is(err, ErrInvalidEdit) {
 		t.Fatal(err)
 	}
+	checkIncompleteEditSource(t, book, wordFile)
 }
 
 func TestSpreadsheetEdits(t *testing.T) {
@@ -105,12 +106,24 @@ func TestSpreadsheetEdits(t *testing.T) {
 			t.Fatal(patch, err)
 		}
 	}
+	checkIncompleteEditSource(t, book, file)
 }
 
 func TestRejectUnsafeDocument(t *testing.T) {
 	for _, input := range []map[string]string{{wordFile: "<bad>"}, {wordFile: "<!DOCTYPE x><x/>", "../target": "x"}, {"word/vbaProject.bin": "payload"}, {wordFile: strings.Repeat("a", maxPart+1)}} {
 		if _, err := Open(t.Context(), "note.docx", fixture(t, input), scrub); err == nil {
 			t.Fatal("malformed input accepted")
+		}
+	}
+}
+
+func checkIncompleteEditSource(t *testing.T, book *Book, file string) {
+	t.Helper()
+	for _, part := range [][]byte{nil, []byte("<")} {
+		book.reads[file] = part
+		result, err := book.Edit(t.Context(), []*pb.DocumentEdit{{Text: "updated"}})
+		if !errors.Is(err, ErrInvalidEdit) || len(result) != 0 {
+			t.Fatalf("incomplete source produced %d bytes with error %v", len(result), err)
 		}
 	}
 }

@@ -25,6 +25,10 @@ type replacement struct {
 	data []byte
 }
 
+func (s slot) fits(size int) bool {
+	return s.start >= 0 && s.end >= s.start && s.end <= int64(size)
+}
+
 func (b *Book) Edit(ctx context.Context, edits []*pb.DocumentEdit) ([]byte, error) {
 	if b.Redacted || len(edits) == 0 || len(edits) > maxValues {
 		return nil, ErrInvalidEdit
@@ -73,11 +77,14 @@ func (b *Book) writePart(writer *zip.Writer, file *zip.File, changes []replaceme
 	}
 	slices.SortFunc(changes, func(a, c replacement) int { return int(a.start - c.start) })
 	raw := b.reads[file.Name]
+	if raw == nil {
+		return ErrInvalidEdit
+	}
 	var content bytes.Buffer
 	var cursor int64
 	last := int64(-1)
 	for _, change := range changes {
-		if change.start < cursor || last == change.start {
+		if change.start < cursor || last == change.start || !change.fits(len(raw)) {
 			return ErrInvalidEdit
 		}
 		content.Write(raw[cursor:change.start])
@@ -115,8 +122,11 @@ func (b *Book) replacement(edit *pb.DocumentEdit) (replacement, error) {
 	if !b.Document.Spreadsheet {
 		return replacement{dest, out.Bytes()}, nil
 	}
-	raw := b.reads[dest.file][dest.start:dest.end]
-	data, err := renderCell(raw, out.String(), item.Style == "number")
+	raw := b.reads[dest.file]
+	if raw == nil || !dest.fits(len(raw)) {
+		return replacement{}, ErrInvalidEdit
+	}
+	data, err := renderCell(raw[dest.start:dest.end], out.String(), item.Style == "number")
 	return replacement{dest, data}, err
 }
 
