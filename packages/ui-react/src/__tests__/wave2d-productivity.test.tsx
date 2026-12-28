@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, onTestFinished } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {
@@ -367,21 +367,29 @@ async function bootstrapWithHostApps(h: ReturnType<typeof makeWave2dGraph>) {
   });
 }
 
-describe("Wave 2D Productivity UI Track", () => {
-  it("supports Cmd+K fuzzy filtering, AI Vault search, keyboard selection, and IME composition guard", async () => {
-    const h = makeWave2dGraph();
-    await bootstrapWithHostApps(h);
+async function renderSpotlight() {
+  const h = makeWave2dGraph();
+  onTestFinished(() => h.graph.dispose());
+  await bootstrapWithHostApps(h);
+  render(
+    <StaveProvider graph={h.graph}>
+      <SpotlightCommandDialog />
+    </StaveProvider>
+  );
+
+  const open = async () => {
     await act(async () => {
       await h.graph.dispatcher.dispatch({ kind: "ui.setSpotlight", open: true });
     });
+    return screen.getByRole<HTMLInputElement>("textbox");
+  };
+  return { ...h, open };
+}
 
-    render(
-      <StaveProvider graph={h.graph}>
-        <SpotlightCommandDialog />
-      </StaveProvider>
-    );
-
-    const input = screen.getByRole("textbox");
+describe("Wave 2D Productivity UI Track", () => {
+  it("searches the Vault in Cmd+K and ignores Enter during IME composition", async () => {
+    const h = await renderSpotlight();
+    const input = await h.open();
     fireEvent.change(input, { target: { value: "cursor" } });
 
     await waitFor(() => {
@@ -400,41 +408,48 @@ describe("Wave 2D Productivity UI Track", () => {
       expect(h.openInHostCalls).toEqual([{ path: "/Users/dev/solir", app: "cursor" }]);
     });
 
-    await act(async () => {
-      await h.graph.dispatcher.dispatch({ kind: "ui.setSpotlight", open: true });
-    });
+    const reopened = await h.open();
+    expect(reopened.value).toBe("");
+    expect(screen.queryByTestId("solir-spotlight-group-vault")).toBeNull();
+  });
 
-    const inputAgain = screen.getByRole("textbox");
-    fireEvent.change(inputAgain, { target: { value: "storage cleanup" } });
+  it("navigates fuzzy Cmd+K results with arrow keys and opens storage settings", async () => {
+    const h = await renderSpotlight();
+    const input = await h.open();
+    fireEvent.change(input, { target: { value: "storage cleanup" } });
     await waitFor(() => {
       expect(
         screen.getByTestId("solir-spotlight-item-setting-archive-storage-cleanup")
       ).toBeTruthy();
     });
 
-    fireEvent.keyDown(inputAgain, { key: "ArrowDown" });
-    fireEvent.keyDown(inputAgain, { key: "ArrowUp" });
-    fireEvent.keyDown(inputAgain, { key: "Enter" });
+    const selection = screen.getByRole("button", { pressed: true });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(selection.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(selection.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.keyDown(input, { key: "Enter" });
 
     await waitFor(() => {
       expect(h.graph.getState().activeTab).toBe("settings");
       expect(h.graph.getState().settingsSection).toBe("archive");
     });
+  });
 
+  it("returns from settings to chat with an unsent Cmd+K prompt for the active agent", async () => {
+    const h = await renderSpotlight();
     await act(async () => {
-      await h.graph.dispatcher.dispatch({ kind: "ui.setSpotlight", open: true });
+      await h.graph.dispatcher.dispatch({ kind: "nav.setSettingsSection", section: "archive" });
     });
-
-    const askInput = screen.getByRole("textbox");
+    const askInput = await h.open();
     fireEvent.change(askInput, { target: { value: "explain quantum error correction" } });
     fireEvent.click(screen.getByTestId("solir-spotlight-item-ask-active-agent"));
 
     await waitFor(() => {
+      expect(h.graph.getState().activeTab).toBe("chat");
       expect(h.graph.getState().composerDraft).toContain("explain quantum error correction");
       expect(h.sentChatPrompts).toHaveLength(0);
     });
-
-    h.graph.dispose();
   });
 
   it("opens Multi-IDE OpenInHostMenu, detects apps on demand, and dispatches workspace.openInHost with app id", async () => {
