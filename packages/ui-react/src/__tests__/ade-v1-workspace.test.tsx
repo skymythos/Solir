@@ -510,6 +510,12 @@ function startLiveUpdates(emit: (bytes: Uint8Array) => void) {
   );
 }
 
+async function openTasksOverview(view: ReturnType<typeof render>) {
+  const projects = within(await view.findByTestId("solir-code-mode-tree"));
+  fireEvent.click(projects.getByRole("button", { name: "Tasks Overview" }));
+  return within(view.getByRole("main"));
+}
+
 describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich Diff, Shortcuts)", () => {
   it("highlights only the selected route and moves keyboard focus without switching sessions", async () => {
     const { graph } = makeAdeUiTestGraph(true);
@@ -1503,10 +1509,8 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       </StaveProvider>
     );
 
-    const overviewButtons = await view.findAllByRole("button", { name: /Tasks Overview/i });
-    fireEvent.click(overviewButtons[0]!);
-
-    const memoryTab = await view.findByRole("tab", { name: /^Decisions$/i });
+    const overview = await openTasksOverview(view);
+    const memoryTab = await overview.findByRole("tab", { name: /^Decisions$/i });
     fireEvent.click(memoryTab);
 
     const editor = (await view.findByTestId("solir-project-memory-editor")) as HTMLTextAreaElement;
@@ -1517,17 +1521,17 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     fireEvent.change(editor, {
       target: { value: "# Updated Conventions\nAlways test with race." },
     });
-    const saveBtn = await view.findByRole("button", { name: /Save decisions/i });
+    const saveBtn = await overview.findByRole("button", { name: /Save decisions/i });
     fireEvent.click(saveBtn);
 
     await waitFor(() => {
       expect(graph.getState().projectMemoryByProjectId["proj-core"]?.revision).toBe("rev-2");
     });
 
-    const artifactsTab = await view.findByRole("tab", { name: /Artifacts/i });
+    const artifactsTab = await overview.findByRole("tab", { name: /Artifacts/i });
     fireEvent.click(artifactsTab);
 
-    const previewBtn = await view.findByRole("button", { name: /Preview/i });
+    const previewBtn = await overview.findByRole("button", { name: /Preview/i });
     fireEvent.click(previewBtn);
 
     const previewCard = await view.findByTestId("solir-artifact-preview-card");
@@ -1641,10 +1645,8 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(view.getByTestId("solir-project-approval-sess-th-ap")).toBeTruthy();
     expect(view.queryByTestId("solir-session-approval-sess-main")).toBeNull();
 
-    const overviewButtons = await view.findAllByRole("button", { name: /Tasks Overview/i });
-    fireEvent.click(overviewButtons[0]!);
-
-    const threadsTab = await view.findByRole("tab", { name: /^Threads/i });
+    const overview = await openTasksOverview(view);
+    const threadsTab = await overview.findByRole("tab", { name: /^Threads/i });
     fireEvent.click(threadsTab);
 
     await waitFor(() => {
@@ -1652,7 +1654,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       expect(view.container.textContent).toContain("Needs Approval");
     });
 
-    const reviewBtn = await view.findByRole("button", { name: /^Review$/i });
+    const reviewBtn = await overview.findByRole("button", { name: /^Review$/i });
     fireEvent.click(reviewBtn);
     await waitFor(() => {
       expect(graph.getState().activeApprovalModalId).toBe("ap-th-1");
@@ -1783,13 +1785,11 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       </StaveProvider>
     );
 
-    const overviewButtons = await view.findAllByRole("button", { name: /Tasks Overview/i });
-    fireEvent.click(overviewButtons[0]!);
-
-    const threadsTab = await view.findByRole("tab", { name: /^Threads/i });
+    const overview = await openTasksOverview(view);
+    const threadsTab = await overview.findByRole("tab", { name: /^Threads/i });
     fireEvent.click(threadsTab);
 
-    const board = await view.findByTestId("solir-tasks-kanban-board");
+    const board = await overview.findByTestId("solir-tasks-kanban-board");
     expect(board).toBeTruthy();
 
     await waitFor(() => {
@@ -1820,19 +1820,20 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(drawer.textContent).toContain("Fix flaky auth");
     expect(drawer.textContent).toContain("Open in Tab");
 
-    fireEvent.click(view.getByRole("button", { name: "Worktree & Diff" }));
+    const controls = within(drawer);
+    fireEvent.click(controls.getByRole("button", { name: "Worktree & Diff" }));
     expect(drawer.textContent).toContain("solir/fix-auth");
 
-    fireEvent.click(view.getByRole("button", { name: "Next thread" }));
+    fireEvent.click(controls.getByRole("button", { name: "Next thread" }));
     expect(drawer.textContent).toContain("Index search service");
 
-    fireEvent.click(view.getByRole("button", { name: "Previous thread" }));
+    fireEvent.click(controls.getByRole("button", { name: "Previous thread" }));
     expect(drawer.textContent).toContain("Fix flaky auth");
 
-    fireEvent.click(view.getByRole("button", { name: "Close detail drawer" }));
+    fireEvent.click(controls.getByRole("button", { name: "Close detail drawer" }));
     expect(view.queryByTestId("solir-thread-detail-drawer")).toBeNull();
 
-    fireEvent.click(view.getByRole("button", { name: "Grouped List" }));
+    fireEvent.click(overview.getByRole("button", { name: "Grouped List" }));
     expect(await view.findByTestId("solir-tasks-grouped-list")).toBeTruthy();
     expect(view.getByTestId("solir-grouped-row-sess-th-review")).toBeTruthy();
 
@@ -1866,17 +1867,22 @@ async function renderProjectLauncher(prefs = new Map<string, string>()) {
 describe("Workspace launcher interactions", () => {
   it("hides the whole panel, excludes a lone launcher from the count and restores the selected tool", async () => {
     const { view, graph } = await renderProjectLauncher();
-    const hide = () => fireEvent.click(view.getByRole("button", { name: "Hide tabs" }));
-    const show = () => view.getByRole("button", { name: "Show tabs" });
+    const main = within(view.getByRole("main"));
+    const hide = () => {
+      const strip = within(view.getByTestId("solir-workspace-tab-strip"));
+      fireEvent.click(strip.getByRole("button", { name: "Hide tabs" }));
+    };
+    const show = () => main.getByRole("button", { name: "Show tabs" });
     hide();
     expect(view.queryByTestId("solir-right-panel")).toBeNull();
-    expect(show().getAttribute("aria-description")).toBeNull();
-    fireEvent.click(show());
+    const restore = show();
+    expect(restore.getAttribute("aria-description")).toBeNull();
+    fireEvent.click(restore);
     fireEvent.click(view.getByTestId("solir-newtab-open-files"));
     const files = graph.getState().activeWorkspaceTabId;
     hide();
     expect(show().getAttribute("aria-description")).toBe("1 open tab");
-    fireEvent.click(view.getByRole("button", { name: "Enter full view" }));
+    fireEvent.click(main.getByRole("button", { name: "Enter full view" }));
     expect(view.getByTestId("solir-full-workbench")).toBeTruthy();
     expect(graph.getState().activeWorkspaceTabId).toBe(files);
     fireEvent.keyDown(window, { key: "F", shiftKey: true, metaKey: true });
