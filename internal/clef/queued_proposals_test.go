@@ -79,8 +79,9 @@ func (f *proposalQueueFixture) enqueue(t *testing.T, in *clefpb.SessionQueueUpse
 	return err
 }
 
-func (f *proposalQueueFixture) recovery() *clefpb.SessionQueueRecoverRequest {
-	return &clefpb.SessionQueueRecoverRequest{SessionId: f.mainID, ItemId: f.item.ItemId, Prompt: f.item.Prompt, ExpectedRunId: f.first.RunId, ExpectedEpoch: f.gw.sessionSnapshot(f.mainID).Epoch, Action: queueResume}
+func (f *proposalQueueFixture) recovery(t *testing.T) *clefpb.SessionQueueRecoverRequest {
+	t.Helper()
+	return &clefpb.SessionQueueRecoverRequest{SessionId: f.mainID, ItemId: f.item.ItemId, Prompt: f.item.Prompt, ExpectedRunId: f.first.RunId, ExpectedEpoch: requireSessionSnapshot(t, f.gw, f.mainID).Epoch, Action: queueResume}
 }
 
 func TestQueuedProposalDelivery(t *testing.T) {
@@ -96,7 +97,7 @@ func TestQueuedProposalDelivery(t *testing.T) {
 	if err := f.enqueue(t, next); err == nil {
 		t.Fatal("duplicate queue item accepted")
 	}
-	if active := f.gw.runSnapshot(f.mainID); active.Model != "initial" || active.Effort != "high" || active.RunId != f.first.RunId {
+	if active := f.gw.runSnapshot(f.mainID); active == nil || active.Model != "initial" || active.Effort != "high" || active.RunId != f.first.RunId {
 		t.Fatal("queued selection changed the active turn")
 	}
 	f.release()
@@ -116,7 +117,7 @@ func TestQueuedProposalDelivery(t *testing.T) {
 	if cards := f.gw.orch.ListAllSubagents(); len(cards) != 2 || len(f.gw.sessionsMeta) != 1 {
 		t.Fatalf("queued plans created unexpected threads: %v", cards)
 	}
-	if _, err := requestRecovery(t, f.gw, recoveryPeer(), f.recovery()); err == nil {
+	if _, err := requestRecovery(t, f.gw, recoveryPeer(), f.recovery(t)); err == nil {
 		t.Fatal("duplicate delivery allowed")
 	}
 }
@@ -196,12 +197,12 @@ func TestQueuedProposalExplicitResume(t *testing.T) {
 			if len(f.calls) != 1 || len(f.gw.orch.ListQueue(f.mainID)) != 1 {
 				t.Fatal("interrupted proposal advanced automatically")
 			}
-			req := f.recovery()
+			req := f.recovery(t)
 			req.ExpectedEpoch++
 			if _, err := requestRecovery(t, f.gw, recoveryPeer(), req); err == nil {
 				t.Fatal("stale recovery allowed")
 			}
-			if _, err := requestRecovery(t, f.gw, recoveryPeer(), f.recovery()); err != nil {
+			if _, err := requestRecovery(t, f.gw, recoveryPeer(), f.recovery(t)); err != nil {
 				t.Fatal(err)
 			}
 			f.gw.asyncWG.Wait()
@@ -222,7 +223,7 @@ func TestQueuedProposalRequiresOriginalReceiver(t *testing.T) {
 	if len(f.calls) != 1 || len(f.gw.orch.ListQueue(f.mainID)) != 1 {
 		t.Fatal("automatic proposal reached another receiver")
 	}
-	if _, err := requestRecovery(t, f.gw, recoveryPeer(), f.recovery()); err == nil {
+	if _, err := requestRecovery(t, f.gw, recoveryPeer(), f.recovery(t)); err == nil {
 		t.Fatal("resume bypassed receiver binding")
 	}
 	t.Setenv("SOLIR_MAGPIE_MODEL", "")
@@ -230,7 +231,7 @@ func TestQueuedProposalRequiresOriginalReceiver(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.gw.asyncWG.Wait()
-	if _, err := requestRecovery(t, f.gw, recoveryPeer(), f.recovery()); err == nil {
+	if _, err := requestRecovery(t, f.gw, recoveryPeer(), f.recovery(t)); err == nil {
 		t.Fatal("a different run consumed the original queue")
 	}
 	if len(f.calls) != 2 || len(f.gw.orch.ListQueue(f.mainID)) != 1 {
@@ -238,10 +239,11 @@ func TestQueuedProposalRequiresOriginalReceiver(t *testing.T) {
 	}
 }
 
-func revisionForProposal(g *Gateway, sid string, source *clefpb.SendPromptResponse, prompt string) *clefpb.SendPromptRequest {
+func revisionForProposal(t *testing.T, g *Gateway, sid string, source *clefpb.SendPromptResponse, prompt string) *clefpb.SendPromptRequest {
+	t.Helper()
 	return &clefpb.SendPromptRequest{
 		SessionId: sid, ToolId: "claude", WorkspaceMode: proposeMode, Prompt: prompt, Model: "revised-model", Effort: "low",
-		ReplaceEventSeq: source.UserEventSeq, ReplaceBlockId: "blk-u-" + source.RunId, ExpectedRevision: g.sessionSnapshot(sid).Revision,
+		ReplaceEventSeq: source.UserEventSeq, ReplaceBlockId: "blk-u-" + source.RunId, ExpectedRevision: requireSessionSnapshot(t, g, sid).Revision,
 	}
 }
 
@@ -269,8 +271,8 @@ func TestQueuedProposalRevision(t *testing.T) {
 				t.Fatal(err)
 			}
 			g.asyncWG.Wait()
-			before := g.sessionSnapshot(env.mainID)
-			change := revisionForProposal(g, env.mainID, source, "Plan the review")
+			before := requireSessionSnapshot(t, g, env.mainID)
+			change := revisionForProposal(t, g, env.mainID, source, "Plan the review")
 			change.KeepResponses = true
 			repeat, err := reviseProposal(t, g, change, "revision")
 			if err != nil {
@@ -281,14 +283,14 @@ func TestQueuedProposalRevision(t *testing.T) {
 			if err != nil || replay.RunId != repeat.RunId {
 				t.Fatalf("missing revision receipt: %v", err)
 			}
-			edit := revisionForProposal(g, env.mainID, repeat, "Check the review")
+			edit := revisionForProposal(t, g, env.mainID, repeat, "Check the review")
 			edit.Model, edit.Effort = "", ""
 			if _, err = reviseProposal(t, g, edit, "edit"); err != nil {
 				t.Fatal(err)
 			}
 			g.asyncWG.Wait()
-			after := g.sessionSnapshot(env.mainID)
-			if len(calls) != 3 || after.Epoch != before.Epoch+2 || after.LatestRun.Status != sessionlog.RunDone || len(g.sessionsMeta) != 1 {
+			after := requireSessionSnapshot(t, g, env.mainID)
+			if len(calls) != 3 || after.Epoch != before.Epoch+2 || after.LatestRun == nil || after.LatestRun.Status != sessionlog.RunDone || len(g.sessionsMeta) != 1 {
 				t.Fatal("wrong revision or duplicate execution")
 			}
 			for i, expected := range []*clefpb.SendPromptRequest{change, edit} {
@@ -319,9 +321,12 @@ func TestQueuedProposalNoImplicitStart(t *testing.T) {
 	env := newWaveTestEnv(t)
 	g := env.gw
 	ids := suggestTestThreads(t, env, "plan", map[string]any{"title": "Inspect", "prompt": "Read source"})
-	original := g.sessionSnapshot(env.mainID)
+	original := requireSessionSnapshot(t, g, env.mainID)
+	if original.LatestRun == nil {
+		t.Fatal("missing original proposal run")
+	}
 	source := &clefpb.SendPromptResponse{UserEventSeq: original.LatestRun.AcceptedSeq, RunId: original.LatestRun.RunId}
-	req := revisionForProposal(g, env.mainID, source, "Start")
+	req := revisionForProposal(t, g, env.mainID, source, "Start")
 	req.ThreadStarts = []*clefpb.ThreadStart{{ProposalId: ids[0]}}
 	for _, mode := range []string{proposeMode, startThreadsMode, "read", "coordinate"} {
 		req.WorkspaceMode = mode
@@ -338,7 +343,7 @@ func TestQueuedProposalNoImplicitStart(t *testing.T) {
 			t.Fatal("queued control accepted")
 		}
 	}
-	if g.orch.proposal(ids[0]).Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING || len(g.sessionsMeta) != 1 || g.sessionSnapshot(env.mainID).Revision != original.Revision {
+	if g.orch.proposal(ids[0]).Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING || len(g.sessionsMeta) != 1 || requireSessionSnapshot(t, g, env.mainID).Revision != original.Revision {
 		t.Fatal("denied action changed proposal or thread state")
 	}
 }
@@ -358,7 +363,7 @@ func TestQueuedProposalCancelledAction(t *testing.T) {
 	if len(f.calls) != 1 || len(f.gw.orch.ListQueue(f.mainID)) != 0 {
 		t.Fatal("cancelled queue started an action")
 	}
-	req := revisionForProposal(f.gw, f.mainID, f.first, "edited")
+	req := revisionForProposal(t, f.gw, f.mainID, f.first, "edited")
 	payload, err = proto.Marshal(req)
 	if err != nil {
 		t.Fatal(err)
@@ -366,7 +371,7 @@ func TestQueuedProposalCancelledAction(t *testing.T) {
 	if _, err = f.gw.opSessionRevise(ctx, recoveryPeer(), &clefpb.RpcRequest{Payload: payload, IdempotencyKey: "cancelled"}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled edit: %v", err)
 	}
-	if f.gw.sessionSnapshot(f.mainID).Revision != req.ExpectedRevision {
+	if requireSessionSnapshot(t, f.gw, f.mainID).Revision != req.ExpectedRevision {
 		t.Fatal("cancelled revision changed history")
 	}
 }
@@ -380,7 +385,7 @@ func TestQueuedProposalRevisionBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
-	edit := revisionForProposal(g, env.mainID, first, "updated")
+	edit := revisionForProposal(t, g, env.mainID, first, "updated")
 	for _, mutate := range []func(*clefpb.SendPromptRequest){
 		func(x *clefpb.SendPromptRequest) { x.ToolId = "codex" },
 		func(x *clefpb.SendPromptRequest) { x.WorkspaceMode = "read" },
@@ -397,17 +402,17 @@ func TestQueuedProposalRevisionBinding(t *testing.T) {
 	if _, err := invokeKeyedPeerOp(t, g, PeerContext{Transport: "tcp"}, clefpb.ClefOp_CLEF_OP_SESSION_REVISE, edit, "remote"); err == nil {
 		t.Fatal("remote revision accepted")
 	}
-	if g.sessionSnapshot(env.mainID).Revision != edit.ExpectedRevision {
+	if requireSessionSnapshot(t, g, env.mainID).Revision != edit.ExpectedRevision {
 		t.Fatal("failed revision modified history")
 	}
 	appendReviewedTurn(t, env, "reviewed", "claude")
-	edit.ExpectedRevision = g.sessionSnapshot(env.mainID).Revision
+	edit.ExpectedRevision = requireSessionSnapshot(t, g, env.mainID).Revision
 	if _, err := reviseProposal(t, g, edit, "before-handoff"); err == nil {
 		t.Fatal("revision reopened withheld history")
 	}
 	h := g.cfg.Sessions.History(env.mainID)
 	target := &clefpb.SendPromptResponse{RunId: h.Latest.ID, UserEventSeq: h.Latest.AcceptedSeq}
-	if _, err := reviseProposal(t, g, revisionForProposal(g, env.mainID, target, "new discussion"), "after-handoff"); err != nil {
+	if _, err := reviseProposal(t, g, revisionForProposal(t, g, env.mainID, target, "new discussion"), "after-handoff"); err != nil {
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
@@ -426,11 +431,11 @@ func TestQueuedProposalNoVerificationThroughRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
-	req := revisionForProposal(g, env.mainID, first, "/verify branch")
+	req := revisionForProposal(t, g, env.mainID, first, "/verify branch")
 	if _, err = reviseProposal(t, g, req, "verify"); err == nil {
 		t.Fatal("legacy read revision attempted verification")
 	}
-	if g.sessionSnapshot(env.mainID).Revision != req.ExpectedRevision {
+	if requireSessionSnapshot(t, g, env.mainID).Revision != req.ExpectedRevision {
 		t.Fatal("rejected verification changed history")
 	}
 }

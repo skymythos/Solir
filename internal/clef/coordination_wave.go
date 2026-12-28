@@ -332,7 +332,7 @@ func (g *Gateway) reviewedWaveTargets(parent *clefpb.Session, w persistedPending
 		return nil, nil
 	}
 	current := g.sessionSnapshot(w.ParentSessionID)
-	if len(targets) == 0 || current.GetId() != parent.Id || !g.localProjectThread(current) || !g.isProjectMainChatSession(current) || current.ProjectId != w.ProjectID || current.ToolId != parent.ToolId {
+	if len(targets) == 0 || current == nil || current.Id != parent.Id || !g.localCoordinator(current) || current.ProjectId != w.ProjectID || current.ToolId != parent.ToolId {
 		return nil, errors.New("approved thread destination changed")
 	}
 	event, err := g.reviewedRunEvent(current.Id, w.WaveID, startThreadsMode, current.ToolId)
@@ -377,11 +377,15 @@ func (g *Gateway) validateWaveEditor(child *clefpb.Session, parent string, summa
 	return g.validateProposalChild(child, parent, parsedDispatchThread{useWorktreeRequested: true})
 }
 
+func (r threadCompletionSummary) invalidReadOnlyReport() bool {
+	return r.Status != sessionlog.RunDone || r.Error != "" || len(r.ChangedFiles) != 0
+}
+
 func (g *Gateway) proposalReports(w persistedPendingWakeup, targets map[string]bool) (edits, reports []threadCompletionSummary, err error) {
 	for _, summary := range w.Summaries {
 		write, ok := targets[summary.ThreadID]
 		child := g.sessionSnapshot(summary.ThreadID)
-		if !ok || child.GetProjectId() != w.ProjectID {
+		if !ok || child == nil || child.ProjectId != w.ProjectID {
 			return nil, nil, errors.New("approved thread no longer available")
 		}
 		delete(targets, summary.ThreadID)
@@ -397,13 +401,8 @@ func (g *Gateway) proposalReports(w persistedPendingWakeup, targets map[string]b
 		}
 		reports = append(reports, summary)
 	}
-	if len(edits) == 0 {
-		return edits, reports, nil
-	}
-	for _, report := range reports {
-		if report.Status != sessionlog.RunDone || report.Error != "" || len(report.ChangedFiles) != 0 {
-			return nil, nil, errors.New("a read-only assignment failed or has unexpected edits")
-		}
+	if len(edits) != 0 && slices.ContainsFunc(reports, threadCompletionSummary.invalidReadOnlyReport) {
+		return nil, nil, errors.New("a read-only assignment failed or has unexpected edits")
 	}
 	return edits, reports, nil
 }

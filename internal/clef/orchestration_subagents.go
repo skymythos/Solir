@@ -170,7 +170,7 @@ func (s *OrchestrationStore) finishProposal(id, run, childID, childRunID string,
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	item := s.subagents[id]
-	if item.GetProposal() == nil || item.RunId != run || item.Status != clefpb.SubagentStatus_SUBAGENT_STATUS_RUNNING {
+	if item == nil || item.Proposal == nil || item.RunId != run || item.Status != clefpb.SubagentStatus_SUBAGENT_STATUS_RUNNING {
 		return nil
 	}
 	markProposalResult(item, childID, childRunID, err)

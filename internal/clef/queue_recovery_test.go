@@ -32,6 +32,42 @@ func requestRecovery(t *testing.T, g *Gateway, conn *peerConn, in *clefpb.Sessio
 	return msg.(*clefpb.SessionQueueRecoverResponse).Status, nil
 }
 
+func TestMissingQueueTargetCannotResumeOrMove(t *testing.T) {
+	g, sid := relayThread(t)
+	parent := requireSessionSnapshot(t, g, sid)
+	request := &clefpb.SessionQueueRecoverRequest{SessionId: sid, ItemId: "gone", Action: queueResume, ExpectedEpoch: parent.Epoch}
+	if status, err := requestRecovery(t, g, recoveryPeer(), request); err == nil || status != "" {
+		t.Fatal("missing item resumed", status, err)
+	}
+	child := &clefpb.Session{Id: "child", SideChat: true}
+	if item, err := g.sideQueueItem(parent, child, &clefpb.ForkSessionRequest{QueueItemId: request.ItemId}); err == nil || item != nil {
+		t.Fatal("missing item moved", item, err)
+	}
+	if g.followUpRun(sid, "gone") != nil || g.followUpRun(sid, "") != nil || g.turnInProgress(sid) {
+		t.Fatal("missing turn accepted a follow-up")
+	}
+	if g.orch.finishProposal("gone", "run", child.Id, "worker", nil) != nil {
+		t.Fatal("missing proposal accepted a late result")
+	}
+}
+
+func TestQueueTransferRequiresOriginalOwner(t *testing.T) {
+	g, sid := relayThread(t)
+	parent := requireSessionSnapshot(t, g, sid)
+	child := &clefpb.Session{Id: "child", SideChat: true}
+	entry := &clefpb.QueuedMessage{Id: "pending", SessionId: "different", Prompt: "Resume"}
+	g.orch.mu.Lock()
+	g.orch.queues[sid] = []*clefpb.QueuedMessage{entry}
+	g.orch.mu.Unlock()
+	request := &clefpb.ForkSessionRequest{QueueItemId: entry.Id, QueuePrompt: entry.Prompt}
+	if item, err := g.sideQueueItem(parent, child, request); err == nil || item != nil {
+		t.Fatal("foreign message moved", item, err)
+	}
+	if len(g.orch.ListQueue(child.Id)) != 0 || len(g.orch.ListQueue(sid)) != 1 {
+		t.Fatal("rejected transfer changed a queue")
+	}
+}
+
 func TestQueueRecoverySequence(t *testing.T) {
 	for _, action := range []string{"resume", "retry", "dismiss"} {
 		t.Run(action, func(t *testing.T) {
@@ -61,7 +97,7 @@ func TestQueueRecoverySequence(t *testing.T) {
 			close(closeTurn)
 			g.asyncWG.Wait()
 			head := g.orch.ListQueue(sid)[0]
-			req := &clefpb.SessionQueueRecoverRequest{SessionId: sid, ItemId: head.Id, ExpectedRunId: first.RunId, ExpectedEpoch: g.sessionSnapshot(sid).Epoch, Prompt: head.Prompt, Action: action}
+			req := &clefpb.SessionQueueRecoverRequest{SessionId: sid, ItemId: head.Id, ExpectedRunId: first.RunId, ExpectedEpoch: requireSessionSnapshot(t, g, sid).Epoch, Prompt: head.Prompt, Action: action}
 			if action != "resume" {
 				checkUnknownQueue(t, g, head, req)
 			}
@@ -155,7 +191,7 @@ func TestQueueReconcileRecordedSteerAfterRestart(t *testing.T) {
 		t.Error("redelivered recorded message")
 		return parsedCLIOutput{}, errors.New("unexpected turn")
 	}
-	in := &clefpb.SessionQueueRecoverRequest{SessionId: sid, ItemId: item.Id, ExpectedEpoch: restored.sessionSnapshot(sid).Epoch, ExpectedRunId: "original", Prompt: item.Prompt, Action: "retry"}
+	in := &clefpb.SessionQueueRecoverRequest{SessionId: sid, ItemId: item.Id, ExpectedEpoch: requireSessionSnapshot(t, restored, sid).Epoch, ExpectedRunId: "original", Prompt: item.Prompt, Action: "retry"}
 	status, err := requestRecovery(t, restored, recoveryPeer(), in)
 	restored.asyncWG.Wait()
 	if err != nil || status != "delivered" || len(restored.orch.ListQueue(sid)) != 0 {

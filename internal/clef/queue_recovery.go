@@ -22,9 +22,8 @@ func (g *Gateway) checkRecoveryRequest(in *clefpb.SessionQueueRecoverRequest) er
 	switch in.Action {
 	case queueResume, queueReconcile, queueRetry, queueDismiss:
 		return nil
-	default:
-		return errors.New("invalid recovery action")
 	}
+	return errors.New("invalid recovery action")
 }
 
 func (g *Gateway) opSessionQueueRecover(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -38,8 +37,7 @@ func (g *Gateway) opSessionQueueRecover(ctx context.Context, conn *peerConn, req
 	if err := g.checkRecoveryRequest(&in); err != nil {
 		return nil, err
 	}
-	unlock := g.lockQueue(in.SessionId)
-	defer unlock()
+	defer g.lockQueue(in.SessionId)()
 	sess, err := g.activeSession(in.SessionId)
 	if err != nil {
 		return nil, err
@@ -47,8 +45,8 @@ func (g *Gateway) opSessionQueueRecover(ctx context.Context, conn *peerConn, req
 	if !g.localThread(sess) || sess.Epoch != in.ExpectedEpoch {
 		return nil, historyChanged()
 	}
-	item := findQueued(g.orch.ListQueue(sess.Id), in.ItemId)
-	if item.GetSessionId() != sess.Id || item.Prompt != in.Prompt || item.FollowUp.GetRunId() != in.ExpectedRunId {
+	item := g.queuedMessage(sess.Id, in.ItemId, in.Prompt)
+	if item == nil || item.FollowUp.GetRunId() != in.ExpectedRunId {
 		return nil, historyChanged()
 	}
 	if err := ctx.Err(); err != nil {

@@ -23,8 +23,8 @@ func (g *Gateway) sideQueueItem(parent, child *clefpb.Session, in *clefpb.ForkSe
 	if !child.SideChat || g.orch == nil || g.cfg.Sessions == nil || !isSingleSafeSegment(in.QueueItemId) {
 		return nil, historyChanged()
 	}
-	item := findQueued(g.orch.ListQueue(parent.Id), in.QueueItemId)
-	if !matchesQueueItem(item, in) {
+	item := g.queuedMessage(parent.Id, in.QueueItemId, in.QueuePrompt)
+	if item == nil || item.Uncertain || item.FollowUp.GetRunId() != in.QueueRunId {
 		return nil, historyChanged()
 	}
 	if _, done := g.cfg.Sessions.RecordedEvent(parent.Id, "queue-"+item.Id); done {
@@ -34,10 +34,6 @@ func (g *Gateway) sideQueueItem(parent, child *clefpb.Session, in *clefpb.ForkSe
 		return nil, historyChanged()
 	}
 	return g.copyQueuedItem(item, parent, child)
-}
-
-func matchesQueueItem(item *clefpb.QueuedMessage, in *clefpb.ForkSessionRequest) bool {
-	return item != nil && !item.Uncertain && item.Prompt == in.QueuePrompt && item.FollowUp.GetRunId() == in.QueueRunId
 }
 
 func (g *Gateway) copyQueuedItem(item *clefpb.QueuedMessage, parent, child *clefpb.Session) (*clefpb.QueuedMessage, error) {
@@ -65,8 +61,7 @@ func sideMode(s *clefpb.Session) string {
 }
 
 func (g *Gateway) prepareQueuedBranch(ctx context.Context, parent, child *clefpb.Session, in *clefpb.ForkSessionRequest) error {
-	unlock := g.lockQueueTransfer(parent.Id, child.Id)
-	defer unlock()
+	defer g.lockQueueTransfer(parent.Id, child.Id)()
 	item, err := g.sideQueueItem(parent, child, in)
 	if err != nil {
 		return err

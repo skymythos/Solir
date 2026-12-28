@@ -50,7 +50,7 @@ func (g *Gateway) localProjectThread(sess *clefpb.Session) bool {
 }
 
 func (g *Gateway) localCoordinator(sess *clefpb.Session) bool {
-	return g.orch != nil && g.cfg.Sessions != nil && g.localProjectThread(sess) && !sess.SideChat && g.isProjectMainChatSession(sess)
+	return g.orch != nil && g.cfg.Sessions != nil && g.localProjectThread(sess) && !sess.GetSideChat() && g.isProjectMainChatSession(sess)
 }
 
 func (g *Gateway) projectActionContext(ctx context.Context, conn *peerConn, req *clefpb.SendPromptRequest, startKey string) (context.Context, error) {

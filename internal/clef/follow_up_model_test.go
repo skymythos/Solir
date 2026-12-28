@@ -120,7 +120,7 @@ func approvedChildQueue(t *testing.T, mode string) {
 		t.Fatal("missing child turn")
 	}
 	if mode == "write" {
-		root := g.sessionSnapshot(sid).WorktreePath
+		root := requireSessionSnapshot(t, g, sid).WorktreePath
 		if root == "" {
 			t.Fatal("missing isolated workspace")
 		}
@@ -129,7 +129,7 @@ func approvedChildQueue(t *testing.T, mode string) {
 		}
 	}
 	active := g.runSnapshot(sid)
-	if active.GetModel() != "original" {
+	if active == nil || active.Model != "original" {
 		t.Fatalf("bad initial selection %v", active)
 	}
 	queued := &clefpb.SessionQueueUpsertRequest{

@@ -20,8 +20,12 @@ func (g *Gateway) lockQueue(sid string) func() {
 	return lock.Unlock
 }
 
-func currentFollowUp(run *clefpb.TurnEvent, id string) bool {
-	return id != "" && run.GetRunId() == id && slices.Contains([]string{sessionlog.RunAccepted, sessionlog.RunRunning, runWaitingApproval}, run.Status)
+func (g *Gateway) followUpRun(sid, id string) *clefpb.TurnEvent {
+	run := g.runSnapshot(sid)
+	if run == nil || id == "" || run.RunId != id || !slices.Contains([]string{sessionlog.RunAccepted, sessionlog.RunRunning, runWaitingApproval}, run.Status) {
+		return nil
+	}
+	return run
 }
 
 func (g *Gateway) checkQueueMutation(conn *peerConn, sess *clefpb.Session, in *clefpb.SessionQueueUpsertRequest) error {
@@ -38,7 +42,7 @@ func (g *Gateway) checkQueueMutation(conn *peerConn, sess *clefpb.Session, in *c
 	if in.Mutation != clefpb.QueueMutationKind_QUEUE_MUTATION_KIND_ENQUEUE || !isSingleSafeSegment(in.ItemId) {
 		return errors.New("invalid follow-up identity")
 	}
-	if g.cfg.Sessions == nil || !currentFollowUp(g.runSnapshot(sess.Id), f.RunId) {
+	if g.cfg.Sessions == nil || g.followUpRun(sess.Id, f.RunId) == nil {
 		return errors.New("turn changed")
 	}
 	prev := g.cfg.Sessions.History(sess.Id).Latest
@@ -173,28 +177,25 @@ func (g *Gateway) opSessionSteer(ctx context.Context, conn *peerConn, req *clefp
 	if err != nil {
 		return nil, err
 	}
-	sid := sess.Id
-	unlock := g.lockQueue(sid)
-	defer unlock()
+	defer g.lockQueue(sess.Id)()
 	if in.ExpectedRunId != "" || in.QueueItemId != "" {
 		if err := requireLocalIPCPeer(conn, "follow-ups require the local host"); err != nil {
 			return nil, err
 		}
 	}
-	item := &clefpb.QueuedMessage{SessionId: sid, Prompt: strings.TrimSpace(in.Prompt), Id: req.IdempotencyKey}
-	if in.QueueItemId == "" {
-		if item.Prompt == "" {
-			return nil, errors.New("prompt is required")
-		}
-		return g.deliverSteer(sess, item, &in)
+	if in.QueueItemId != "" {
+		return g.sendQueueItem(ctx, conn, sess, &in)
 	}
-	return g.sendQueueItem(ctx, conn, sess, &in)
+	item := &clefpb.QueuedMessage{SessionId: sess.Id, Prompt: strings.TrimSpace(in.Prompt), Id: req.IdempotencyKey}
+	if item.Prompt == "" {
+		return nil, errors.New("prompt is required")
+	}
+	return g.deliverSteer(sess, item, &in)
 }
 
 func (g *Gateway) sendQueueItem(ctx context.Context, conn *peerConn, sess *clefpb.Session, in *clefpb.SessionSteerRequest) (proto.Message, error) {
-	sid := sess.Id
-	item := findQueued(g.orch.ListQueue(sid), in.QueueItemId)
-	if item == nil || item.SessionId != sid || item.Uncertain || item.Prompt != in.Prompt {
+	item := g.queuedMessage(sess.Id, in.QueueItemId, in.Prompt)
+	if item == nil || item.Uncertain {
 		return nil, errors.New("queued message changed or unresolved")
 	}
 	if in.ExpectedRunId == "" {
@@ -221,9 +222,17 @@ func (g *Gateway) canSteerQueued(sess *clefpb.Session, item *clefpb.QueuedMessag
 		prev.Model == item.Model && prev.Effort == item.Effort
 }
 
+func (g *Gateway) queuedMessage(sid, id, prompt string) *clefpb.QueuedMessage {
+	item := findQueued(g.orch.ListQueue(sid), id)
+	if item == nil || item.SessionId != sid || item.Prompt != prompt {
+		return nil
+	}
+	return item
+}
+
 func findQueued(items []*clefpb.QueuedMessage, id string) *clefpb.QueuedMessage {
 	for _, item := range items {
-		if item.Id == id {
+		if item != nil && item.Id == id {
 			return item
 		}
 	}
@@ -236,11 +245,11 @@ func (g *Gateway) deliverSteer(sess *clefpb.Session, item *clefpb.QueuedMessage,
 		return nil, errors.New("another turn is being prepared")
 	}
 	defer g.admissions.Delete(sid)
-	run := g.runSnapshot(sid)
 	if in.ExpectedRunId == "" {
 		return g.legacySteer(sid, item.Prompt)
 	}
-	if !currentFollowUp(run, in.ExpectedRunId) || g.cfg.Sessions == nil || g.adapters == nil {
+	run := g.followUpRun(sid, in.ExpectedRunId)
+	if run == nil || g.cfg.Sessions == nil || g.adapters == nil {
 		return nil, errors.New("turn changed")
 	}
 	if !isSingleSafeSegment(item.Id) {
@@ -362,8 +371,7 @@ func (g *Gateway) advanceChildQueue(summary threadCompletionSummary, conn *peerC
 	if conn == nil || summary.Status != sessionlog.RunDone || g.baseCtx.Err() != nil {
 		return
 	}
-	unlock := g.lockQueue(summary.ThreadID)
-	defer unlock()
+	defer g.lockQueue(summary.ThreadID)()
 	if err := g.advanceQueue(g.baseCtx, conn, summary.ThreadID, summary.RunID); err != nil {
 		slog.Warn("thread follow-up paused", "runId", summary.RunID, "err", err)
 	}
