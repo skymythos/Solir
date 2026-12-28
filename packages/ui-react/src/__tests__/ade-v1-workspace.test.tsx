@@ -1,5 +1,5 @@
 import { ProjectDecisionAction } from "../components/ProjectDecisionAction";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import {
   BootstrapResponseSchema,
@@ -49,6 +49,8 @@ import { SolirWorkspace, StaveProvider } from "../index";
 import { RichDiffView } from "../components/workbench/RichDiffView";
 import { parseUnifiedPatch } from "../primitives/diffPatch";
 import { matchAdeShortcut } from "../lib/adeShortcuts";
+
+afterEach(cleanup);
 
 function makeAdeUiTestGraph(
   pinned = false,
@@ -474,10 +476,17 @@ function makeAdeUiTestGraph(
   };
 
   const graph = createObjectGraph({ native, capabilities });
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    graph.dispose();
+  };
+  onTestFinished(release);
   const setMockThreads = (next: typeof mockThreads) => {
     mockThreads = next;
   };
-  return { graph, sentPrompts, emit, setMockThreads };
+  return { graph, sentPrompts, emit, setMockThreads, release };
 }
 
 function startLiveUpdates(emit: (bytes: Uint8Array) => void) {
@@ -539,8 +548,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     });
     expect(restoredTree.scrollTop).toBe(116);
     expect(graph.getState().activeSessionId).toBe("sess-1");
-    cleanup();
-    graph.dispose();
   });
 
   it("leaves project search on click and keeps the selected thread under the pointer until exit", async () => {
@@ -596,8 +603,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     await waitFor(() => expect(graph.getState().activeSessionId).toBe("child-1"));
     fireEvent.pointerOut(target);
     expect(rows()[0]?.dataset.sessionId).toBe("child-2");
-    cleanup();
-    graph.dispose();
   });
 
   it("resumes the selected draft and ignores a replacement with the same length", async () => {
@@ -635,8 +640,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     await select("child-0");
     expect(editor()?.value).toBe("other words");
     expect(editor()?.selectionStart).not.toBe(1);
-    cleanup();
-    graph.dispose();
   });
 
   it("keeps active and waiting threads visible and searches beyond the recent five", async () => {
@@ -670,8 +673,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     fireEvent.keyDown(input, { key: "Escape" });
     await waitFor(() => expect(document.activeElement).toBe(search()));
     expect(child(6)).toBeNull();
-    cleanup();
-    graph.dispose();
   });
 
   it("dismisses search before dismissing the navigation drawer", async () => {
@@ -694,8 +695,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(document.activeElement).toBe(button);
     fireEvent.keyDown(button, { key: "Escape" });
     expect(graph.getState().mobileDrawerOpen).toBe(false);
-    cleanup();
-    graph.dispose();
   });
 
   it("matches a thread branch, a parent project or a remote session without crossing clusters", async () => {
@@ -749,7 +748,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(remoteOnly.pinned).toEqual([remote]);
     expect(remoteOnly.remoteChats).toEqual([remote]);
     expect(remoteOnly.local).toEqual([]);
-    graph.dispose();
   });
 
   it("keeps the reading position while another session starts streaming", async () => {
@@ -809,8 +807,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(graph.getState().activeSessionId).toBe("sess-1");
     expect(view.getByTestId("solir-code-mode-tree").scrollTop).toBe(78);
     expect(view.container.querySelector(".solir-chat-stage .overflow-y-auto")?.scrollTop).toBe(153);
-    cleanup();
-    graph.dispose();
   });
 
   it("rereads a clean file after switching sessions and preserves an unsaved edit in memory", async () => {
@@ -840,12 +836,11 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       draft: "unsaved local edits",
     });
     expect(JSON.stringify([...prefs])).not.toContain("unsaved local edits");
-    graph.dispose();
   });
 
   it("keeps pinned resources with their owner across a restart and unpins in the background", async () => {
     const prefs = new Map<string, string>();
-    const { graph } = makeAdeUiTestGraph(false, prefs);
+    const { graph, release } = makeAdeUiTestGraph(false, prefs);
     const { dispatch } = graph.dispatcher;
     await dispatch({ kind: "session.bootstrap" });
     await dispatch({ kind: "session.select", sessionId: "sess-2" });
@@ -860,7 +855,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       activate: true,
     });
     await dispatch({ kind: "composer.seedDraft", text: "unsent second draft" });
-    graph.dispose();
+    release();
     expect(JSON.stringify([...prefs])).toContain("unsent second draft");
     const restored = makeAdeUiTestGraph(false, prefs).graph;
     await restored.dispatcher.dispatch({ kind: "session.bootstrap" });
@@ -887,8 +882,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(view.queryByTestId("solir-favorite-report")).toBeNull();
     expect(restored.getState().activeSessionId).toBe("sess-1");
     expect(restored.getState().composerDraft).toBe("one");
-    cleanup();
-    restored.dispose();
   });
 
   it("uses the shared workbench with native composer and browser slots", async () => {
@@ -926,12 +919,11 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(slots.has("solir.composer")).toBe(true);
     cleanup();
     expect(slots.size).toBe(0);
-    graph.dispose();
   });
 
   it("resizes both panels and distinguishes automatic collapse from explicit close", async () => {
     const prefs = new Map<string, string>();
-    const { graph } = makeAdeUiTestGraph(false, prefs);
+    const { graph, release } = makeAdeUiTestGraph(false, prefs);
     const { dispatch } = graph.dispatcher;
     await dispatch({ kind: "session.bootstrap" });
     await dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
@@ -964,13 +956,12 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     await resize("wide");
     expect(view.queryByTestId("solir-right-panel")).toBeNull();
     cleanup();
-    graph.dispose();
+    release();
     const restored = makeAdeUiTestGraph(false, prefs).graph;
     await restored.dispatcher.dispatch({ kind: "session.bootstrap" });
     expect(restored.getState().workbenchWidth).toBe(596);
     expect(restored.getState().workbenchOpen).toBe(false);
     expect(restored.getState().workspaceTabs[0]?.kind).toBe("diff");
-    restored.dispose();
   });
 
   it("keeps primary navigation and pending approvals in the sidebar", async () => {
@@ -1017,9 +1008,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     });
     expect(view.queryByTestId("solir-inbox-approval-ap-net-1")).toBeNull();
     expect(view.getByTestId("solir-session-approval-sess-1")).toBeTruthy();
-
-    cleanup();
-    graph.dispose();
   });
 
   it("opens the project diff from the summary and returns to the same unsent draft", async () => {
@@ -1045,9 +1033,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(await view.findByTestId("solir-portal-diff-pill")).toBeTruthy();
     expect(graph.getState().composerDraft).toBe("Keep this draft");
     expect(sentPrompts).toEqual([]);
-
-    cleanup();
-    graph.dispose();
   });
 
   it("resumes a hidden diff but starts at the top from the changes summary", async () => {
@@ -1081,7 +1066,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       expect(viewport()?.scrollTop).toBe(0);
     } finally {
       cleanup();
-      graph.dispose();
       height.mockRestore();
     }
   });
@@ -1154,9 +1138,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       expect(view.getByTestId("solir-newtab-open-files")).toBeTruthy();
       expect(view.queryByTestId("solir-newtab-open-browser")).toBeNull();
     });
-
-    cleanup();
-    graph.dispose();
   });
 
   it("navigates workbench tabs without losing keyboard focus", async () => {
@@ -1183,8 +1164,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(last.getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement).toBe(last);
     expect(list.contains(view.getByTestId("solir-workspace-add-tab-btn"))).toBe(false);
-    cleanup();
-    graph.dispose();
   });
 
   it("keeps file headers out of line numbering and preserves changes beginning with signs", () => {
@@ -1246,8 +1225,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
         view.getByTestId("solir-diff-card-src/utils.ts").querySelector("[data-diff-line]")
       ).toBeTruthy()
     );
-    cleanup();
-    graph.dispose();
   });
 
   it("renders RichDiffView unified hunks and lets the file tree and All override focusPath", async () => {
@@ -1299,9 +1276,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       expect(view.getByTestId("solir-diff-card-src/index.ts")).toBeTruthy();
       expect(view.getByTestId("solir-diff-card-src/utils.ts")).toBeTruthy();
     });
-
-    cleanup();
-    graph.dispose();
   });
 
   it("opens clickable code viewer in Files tab and syncs split-mode WorkspaceTabStrip with threads and sidechat", async () => {
@@ -1358,9 +1332,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       expect(graph.getState().workbenchOpen).toBe(true);
       expect(view.getByLabelText("Side Chat input")).toBeTruthy();
     });
-
-    cleanup();
-    graph.dispose();
   });
 
   it("matches all global ADE keyboard shortcuts accurately", () => {
@@ -1436,8 +1407,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
         st
       )
     ).toEqual({ kind: "workspaceTab.cycleFocus", direction: "prev" });
-
-    graph.dispose();
   });
 
   it("renders instant thinking indicator after chat.send and clears pending row once streaming assistant block arrives", async () => {
@@ -1490,9 +1459,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       expect(view.queryByTestId("solir-chat-thinking-indicator")).toBeNull();
       expect(view.container.querySelector('[data-block-id="blk-a-think-1"]')).toBeTruthy();
     });
-
-    cleanup();
-    graph.dispose();
   });
 
   it("adds only the reviewed project decision with its source without replacing existing decisions", async () => {
@@ -1525,8 +1491,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(saved).toContain("Keep project read-only");
     expect(saved).toContain("solir://thread/sess-1#message-1");
     expect(saved).not.toContain("Draft idea");
-    cleanup();
-    graph.dispose();
   });
   it("switches between Threads, Decisions, and Artifacts in Tasks Overview and persists updates", async () => {
     const { graph } = makeAdeUiTestGraph();
@@ -1570,9 +1534,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     await waitFor(() => {
       expect(previewCard.textContent).toContain("Zero issues found.");
     });
-
-    cleanup();
-    graph.dispose();
   });
 
   it("locates approvals on a visible child and preserves overview review controls", async () => {
@@ -1696,9 +1657,6 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     await waitFor(() => {
       expect(graph.getState().activeApprovalModalId).toBe("ap-th-1");
     });
-
-    cleanup();
-    graph.dispose();
   });
 
   it("renders Kanban columns by default, opens the detail drawer with prev/next navigation, and supports grouped list + filtering", async () => {
@@ -1887,14 +1845,11 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     fireEvent.click(view.getByTestId("solir-filter-chip-review"));
     expect(view.queryByTestId("solir-grouped-row-sess-th-fail")).toBeNull();
     expect(view.getByTestId("solir-grouped-row-sess-th-review")).toBeTruthy();
-
-    cleanup();
-    graph.dispose();
   });
 });
 
 async function renderProjectLauncher(prefs = new Map<string, string>()) {
-  const { graph } = makeAdeUiTestGraph(false, prefs, false);
+  const { graph, release } = makeAdeUiTestGraph(false, prefs, false);
   const { dispatch } = graph.dispatcher;
   await dispatch({ kind: "session.bootstrap" });
   await dispatch({ kind: "project.select", projectId: "proj-core" });
@@ -1904,8 +1859,8 @@ async function renderProjectLauncher(prefs = new Map<string, string>()) {
       <SolirWorkspace />
     </StaveProvider>
   );
-  await view.findByTestId("solir-workbench-newtab");
-  return { view, graph };
+  const panel = within(await view.findByTestId("solir-workbench-newtab"));
+  return { view, graph, panel, release };
 }
 
 describe("Workspace launcher interactions", () => {
@@ -1927,8 +1882,6 @@ describe("Workspace launcher interactions", () => {
     fireEvent.keyDown(window, { key: "F", shiftKey: true, metaKey: true });
     expect(view.getByTestId("solir-split-workbench")).toBeTruthy();
     expect(graph.getState().workspaceTabs).toHaveLength(1);
-    cleanup();
-    graph.dispose();
   });
 
   it("launches an available tool by name and switches to it on the next search", async () => {
@@ -1946,8 +1899,6 @@ describe("Workspace launcher interactions", () => {
     expect(graph.getState().workspaceTabs).toHaveLength(1);
     expect(graph.getState().activeWorkspaceTabId).toBe(original);
     expect(graph.getState().workspaceShortcuts.clicks).toHaveLength(1);
-    cleanup();
-    graph.dispose();
   });
 
   it("requires explicit selection before sending a query to the browser slot", async () => {
@@ -1973,39 +1924,32 @@ describe("Workspace launcher interactions", () => {
     expect(graph.getState().workspaceTabs).toMatchObject([
       { kind: "browser", initialUrl: "https://www.google.com/search?q=release%20%26%20roadmap" },
     ]);
-    cleanup();
-    graph.dispose();
   });
 
   it("expands a tree filter into content search and opens a markdown source line with the keyboard", async () => {
     const { view, graph } = await renderProjectLauncher();
-    try {
-      fireEvent.click(view.getByTestId("solir-newtab-open-files"));
-      const field = await view.findByRole("textbox", { name: "Filter files" });
-      fireEvent.change(field, { target: { value: "ready" } });
-      fireEvent.click(view.getByRole("button", { name: "Find in files" }));
-      const dialog = within(await view.findByRole("dialog", { name: "Find in files" }));
-      const query = dialog.getByRole("searchbox", { name: "Find in files" });
-      expect((query as HTMLInputElement).value).toBe("ready");
-      const first = await dialog.findByRole("button", { name: "src/index.ts:2" });
-      expect(query.getAttribute("aria-activedescendant")).toBe(first.id);
-      fireEvent.keyDown(query, { key: "ArrowDown" });
-      fireEvent.keyDown(query, { key: "Enter", isComposing: true });
-      const second = dialog.getByRole("button", { name: "guide/index.md:2" });
-      expect(query.getAttribute("aria-activedescendant")).toBe(second.id);
-      fireEvent.keyDown(query, { key: "Enter" });
-      await waitFor(() => expect(view.queryByRole("dialog", { name: "Find in files" })).toBeNull());
-      const state = graph.getState();
-      expect(state.documents.get(state.activeWorkspaceTabId)).toMatchObject({
-        path: "guide/index.md",
-        highlightLine: 2,
-      });
-      expect(state.toolViews.get(state.activeWorkspaceTabId)?.mode).toBe("source");
-      expect(state.searchRecall?.queries).toEqual(["ready"]);
-    } finally {
-      cleanup();
-      graph.dispose();
-    }
+    fireEvent.click(view.getByTestId("solir-newtab-open-files"));
+    const field = await view.findByRole("textbox", { name: "Filter files" });
+    fireEvent.change(field, { target: { value: "ready" } });
+    fireEvent.click(view.getByRole("button", { name: "Find in files" }));
+    const dialog = within(await view.findByRole("dialog", { name: "Find in files" }));
+    const query = dialog.getByRole("searchbox", { name: "Find in files" });
+    expect((query as HTMLInputElement).value).toBe("ready");
+    const first = await dialog.findByRole("button", { name: "src/index.ts:2" });
+    expect(query.getAttribute("aria-activedescendant")).toBe(first.id);
+    fireEvent.keyDown(query, { key: "ArrowDown" });
+    fireEvent.keyDown(query, { key: "Enter", isComposing: true });
+    const second = dialog.getByRole("button", { name: "guide/index.md:2" });
+    expect(query.getAttribute("aria-activedescendant")).toBe(second.id);
+    fireEvent.keyDown(query, { key: "Enter" });
+    await waitFor(() => expect(view.queryByRole("dialog", { name: "Find in files" })).toBeNull());
+    const state = graph.getState();
+    expect(state.documents.get(state.activeWorkspaceTabId)).toMatchObject({
+      path: "guide/index.md",
+      highlightLine: 2,
+    });
+    expect(state.toolViews.get(state.activeWorkspaceTabId)?.mode).toBe("source");
+    expect(state.searchRecall?.queries).toEqual(["ready"]);
   });
 
   it("opens a suggested file, finds the live document by basename and keeps IME input local", async () => {
@@ -2037,17 +1981,23 @@ describe("Workspace launcher interactions", () => {
     await waitFor(() => expect(graph.getState().workspaceTabs).toHaveLength(1));
     expect(graph.getState().activeWorkspaceTabId).toBe(initial);
     expect(graph.getState().closedTabUndoStack).toEqual([]);
-    cleanup();
-    graph.dispose();
   });
   it("persists keyboard reordering, honors an unpinned shortcut and resets from the menu", async () => {
     const prefs = new Map<string, string>();
-    const { view, graph } = await renderProjectLauncher(prefs);
-    const button = (name: string) => view.getByRole("button", { name });
+    const { view, graph, panel, release } = await renderProjectLauncher(prefs);
+    const button = (name: string) => panel.getByRole("button", { name });
     const more = "More tools and shortcut options";
     fireEvent.click(button(more));
-    fireEvent.click(await view.findByRole("button", { name: "Customize" }));
-    fireEvent.keyDown(await view.findByRole("button", { name: "Move Side chat" }), {
+    await act(async () => {
+      await import("../components/workbench/ShortcutChoices");
+    });
+    const menu = within(await view.findByRole("dialog", { name: "Shortcuts" }));
+    fireEvent.click(menu.getByRole("button", { name: "Customize" }));
+    await act(async () => {
+      await import("../components/workbench/CustomizeGrid");
+    });
+    const editor = within(await panel.findByRole("region", { name: "Customize" }));
+    fireEvent.keyDown(editor.getByRole("button", { name: "Move Side chat" }), {
       key: "ArrowRight",
     });
     fireEvent.click(button("Pin Files"));
@@ -2056,15 +2006,14 @@ describe("Workspace launcher interactions", () => {
     expect(view.queryByTestId("solir-newtab-open-files")).toBeNull();
     expect(graph.getState().workspaceShortcuts.order[1]).toBe("sidechat");
     cleanup();
-    graph.dispose();
+    release();
     const restored = await renderProjectLauncher(prefs);
     expect(restored.graph.getState().workspaceShortcuts.order[1]).toBe("sidechat");
-    fireEvent.click(restored.view.getByRole("button", { name: more }));
-    fireEvent.click(restored.view.getByRole("button", { name: "Reset to default" }));
+    fireEvent.click(restored.panel.getByRole("button", { name: more }));
+    const options = within(await restored.view.findByRole("dialog", { name: "Shortcuts" }));
+    fireEvent.click(options.getByRole("button", { name: "Reset to default" }));
     expect(restored.view.getByTestId("solir-newtab-open-files")).toBeTruthy();
     expect(restored.graph.getState().workspaceShortcuts.pins).toBeNull();
-    cleanup();
-    restored.graph.dispose();
   });
   it("leaves the focused terminal, modal and composing text alone while matching workspace shortcuts", async () => {
     const { graph, view } = await renderProjectLauncher();
@@ -2112,8 +2061,6 @@ describe("Workspace launcher interactions", () => {
     });
     fireEvent.keyDown(window, { ...key, key: "w" });
     expect(graph.getState().activeWorkspaceTabId).toBe(state.activeWorkspaceTabId);
-    cleanup();
-    graph.dispose();
   });
 });
 
@@ -2135,6 +2082,4 @@ it("dismisses a close-all prompt without changing tabs, then closes only the con
   const id = graph.getState().activeWorkspaceTabId;
   fireEvent.click(dialog.getByRole("button", { name: "Close all tabs" }));
   expect(graph.getState().workspaceTabs.map((tab) => tab.id)).toEqual([id]);
-  cleanup();
-  graph.dispose();
 });
