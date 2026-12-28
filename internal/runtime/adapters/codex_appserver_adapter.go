@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -25,6 +27,7 @@ type CodexAppServerAdapter struct {
 	closed  bool
 	workers map[codexWorkerKey]*codexWorker
 	active  map[string]*codexActiveTurn
+	models  map[string]*codexModelSession
 }
 
 type codexWorkerKey struct {
@@ -40,6 +43,7 @@ func NewCodexAppServerAdapter(driver sandbox.Driver) *CodexAppServerAdapter {
 		driver:  driver,
 		workers: make(map[codexWorkerKey]*codexWorker),
 		active:  make(map[string]*codexActiveTurn),
+		models:  make(map[string]*codexModelSession),
 	}
 }
 
@@ -63,6 +67,9 @@ func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, si
 	}
 	worker.setScrub(parsed.scrub)
 
+	if err := a.prepareCodexSession(ctx, worker, &parsed, req.NativeCodexModels()); err != nil {
+		return TurnResult{}, err
+	}
 	threadID, err := worker.ensureThread(ctx, &parsed)
 	if err != nil {
 		return TurnResult{}, err
@@ -82,13 +89,12 @@ func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, si
 	defer a.unregisterActiveTurn(worker, turn)
 
 	res, err := a.driveCodexTurn(ctx, worker, turn, &parsed)
-	if err != nil || turn.getTurnID() == "" {
+	turnID := turn.getTurnID()
+	if err != nil || turnID == "" {
 		return res, err
 	}
-	if parsed.thread != nil && parsed.thread.Account != "" {
-		res.Thread = &ThreadReference{Account: parsed.thread.Account, ThreadID: threadID, TurnID: turn.getTurnID()}
-	}
-	res.Predict = worker.predictor(&parsed, threadID, turn.getTurnID())
+	res.Thread = parsed.completedThread(threadID, turnID)
+	res.Predict = worker.predictor(&parsed, threadID, turnID)
 	return res, nil
 }
 
@@ -134,12 +140,7 @@ func (a *CodexAppServerAdapter) RespondApproval(sessionID, requestID, decision s
 	if !ok {
 		return fmt.Errorf("%w: approval request %s not pending", ErrInvalidRequest, requestID)
 	}
-	result := buildCodexApprovalResponsePayload(pending, decision)
-	return writeJSONLine(turn.worker.stdin, &turn.worker.writeMu, jsonRPCResponse{
-		JSONRPC: "2.0",
-		ID:      pending.rpcID,
-		Result:  result,
-	})
+	return turn.worker.respond(pending.rpcID, buildCodexApprovalResponsePayload(pending, decision), nil)
 }
 
 func (a *CodexAppServerAdapter) RespondUserInput(sessionID, requestID string, answers map[string][]string) error {
@@ -151,12 +152,7 @@ func (a *CodexAppServerAdapter) RespondUserInput(sessionID, requestID string, an
 	if !ok {
 		return fmt.Errorf("%w: user input request %s not pending", ErrInvalidRequest, requestID)
 	}
-	payload := buildCodexUserInputResponsePayload(answers)
-	return writeJSONLine(turn.worker.stdin, &turn.worker.writeMu, jsonRPCResponse{
-		JSONRPC: "2.0",
-		ID:      rpcID,
-		Result:  payload,
-	})
+	return turn.worker.respond(rpcID, buildCodexUserInputResponsePayload(answers), nil)
 }
 
 func (a *CodexAppServerAdapter) CompactThread(ctx context.Context, sessionID string) error {
@@ -176,18 +172,13 @@ func (a *CodexAppServerAdapter) CompactThread(ctx context.Context, sessionID str
 
 func (a *CodexAppServerAdapter) lookupThreadWorker(sessionID string) (*codexWorker, string) {
 	a.mu.Lock()
-	workers := make([]*codexWorker, 0, len(a.workers))
-	for _, w := range a.workers {
-		if !w.broken.Load() {
-			workers = append(workers, w)
-		}
-	}
+	workers := slices.Collect(maps.Values(a.workers))
 	a.mu.Unlock()
 	for _, w := range workers {
 		w.stateMu.Lock()
 		tid := w.threads[sessionID]
 		w.stateMu.Unlock()
-		if tid != "" {
+		if tid != "" && !w.broken.Load() {
 			return w, tid
 		}
 	}
@@ -205,10 +196,8 @@ func (a *CodexAppServerAdapter) DropSession(sessionID string) {
 		return
 	}
 	a.mu.Lock()
-	workers := make([]*codexWorker, 0, len(a.workers))
-	for _, w := range a.workers {
-		workers = append(workers, w)
-	}
+	delete(a.models, sid)
+	workers := slices.Collect(maps.Values(a.workers))
 	a.mu.Unlock()
 	for _, w := range workers {
 		w.stateMu.Lock()
@@ -221,12 +210,10 @@ func (a *CodexAppServerAdapter) DropSession(sessionID string) {
 func (a *CodexAppServerAdapter) Close() error {
 	a.mu.Lock()
 	a.closed = true
-	workers := make([]*codexWorker, 0, len(a.workers))
-	for _, w := range a.workers {
-		workers = append(workers, w)
-	}
+	workers := slices.Collect(maps.Values(a.workers))
 	clear(a.workers)
 	clear(a.active)
+	clear(a.models)
 	a.mu.Unlock()
 
 	for _, w := range workers {

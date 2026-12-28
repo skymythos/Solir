@@ -14,6 +14,7 @@ const (
 	codexTurnInterrupt                      = "turn/interrupt"
 	codexThreadCompactStart                 = "thread/compact/start"
 	codexAccountSessionList                 = "accountSession/list"
+	codexModelList                          = "model/list"
 	codexThreadStart                        = "thread/start"
 	codexThreadTurnsList                    = "thread/turns/list"
 	codexThreadImagesRead                   = "thread/images/read"
@@ -27,13 +28,8 @@ const (
 )
 
 type codexInitializeParams struct {
-	ClientInfo   codexClientInfo `json:"clientInfo"`
+	ClientInfo   rpcClientInfo   `json:"clientInfo"`
 	Capabilities map[string]bool `json:"capabilities,omitempty"`
-}
-
-type codexClientInfo struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
 }
 
 type codexThreadStartParams struct {
@@ -153,14 +149,9 @@ type codexDiffParams struct {
 }
 
 type codexTokenUsageParams struct {
-	InputTokens           int64                `json:"inputTokens"`
-	OutputTokens          int64                `json:"outputTokens"`
-	CachedInputTokens     int64                `json:"cachedInputTokens"`
-	CacheWriteTokens      int64                `json:"cacheWriteTokens"`
-	CacheWriteInputTokens int64                `json:"cacheWriteInputTokens"`
-	CostUSD               float64              `json:"costUsd"`
-	TokenUsage            *codexTokenUsageBox  `json:"tokenUsage"`
-	Usage                 *codexTokenBreakdown `json:"usage"`
+	codexTokenBreakdown
+	TokenUsage *codexTokenUsageBox  `json:"tokenUsage"`
+	Usage      *codexTokenBreakdown `json:"usage"`
 }
 
 type codexTokenUsageBox struct {

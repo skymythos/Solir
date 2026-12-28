@@ -1,6 +1,8 @@
 package projection
 
 import (
+	"slices"
+
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 )
@@ -40,8 +42,14 @@ func AgentCapabilities(c adapters.Capabilities) *clefpb.AgentCapabilities {
 		NegotiatesImageInput: c.NegotiatesImageInput,
 	}
 	if o := c.Options; o != nil {
-		result.Models, result.EffortLevels = o.Models, o.EffortLevels
+		result.Models, result.EffortLevels = slices.Clone(o.Models), slices.Clone(o.EffortLevels)
 		result.CurrentModel, result.CurrentEffort = o.CurrentModel, o.CurrentEffort
+		for _, option := range o.ModelOptions {
+			result.ModelOptions = append(result.ModelOptions, &clefpb.RuntimeModelOption{
+				Model: option.Model, DisplayName: option.DisplayName,
+				EffortLevels: slices.Clone(option.EffortLevels), DefaultEffort: option.DefaultEffort,
+			})
+		}
 	}
 	return result
 }

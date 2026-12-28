@@ -76,6 +76,27 @@ func startRPCWorker(driver sandbox.Driver, spec sandbox.ExecSpec, name string) (
 	return w, stdout, stderr, nil
 }
 
+func (w *rpcWorker) readStderr(stderr io.Reader, scrub func() func(string) string) {
+	defer close(w.stderrDone)
+	drainStderr(stderr, scrub, w.stderr)
+}
+
+func (w *rpcWorker) awaitExit(scanErr error) error {
+	<-w.stderrDone
+	waitErr := w.prepared.Cmd.Wait()
+	runCleanup(w.prepared)
+	if message := w.stderr.text(); message != "" {
+		return fmt.Errorf("%s terminated: %s", w.name, message)
+	}
+	if scanErr != nil {
+		return fmt.Errorf("%s stream error: %w", w.name, scanErr)
+	}
+	if waitErr != nil {
+		return fmt.Errorf("%s exited: %w", w.name, waitErr)
+	}
+	return fmt.Errorf("%s closed stdout", w.name)
+}
+
 func (w *rpcWorker) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	return w.callID(ctx, w.seq.Add(1), method, params)
 }
@@ -172,25 +193,17 @@ func (w *rpcWorker) resolvePending(key string, env jsonRPCEnvelope) {
 	receiver.resolve(rep)
 }
 
+func (w *rpcWorker) respond(id json.RawMessage, result any, rpcErr *jsonRPCError) error {
+	return writeJSONLine(w.stdin, &w.writeMu, jsonRPCResponse{
+		JSONRPC: "2.0", ID: id, Result: result, Error: rpcErr,
+	})
+}
+
 func (w *rpcWorker) notify(method string, params any) error {
 	if w.broken.Load() {
 		return fmt.Errorf("%s is closed", w.name)
 	}
 	return writeJSONLine(w.stdin, &w.writeMu, jsonRPCNotification{JSONRPC: "2.0", Method: method, Params: params})
-}
-
-func buildWorkerExitError(name string, scanErr, waitErr error, stderrRing *cappedRing) error {
-	stderrText := stderrRing.text()
-	if stderrText != "" {
-		return fmt.Errorf("%s terminated: %s", name, stderrText)
-	}
-	if scanErr != nil {
-		return fmt.Errorf("%s stream error: %w", name, scanErr)
-	}
-	if waitErr != nil {
-		return fmt.Errorf("%s exited: %w", name, waitErr)
-	}
-	return fmt.Errorf("%s closed stdout", name)
 }
 
 func openCommandPipes(prepared *sandbox.PreparedCmd) (io.WriteCloser, io.ReadCloser, io.ReadCloser, error) {

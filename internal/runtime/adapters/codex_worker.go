@@ -1,17 +1,15 @@
 package adapters
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"sync"
+	"sync/atomic"
 )
-
-const workerBufferSize = 64 * 1024
 
 type codexWorker struct {
 	*rpcWorker
@@ -25,6 +23,7 @@ type codexWorker struct {
 	owners    map[string]processOwner
 	threads   map[string]string
 	turns     map[string]*codexActiveTurn
+	models    atomic.Pointer[codexModelCatalog]
 
 	onExit func(*codexWorker)
 }
@@ -93,10 +92,7 @@ func (a *CodexAppServerAdapter) spawnCodexWorker(
 		turns:     make(map[string]*codexActiveTurn),
 		onExit:    a.detachWorker,
 	}
-	go func() {
-		defer close(w.stderrDone)
-		drainStderr(stderr, w.getScrub, w.stderr)
-	}()
+	go w.readStderr(stderr, w.getScrub)
 	go w.readLoop(stdout)
 
 	if err := w.initialize(ctx); err != nil {
@@ -109,6 +105,7 @@ func (a *CodexAppServerAdapter) spawnCodexWorker(
 func (a *CodexAppServerAdapter) detachWorker(w *codexWorker) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	maps.DeleteFunc(a.models, func(_ string, s *codexModelSession) bool { return s.worker == w })
 	if a.workers[w.key] == w {
 		delete(a.workers, w.key)
 	}
@@ -118,7 +115,7 @@ func (w *codexWorker) initialize(ctx context.Context) error {
 	initCtx, cancel := codexInitBudget.bind(ctx)
 	defer cancel()
 	_, err := w.call(initCtx, codexInitialize, codexInitializeParams{
-		ClientInfo:   codexClientInfo{Name: "solir", Version: "1.0.0"},
+		ClientInfo:   rpcClientInfo{Name: "solir", Version: "1.0.0"},
 		Capabilities: map[string]bool{"experimentalApi": true},
 	})
 	if err != nil {
@@ -131,26 +128,12 @@ func (w *codexWorker) initialize(ctx context.Context) error {
 }
 
 func (w *codexWorker) readLoop(stdout io.ReadCloser) {
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 0, workerBufferSize), maxCodexLineBytes)
-	for sc.Scan() {
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 || line[0] != '{' {
-			continue
-		}
-		w.dispatchLine(line)
-	}
-	scanErr := sc.Err()
+	scanErr := scanJSONObjects(stdout, maxCodexLineBytes, w.dispatchLine)
 	if scanErr != nil {
 		w.broken.Store(true)
 		w.cancel()
 	}
-	<-w.stderrDone
-	waitErr := w.prepared.Cmd.Wait()
-	runCleanup(w.prepared)
-
-	exitErr := buildWorkerExitError("codex app-server", scanErr, waitErr, w.stderr)
-	w.failAll(exitErr)
+	w.failAll(w.awaitExit(scanErr))
 	if w.onExit != nil {
 		w.onExit(w)
 	}
@@ -162,6 +145,10 @@ func (w *codexWorker) dispatchLine(line []byte) {
 }
 
 func (w *codexWorker) routeServerEvent(env jsonRPCEnvelope) {
+	if env.Method == codexAccountUpdated {
+		w.invalidateModels()
+		return
+	}
 	if env.Method == codexRawResponseItemCompleted {
 		image := codexRawImage(env.Params)
 		if image == nil {
@@ -204,6 +191,7 @@ func (w *codexWorker) lookupTurnForThread(threadID string) *codexActiveTurn {
 }
 
 func (w *codexWorker) failAll(err error) {
+	w.models.Store(nil)
 	w.failPending(err)
 
 	w.stateMu.Lock()

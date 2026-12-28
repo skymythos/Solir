@@ -13,6 +13,7 @@ const (
 	acpInitBudget         = workerBudget(15 * time.Second)
 	acpOpenBudget         = workerBudget(30 * time.Second)
 	codexAccountBudget    = workerBudget(time.Second)
+	codexModelListBudget  = workerBudget(time.Second)
 	codexAttachmentBudget = workerBudget(5 * time.Second)
 	codexCancelBudget     = workerBudget(2 * time.Second)
 	codexControlBudget    = workerBudget(10 * time.Second)

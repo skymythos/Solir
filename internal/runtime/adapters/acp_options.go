@@ -11,8 +11,6 @@ import (
 
 const maxOptionBytes = 160
 
-var ErrSessionConfiguration = errors.New("ACP session configuration failed")
-
 func usesStandardACPOptions(toolID string) bool {
 	return toolID == "qwen" || toolID == "grok" || toolID == "dsh"
 }

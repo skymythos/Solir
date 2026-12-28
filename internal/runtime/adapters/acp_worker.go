@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -79,10 +78,7 @@ func (p *ACPPool) spawnACPWorker(
 		onRetire:    p.detachWorker,
 	}
 	w.lastUsed.Store(time.Now().UnixNano())
-	go func() {
-		defer close(w.stderrDone)
-		drainStderr(stderr, w.combinedScrubber, w.stderr)
-	}()
+	go w.readStderr(stderr, w.combinedScrubber)
 	go w.readLoop(stdout)
 
 	if err := w.initialize(ctx); err != nil {
@@ -102,7 +98,7 @@ func (w *acpWorker) initialize(ctx context.Context) error {
 			FS:          acpFSCaps{ReadTextFile: false, WriteTextFile: false},
 			Terminal:    false,
 		},
-		ClientInfo: acpClientInfoSpec{Name: "solir", Version: "1.0.0"},
+		ClientInfo: rpcClientInfo{Name: "solir", Version: "1.0.0"},
 	})
 	if err != nil {
 		return fmt.Errorf("acp initialize: %w", err)
@@ -120,21 +116,8 @@ func (w *acpWorker) startPromptCall(params acpSessionPromptParams, queue *bounde
 }
 
 func (w *acpWorker) readLoop(stdout io.ReadCloser) {
-	sc := newLineScanner(stdout)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if !strings.HasPrefix(line, "{") {
-			continue
-		}
-		w.dispatchLine(line)
-	}
-	scanErr := sc.Err()
-	<-w.stderrDone
-	waitErr := w.prepared.Cmd.Wait()
-	runCleanup(w.prepared)
-
-	exitErr := buildWorkerExitError("acp worker "+w.key.toolID, scanErr, waitErr, w.stderr)
-	w.failAll(exitErr)
+	scanErr := scanJSONObjects(stdout, maxScanLineBytes, w.dispatchLine)
+	w.failAll(w.awaitExit(scanErr))
 	w.triggerShutdown()
 	close(w.doneCh)
 }

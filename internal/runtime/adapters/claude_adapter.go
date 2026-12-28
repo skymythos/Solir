@@ -132,9 +132,7 @@ func (a *ClaudeAdapter) executeClaudeTurn(
 		closeQuietly(sess.stdin, "claude stdin")
 	}
 
-	startEv := parsed.baseEvent(EventTurnStarted)
-	startEv.Model = parsed.model
-	parsed.sink(startEv)
+	parsed.emitTurnStarted(parsed.model)
 
 	stderrRing := newCappedRing(defaultStderrCap)
 	stderrDone := make(chan struct{})

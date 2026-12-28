@@ -31,15 +31,9 @@ func consumeClaudeStream(
 	state *claudeTurnState,
 	sess *activeClaudeSession,
 ) error {
-	sc := newLineScanner(stdout)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if !strings.HasPrefix(line, "{") {
-			continue
-		}
+	return scanJSONObjects(stdout, maxScanLineBytes, func(line string) {
 		dispatchClaudeLine(line, parsed, state, sess)
-	}
-	return sc.Err()
+	})
 }
 
 func dispatchClaudeLine(
@@ -97,32 +91,17 @@ func handleClaudeStreamEvent(ev *claudeStreamEvent, parsed *parsedTurnRequest, s
 	if ev.Type == "content_block_delta" {
 		handleClaudeDelta(ev.Delta, parsed, state)
 	}
-	if ev.Usage != nil {
-		emitClaudeLiveUsage(ev.Usage, parsed, state)
-	}
+	emitClaudeLiveUsage(ev.Usage, parsed, state)
 }
 
 func emitClaudeLiveUsage(usage *claudeUsage, parsed *parsedTurnRequest, state *claudeTurnState) {
 	if usage == nil {
 		return
 	}
-	if usage.InputTokens > 0 {
-		state.inputTokens = usage.InputTokens
+	state.updateTokens(usage.InputTokens, usage.OutputTokens, usage.CacheReadInputTokens, usage.CacheCreationInputTokens)
+	if state.inputTokens+state.outputTokens > 0 {
+		parsed.sink(state.usageEvent(parsed))
 	}
-	if usage.OutputTokens > 0 {
-		state.outputTokens = usage.OutputTokens
-	}
-	if usage.CacheReadInputTokens > 0 {
-		state.cacheReadTokens = usage.CacheReadInputTokens
-	}
-	if usage.CacheCreationInputTokens > 0 {
-		state.cacheWriteTokens = usage.CacheCreationInputTokens
-	}
-	if state.inputTokens+state.outputTokens <= 0 {
-		return
-	}
-	ev := state.usageEvent(parsed)
-	parsed.sink(ev)
 }
 
 func handleClaudeDelta(delta *claudeDelta, parsed *parsedTurnRequest, state *claudeTurnState) {
@@ -137,23 +116,18 @@ func handleClaudeDelta(delta *claudeDelta, parsed *parsedTurnRequest, state *cla
 		clean := parsed.scrub(delta.Text)
 		state.text.WriteString(clean)
 		state.sawTextDelta = true
-		ev := parsed.baseEvent(EventTextDelta)
-		ev.Text = clean
-		ev.Model = state.model
-		parsed.sink(ev)
+		state.emitDelta(parsed, EventTextDelta, clean)
 	case "thinking_delta":
 		if delta.Thinking == "" {
 			return
 		}
-		ev := parsed.baseEvent(EventThinkingDelta)
-		ev.Text = parsed.scrub(delta.Thinking)
+		thought := parsed.scrub(delta.Thinking)
 		if state.separateThinking {
-			ev.Text = "\n\n" + ev.Text
+			thought = "\n\n" + thought
 		}
 		state.separateThinking = false
 		state.sawThinkingDelta = true
-		ev.Model = state.model
-		parsed.sink(ev)
+		state.emitDelta(parsed, EventThinkingDelta, thought)
 	}
 }
 
@@ -164,9 +138,7 @@ func handleClaudeAssistant(msg *claudeMessage, parsed *parsedTurnRequest, state 
 	if msg.Model != "" {
 		state.model = msg.Model
 	}
-	if msg.Usage != nil {
-		emitClaudeLiveUsage(msg.Usage, parsed, state)
-	}
+	emitClaudeLiveUsage(msg.Usage, parsed, state)
 	for _, block := range msg.Content {
 		handleClaudeAssistantBlock(block, parsed, state)
 	}
@@ -186,18 +158,12 @@ func handleClaudeAssistantBlock(block claudeContentBlock, parsed *parsedTurnRequ
 		if state.sawTextDelta {
 			return
 		}
-		ev := parsed.baseEvent(EventTextDelta)
-		ev.Text = clean
-		ev.Model = state.model
-		parsed.sink(ev)
+		state.emitDelta(parsed, EventTextDelta, clean)
 	case "thinking":
 		if block.Thinking == "" || state.sawThinkingDelta {
 			return
 		}
-		ev := parsed.baseEvent(EventThinkingDelta)
-		ev.Text = parsed.scrub(block.Thinking)
-		ev.Model = state.model
-		parsed.sink(ev)
+		state.emitDelta(parsed, EventThinkingDelta, parsed.scrub(block.Thinking))
 	case "tool_use":
 		handleClaudeToolUse(block, parsed, state)
 	}
@@ -216,9 +182,7 @@ func handleClaudeResult(
 	if rec.IsError {
 		msg := firstNonEmpty(state.resultText, "claude turn failed")
 		state.turnErr = classifyErrorWithContext(parsed.toolID, msg, "")
-		errEv := parsed.baseEvent(EventError)
-		errEv.ErrMsg = msg
-		parsed.sink(errEv)
+		parsed.emitError(msg)
 	}
 	parsed.sink(parsed.completedEvent(state.buildResult()))
 	state.completed = true
@@ -268,9 +232,7 @@ func handleClaudeErrorRecord(rec claudeNDJSONRecord, parsed *parsedTurnRequest, 
 	}
 	clean := parsed.scrub(firstNonEmpty(rawMsg, errType, "claude stream error"))
 	state.turnErr = classifyErrorWithContext(parsed.toolID, clean, errType)
-	ev := parsed.baseEvent(EventError)
-	ev.ErrMsg = clean
-	parsed.sink(ev)
+	parsed.emitError(clean)
 }
 
 func (s *claudeTurnState) buildResult() TurnResult {
@@ -295,23 +257,17 @@ func finalizeClaudeTurn(
 		return res, enrichClaudeTurnError(parsed.toolID, state.turnErr, stderrRing)
 	}
 	if ctxErr != nil {
-		ev := parsed.baseEvent(EventError)
-		ev.ErrMsg = parsed.scrub(ctxErr.Error())
-		parsed.sink(ev)
+		parsed.emitError(parsed.scrub(ctxErr.Error()))
 		return res, ctxErr
 	}
 	if scanErr != nil {
-		ev := parsed.baseEvent(EventError)
-		ev.ErrMsg = parsed.scrub(scanErr.Error())
-		parsed.sink(ev)
+		parsed.emitError(parsed.scrub(scanErr.Error()))
 		return res, fmt.Errorf("read claude stream: %w", scanErr)
 	}
 	if waitErr != nil {
 		msg := buildProcessExitMessage("claude", waitErr, stderrRing)
 		cleanMsg := parsed.scrub(msg)
-		ev := parsed.baseEvent(EventError)
-		ev.ErrMsg = cleanMsg
-		parsed.sink(ev)
+		parsed.emitError(cleanMsg)
 		if rl := ClassifyRateLimitText(parsed.toolID, cleanMsg); rl != nil {
 			return res, rl
 		}

@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"io"
 	"log/slog"
@@ -13,15 +14,26 @@ import (
 )
 
 const (
+	workerBufferSize   = 64 * 1024
 	maxScanLineBytes   = 10 << 20
 	defaultStderrCap   = 8192
 	maxPendingRPCCalls = 256
 )
 
-func newLineScanner(r io.Reader) *bufio.Scanner {
+func newLineScanner(r io.Reader, limit int) *bufio.Scanner {
 	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, workerBufferSize), maxScanLineBytes)
+	sc.Buffer(make([]byte, 0, workerBufferSize), limit)
 	return sc
+}
+
+func scanJSONObjects[T string | []byte](r io.Reader, limit int, dispatch func(T)) error {
+	sc := newLineScanner(r, limit)
+	for sc.Scan() {
+		if line := bytes.TrimSpace(sc.Bytes()); len(line) > 0 && line[0] == '{' {
+			dispatch(T(line))
+		}
+	}
+	return sc.Err()
 }
 
 func closeQuietly(c io.Closer, label string) {
@@ -82,7 +94,7 @@ func (r *cappedRing) snapshotLines() []string {
 }
 
 func drainStderr(r io.Reader, getScrub func() func(string) string, ring *cappedRing) {
-	sc := newLineScanner(r)
+	sc := newLineScanner(r, maxScanLineBytes)
 	for sc.Scan() {
 		raw := sc.Text()
 		scrub := getScrub()

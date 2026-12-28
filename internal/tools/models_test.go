@@ -2,11 +2,62 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 )
+
+func TestCodexBundledCatalog(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "not-a-key")
+	t.Setenv("CODEX_HOME", t.TempDir())
+	root := t.TempDir()
+	path := filepath.Join(root, "codex")
+	result := path + "-count"
+	body := `#!/bin/sh
+[ "$*" = "debug models --bundled" ] || exit 1
+[ -z "$OPENAI_API_KEY" ] && [ "$CODEX_HOME" = "$HOME" ] && [ "$PWD" = "$HOME" ] || exit 2
+printf '.' >> "$0-count"
+printf '%s' '{"models":[{"slug":"codex-new","visibility":"list","context_window":123456,"supported_reasoning_levels":[{"effort":"low"},{"effort":"ultra"},{"effort":"low"},{"effort":"persistent"},{"effort":"bad level"}]},{"slug":"hidden-model","visibility":"hide"},{"slug":"unknown"},{"slug":"bad value","visibility":"list"},{"slug":"codex-new","visibility":"list"},{"slug":"codex-next","visibility":"list"}]}'
+`
+	if err := os.WriteFile(path, []byte(body), 0700); err != nil {
+		t.Fatal(err)
+	}
+	first := CatalogForCLIWithBinary(t.Context(), "codex", path)
+	if first.DefaultModel != "auto" || !slices.Equal(first.Models, []string{"auto", "codex-new", "codex-next"}) || first.ModelContextWindows["codex-new"] != 123456 {
+		t.Fatalf("bad offline catalog: %+v", first)
+	}
+	first.Models[1] = "overwritten"
+	first.ModelEffortLevels["codex-new"][0] = "overwritten"
+	first.ModelContextWindows["codex-new"] = 1
+	cached := CatalogForCLIWithBinary(t.Context(), "codex", path)
+	if !slices.Equal(cached.ModelEffortLevels["codex-new"], []string{"low", "ultra", "persistent"}) || cached.Models[1] != "codex-new" || cached.ModelContextWindows["codex-new"] != 123456 {
+		t.Fatalf("mutable cached models: %v", cached)
+	}
+	if calls, err := os.ReadFile(result); err != nil || string(calls) != "." {
+		t.Fatalf("metadata probes: %s %v", calls, err)
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := CatalogForCLIWithBinary(t.Context(), "codex", path)
+	if !slices.Equal(old.Models, CatalogForCLI("codex").Models) {
+		t.Fatalf("missing fallback after binary replacement: %v", old)
+	}
+}
+
+func TestCodexCatalogInvalid(t *testing.T) {
+	for _, input := range []string{"not json", `{"models":[]}`, `{"models":[{"visibility":"hide","slug":"other-model"}]}`} {
+		if got := parseBundledCodex([]byte(input)); len(got.Models) != 0 {
+			t.Fatalf("unexpected metadata: %v", got)
+		}
+	}
+	var buf catalogBytes
+	if _, err := buf.Write(make([]byte, maxCatalogBytes+1)); !errors.Is(err, errCatalogLimit) || len(buf) != 0 {
+		t.Fatalf("uncapped output: %v", err)
+	}
+}
 
 func TestCatalogForCLIAgyAndQwen(t *testing.T) {
 	agyCat := CatalogForCLI("agy")

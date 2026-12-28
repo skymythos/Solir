@@ -3,6 +3,7 @@ package adapters
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
@@ -117,9 +118,7 @@ func cloneEnvMap(src map[string]string) map[string]string {
 	if len(src) == 0 {
 		return nil
 	}
-	dst := make(map[string]string, len(src))
-	maps.Copy(dst, src)
-	return dst
+	return maps.Clone(src)
 }
 
 func (r *parsedTurnRequest) execSpec(args []string) sandbox.ExecSpec {
@@ -132,15 +131,8 @@ func (r *parsedTurnRequest) execSpec(args []string) sandbox.ExecSpec {
 	maps.Copy(mergedEnv, r.execSpecBase.Env)
 	maps.Copy(mergedEnv, r.env)
 	spec.Env = mergedEnv
-	if len(r.execSpecBase.EnvUnset) > 0 || len(r.envUnset) > 0 {
-		unset := make([]string, 0, len(r.execSpecBase.EnvUnset)+len(r.envUnset))
-		unset = append(unset, r.execSpecBase.EnvUnset...)
-		unset = append(unset, r.envUnset...)
-		spec.EnvUnset = unset
-	}
-	if len(r.execSpecBase.Grants) > 0 {
-		spec.Grants = append([]sandbox.PathGrant(nil), r.execSpecBase.Grants...)
-	}
+	spec.EnvUnset = slices.Concat(r.execSpecBase.EnvUnset, r.envUnset)
+	spec.Grants = slices.Clone(r.execSpecBase.Grants)
 	return spec
 }
 

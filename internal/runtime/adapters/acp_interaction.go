@@ -67,12 +67,6 @@ func (s *acpActiveSession) askInput(env jsonRPCEnvelope, parsed *parsedTurnReque
 	parsed.sink(ev)
 }
 
-func (w *acpWorker) respond(id json.RawMessage, result any, rpcErr *jsonRPCError) error {
-	return writeJSONLine(w.stdin, &w.writeMu, jsonRPCResponse{
-		JSONRPC: "2.0", ID: id, Result: result, Error: rpcErr,
-	})
-}
-
 func (w *acpWorker) rejectReverseRequest(id json.RawMessage) {
 	if normalizeRPCID(id) == "" {
 		return

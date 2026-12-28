@@ -9,6 +9,11 @@ import (
 	"sync"
 )
 
+type rpcClientInfo struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
 type jsonRPCEnvelope struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id,omitempty"`

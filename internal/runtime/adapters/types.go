@@ -200,6 +200,7 @@ type StructuredAdapter interface {
 var (
 	ErrMissingDriver         = errors.New("adapters: sandbox driver is required")
 	ErrInvalidRequest        = errors.New("adapters: invalid turn request")
+	ErrSessionConfiguration  = errors.New("session configuration failed")
 	ErrSteerNotSupported     = errors.New("adapters: steer not supported for active session")
 	ErrApprovalNotSupported  = errors.New("adapters: approval not supported for active session")
 	ErrUserInputNotSupported = errors.New("adapters: user input not supported for active session")

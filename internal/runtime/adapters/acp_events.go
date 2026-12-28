@@ -43,10 +43,8 @@ func handleACPSessionUpdate(raw json.RawMessage, parsed *parsedTurnRequest, stat
 	}
 	u := p.Update
 	switch u.SessionUpdate {
-	case acpUpdateAgentMessageChunk:
-		handleACPMessageChunk(u, parsed, state)
-	case acpUpdateAgentThoughtChunk:
-		handleACPThoughtChunk(u, parsed, state)
+	case acpUpdateAgentMessageChunk, acpUpdateAgentThoughtChunk:
+		handleACPChunk(u, parsed, state)
 	case acpUpdateToolCall, acpUpdateToolCallUpdate:
 		handleACPToolUpdate(u, parsed, state)
 	case acpUpdatePlan:
@@ -56,28 +54,19 @@ func handleACPSessionUpdate(raw json.RawMessage, parsed *parsedTurnRequest, stat
 	}
 }
 
-func handleACPMessageChunk(u *acpSessionUpdate, parsed *parsedTurnRequest, state *acpTurnState) {
-	chunk := extractACPUpdateText(u)
+func handleACPChunk(u *acpSessionUpdate, parsed *parsedTurnRequest, state *acpTurnState) {
+	text, _ := parseACPUpdateContent(u.Content)
+	chunk := firstNonEmptyRaw(text, u.Text)
 	if chunk == "" {
 		return
 	}
 	clean := parsed.scrub(chunk)
-	state.text.WriteString(clean)
-	ev := parsed.baseEvent(EventTextDelta)
-	ev.Text = clean
-	ev.Model = state.model
-	parsed.sink(ev)
-}
-
-func handleACPThoughtChunk(u *acpSessionUpdate, parsed *parsedTurnRequest, state *acpTurnState) {
-	chunk := extractACPUpdateText(u)
-	if chunk == "" {
+	if u.SessionUpdate == acpUpdateAgentThoughtChunk {
+		state.emitDelta(parsed, EventThinkingDelta, clean)
 		return
 	}
-	ev := parsed.baseEvent(EventThinkingDelta)
-	ev.Text = parsed.scrub(chunk)
-	ev.Model = state.model
-	parsed.sink(ev)
+	state.text.WriteString(clean)
+	state.emitDelta(parsed, EventTextDelta, clean)
 }
 
 func handleACPToolUpdate(u *acpSessionUpdate, parsed *parsedTurnRequest, state *acpTurnState) {
@@ -258,9 +247,7 @@ func handleACPPromptDone(
 ) (TurnResult, error) {
 	if rep.err != nil {
 		clean := parsed.scrub(rep.err.Error())
-		ev := parsed.baseEvent(EventError)
-		ev.ErrMsg = clean
-		parsed.sink(ev)
+		parsed.emitError(clean)
 		extra := ""
 		var rpcErr *jsonRPCError
 		if errors.As(rep.err, &rpcErr) && len(rpcErr.Data) > 0 {
@@ -300,34 +287,15 @@ func applyACPPromptResult(raw json.RawMessage, parsed *parsedTurnRequest, state 
 	return nil
 }
 
-func extractACPUpdateText(u *acpSessionUpdate) string {
-	text, _ := parseACPUpdateContent(u.Content)
-	if text != "" {
-		return text
-	}
-	return u.Text
-}
-
 func applyACPUsage(usage *acpUsageBody, state *acpTurnState) {
 	if usage == nil {
 		return
 	}
-	if usage.InputTokens > 0 {
-		state.inputTokens = usage.InputTokens
-	}
-	if usage.OutputTokens > 0 {
-		state.outputTokens = usage.OutputTokens
-	}
-	if readTok := max(usage.CacheReadTokens, usage.CachedReadTokens); readTok > 0 {
-		state.cacheReadTokens = readTok
-	}
-	if writeTok := max(usage.CacheWriteTokens, usage.CachedWriteTokens); writeTok > 0 {
-		state.cacheWriteTokens = writeTok
-	}
-	if usage.ContextWindow > 0 {
-		state.contextWindow = usage.ContextWindow
-	}
-	if usage.CostUSD > 0 {
-		state.costUSD = usage.CostUSD
-	}
+	state.contextWindow = positiveOr(usage.ContextWindow, state.contextWindow)
+	usage.apply(state)
+}
+
+func (u *acpUsageCounts) apply(state *acpTurnState) {
+	state.updateTokens(u.InputTokens, u.OutputTokens, max(u.CacheReadTokens, u.CachedReadTokens), max(u.CacheWriteTokens, u.CachedWriteTokens))
+	state.costUSD = positiveOr(u.CostUSD, state.costUSD)
 }

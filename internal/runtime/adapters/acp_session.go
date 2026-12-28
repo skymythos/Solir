@@ -81,9 +81,7 @@ func (p *ACPPool) driveACPTurn(
 	parsed *parsedTurnRequest,
 	isNewSession bool,
 ) (TurnResult, error) {
-	startEv := parsed.baseEvent(EventTurnStarted)
-	startEv.Model = parsed.model
-	parsed.sink(startEv)
+	parsed.emitTurnStarted(parsed.model)
 
 	if !parsed.pathOnlyImage && len(parsed.images) > 0 && !worker.caps.supportsImagePrompt {
 		parsed.sink(parsed.baseEvent(EventImageFallback))
@@ -98,9 +96,7 @@ func (p *ACPPool) driveACPTurn(
 	}
 	idKey, err := worker.startPromptCall(promptParams, sess.queue)
 	if err != nil {
-		ev := parsed.baseEvent(EventError)
-		ev.ErrMsg = parsed.scrub(err.Error())
-		parsed.sink(ev)
+		parsed.emitError(parsed.scrub(err.Error()))
 		return TurnResult{Tier: TierStructured}, fmt.Errorf("acp session/prompt: %w", err)
 	}
 	defer worker.deletePending(idKey)
@@ -145,7 +141,7 @@ func consumeACPQueue(
 }
 
 func sendBestEffortACPCancel(worker *acpWorker, acpSessionID string) {
-	if err := worker.notify(acpMethodSessionCancel, acpSessionCancelParams{SessionID: acpSessionID}); err != nil {
+	if err := worker.notify(acpMethodSessionCancel, acpSessionHeader{SessionID: acpSessionID}); err != nil {
 		return
 	}
 }
@@ -271,7 +267,7 @@ func (w *acpWorker) closeSession(id string) {
 	}
 	ctx, cancel := acpCloseBudget.bind(context.Background())
 	defer cancel()
-	if _, err := w.call(ctx, acpMethodSessionClose, acpSessionCancelParams{SessionID: id}); err != nil {
+	if _, err := w.call(ctx, acpMethodSessionClose, acpSessionHeader{SessionID: id}); err != nil {
 		slog.Debug("ACP session close did not complete", "tool", w.key.toolID)
 	}
 }

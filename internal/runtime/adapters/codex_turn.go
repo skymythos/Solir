@@ -32,14 +32,18 @@ type codexActiveTurn struct {
 	userInputs map[string]json.RawMessage
 }
 
+type codexItemState struct {
+	started     time.Time
+	phase       string
+	streamed    bool
+	fileTargets string
+}
+
 type codexTurnState struct {
 	structuredTurn
 	images            codexTurnImages
-	fileTargets       map[string]string
+	items             map[string]*codexItemState
 	lastMessageItemID string
-	itemPhases        map[string]string
-	itemStartedAt     map[string]time.Time
-	streamedItems     map[string]bool
 	lastErrMsg        string
 	lastRateLimit     *RateLimitError
 }
@@ -67,10 +71,9 @@ func (a *CodexAppServerAdapter) driveCodexTurn(
 		return TurnResult{Tier: TierStructured}, fmt.Errorf("codex turn/start: %w", err)
 	}
 	turn.setTurnID(parseCodexTurnID(rawResp))
+	a.confirmCodexSelection(turn, parsed)
 
-	startEv := parsed.baseEvent(EventTurnStarted)
-	startEv.Model = wireModel
-	parsed.sink(startEv)
+	parsed.emitTurnStarted(wireModel)
 
 	parsed.readApp = appReader(ctx, worker, turn.threadID)
 	state := &codexTurnState{model: wireModel, images: newCodexTurnImages(ctx, worker.call, turn.threadID, turn.getTurnID())}
@@ -179,11 +182,9 @@ func (t *codexActiveTurn) recordApproval(requestID string, pending codexPendingA
 		return
 	}
 	t.mu.Lock()
-	t.approvals[requestID] = codexPendingApproval{
-		rpcID:       append(json.RawMessage(nil), pending.rpcID...),
-		method:      pending.method,
-		permissions: append(json.RawMessage(nil), pending.permissions...),
-	}
+	pending.rpcID = append(json.RawMessage(nil), pending.rpcID...)
+	pending.permissions = append(json.RawMessage(nil), pending.permissions...)
+	t.approvals[requestID] = pending
 	t.mu.Unlock()
 }
 
@@ -191,9 +192,7 @@ func (t *codexActiveTurn) popApproval(requestID string) (codexPendingApproval, b
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	item, ok := t.approvals[requestID]
-	if ok {
-		delete(t.approvals, requestID)
-	}
+	delete(t.approvals, requestID)
 	return item, ok
 }
 
@@ -213,8 +212,6 @@ func (t *codexActiveTurn) popUserInput(requestID string) (json.RawMessage, bool)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	rpcID, ok := t.userInputs[requestID]
-	if ok {
-		delete(t.userInputs, requestID)
-	}
+	delete(t.userInputs, requestID)
 	return rpcID, ok
 }

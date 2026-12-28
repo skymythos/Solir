@@ -127,43 +127,18 @@ func extractACPRawOutput(raw json.RawMessage) (string, int32, bool) {
 }
 
 func applyACPUsageUpdate(u *acpSessionUpdate, parsed *parsedTurnRequest, state *acpTurnState) {
-	changed := false
-	if u.Size > 0 {
-		state.contextWindow = u.Size
-		changed = true
+	state.contextWindow = positiveOr(u.Size, state.contextWindow)
+	applyACPUsage(u.Usage, state)
+	var meta *acpTurnUsageMeta
+	if u.Meta != nil && u.Meta.Antigravity != nil {
+		meta = u.Meta.Antigravity.TurnUsage
 	}
-	if u.Usage != nil {
-		applyACPUsage(u.Usage, state)
-		changed = true
+	if meta != nil {
+		meta.apply(state)
 	}
-	if u.Meta != nil && u.Meta.Antigravity != nil && u.Meta.Antigravity.TurnUsage != nil {
-		tu := u.Meta.Antigravity.TurnUsage
-		applyACPUsage(&acpUsageBody{
-			InputTokens:       tu.InputTokens,
-			OutputTokens:      tu.OutputTokens,
-			CacheReadTokens:   tu.CacheReadTokens,
-			CachedReadTokens:  tu.CachedReadTokens,
-			CacheWriteTokens:  tu.CacheWriteTokens,
-			CachedWriteTokens: tu.CachedWriteTokens,
-			CostUSD:           tu.CostUSD,
-		}, state)
-		changed = true
+	if u.Size > 0 || u.Usage != nil || meta != nil || u.Used > 0 {
+		state.emitUsage(parsed, u.Used)
 	}
-	if !changed && u.Used <= 0 {
-		return
-	}
-	ev := parsed.baseEvent(EventUsageUpdated)
-	ev.Model = state.model
-	ev.InputTokens = state.inputTokens
-	if ev.InputTokens == 0 && u.Used > 0 {
-		ev.InputTokens = u.Used
-	}
-	ev.OutputTokens = state.outputTokens
-	ev.CacheReadTokens = state.cacheReadTokens
-	ev.CacheWriteTokens = state.cacheWriteTokens
-	ev.ContextWindow = state.contextWindow
-	ev.CostUSD = state.costUSD
-	parsed.sink(ev)
 }
 
 func normalizeACPToolStatus(status string) (string, bool, bool) {

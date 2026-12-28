@@ -35,9 +35,9 @@ const (
 )
 
 type acpInitParams struct {
-	ProtocolVersion    int               `json:"protocolVersion"`
-	ClientCapabilities acpClientCaps     `json:"clientCapabilities"`
-	ClientInfo         acpClientInfoSpec `json:"clientInfo"`
+	ProtocolVersion    int           `json:"protocolVersion"`
+	ClientCapabilities acpClientCaps `json:"clientCapabilities"`
+	ClientInfo         rpcClientInfo `json:"clientInfo"`
 }
 
 type acpElicitationCapabilities struct {
@@ -53,11 +53,6 @@ type acpClientCaps struct {
 type acpFSCaps struct {
 	ReadTextFile  bool `json:"readTextFile"`
 	WriteTextFile bool `json:"writeTextFile"`
-}
-
-type acpClientInfoSpec struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
 }
 
 type acpServerCaps struct {
@@ -174,10 +169,6 @@ type acpSessionPromptParams struct {
 	Prompt    []acpPromptPart `json:"prompt"`
 }
 
-type acpSessionCancelParams struct {
-	SessionID string `json:"sessionId"`
-}
-
 type acpSessionHeader struct {
 	SessionID string `json:"sessionId"`
 }
@@ -187,16 +178,20 @@ type acpSessionUpdateParams struct {
 	Update    *acpSessionUpdate `json:"update"`
 }
 
-type acpTurnUsageMeta struct {
+type acpUsageCounts struct {
 	InputTokens       int64   `json:"inputTokens"`
 	OutputTokens      int64   `json:"outputTokens"`
 	CacheReadTokens   int64   `json:"cacheReadTokens"`
 	CachedReadTokens  int64   `json:"cachedReadTokens"`
 	CacheWriteTokens  int64   `json:"cacheWriteTokens"`
 	CachedWriteTokens int64   `json:"cachedWriteTokens"`
-	ThoughtTokens     int64   `json:"thoughtTokens"`
-	TotalTokens       int64   `json:"totalTokens"`
 	CostUSD           float64 `json:"costUsd"`
+}
+
+type acpTurnUsageMeta struct {
+	acpUsageCounts
+	ThoughtTokens int64 `json:"thoughtTokens"`
+	TotalTokens   int64 `json:"totalTokens"`
 }
 
 type acpSessionUpdate struct {
@@ -251,14 +246,8 @@ type acpPlanEntry struct {
 }
 
 type acpUsageBody struct {
-	InputTokens       int64   `json:"inputTokens"`
-	OutputTokens      int64   `json:"outputTokens"`
-	CacheReadTokens   int64   `json:"cacheReadTokens"`
-	CachedReadTokens  int64   `json:"cachedReadTokens"`
-	CacheWriteTokens  int64   `json:"cacheWriteTokens"`
-	CachedWriteTokens int64   `json:"cachedWriteTokens"`
-	ContextWindow     int64   `json:"contextWindow"`
-	CostUSD           float64 `json:"costUsd"`
+	acpUsageCounts
+	ContextWindow int64 `json:"contextWindow"`
 }
 
 type acpPermLocation struct {

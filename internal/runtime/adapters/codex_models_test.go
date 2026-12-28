@@ -1,0 +1,268 @@
+package adapters
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"testing"
+)
+
+func mockCodexModels() {
+	scanner := bufio.NewScanner(os.Stdin)
+	threads, turns, pages := 0, 0, 0
+	mode := os.Getenv("SOLIR_MOCK_CATALOG")
+	for scanner.Scan() {
+		var env jsonRPCEnvelope
+		if json.Unmarshal(scanner.Bytes(), &env) != nil {
+			os.Exit(21)
+		}
+		switch env.Method {
+		case "model/list":
+			pages++
+			mockCodexModelPage(env, mode)
+		case "accountSession/list":
+			if mode == "missing" || (mode == "switch" && pages > 0) {
+				writeMockLine(jsonRPCResponse{ID: env.ID, Result: map[string]string{"activeSessionId": ""}})
+				continue
+			}
+			handleMockCodexMethod(env, &threads)
+		case "turn/start":
+			turns++
+			mockCodexModelTurn(env, turns, pages)
+		default:
+			handleMockCodexMethod(env, &threads)
+		}
+	}
+}
+
+func mockCodexModelPage(env jsonRPCEnvelope, mode string) {
+	var p codexModelListParams
+	if json.Unmarshal(env.Params, &p) != nil || p.IncludeHidden || p.Limit <= 0 {
+		os.Exit(22)
+	}
+	if mode == "unavailable" {
+		writeMockLine(jsonRPCResponse{ID: env.ID, Error: &jsonRPCError{Code: -32601, Message: "unsupported"}})
+		return
+	}
+	page := `{"data":[{"id":"internal-a","model":"alpha","displayName":"Alpha Pro","isDefault":true,"defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"low"}]},{"model":"hidden","hidden":true},{"model":"bad name"},{"model":42},{"model":"auto"}],"nextCursor":"second"}`
+	if p.Cursor == "second" && mode != "cycle" {
+		page = `{"data":[{"model":"alpha"},{"model":"beta","defaultReasoningEffort":"unknown","supportedReasoningEfforts":[{"reasoningEffort":"high"},{"reasoningEffort":"xhigh"},{"reasoningEffort":"-invalid"}]}],"nextCursor":null}`
+	}
+	if mode == "invalid" {
+		page = `{"data":[null,{"model":"-unsafe"},{"id":"missing-wire-model"}]}`
+	}
+	writeMockLine(jsonRPCResponse{ID: env.ID, Result: json.RawMessage(page)})
+}
+
+func mockCodexModelTurn(env jsonRPCEnvelope, turns, pages int) {
+	var p codexTurnStartParams
+	if json.Unmarshal(env.Params, &p) != nil || p.ThreadID != "thr-100" || len(p.Input) == 0 {
+		os.Exit(23)
+	}
+	p.Input[0].Text = fmt.Sprintf("quick:%d/%d/%s/%s", turns, pages, p.Model, p.Effort)
+	encoded, err := json.Marshal(p)
+	if err != nil {
+		os.Exit(24)
+	}
+	env.Params = encoded
+	handleMockCodexTurnStart(env)
+}
+
+func modelTestRouter(t *testing.T) (*Router, *fakeSandboxDriver, TurnRequest) {
+	t.Helper()
+	driver := newFakeDriver("codex_models")
+	r := NewRouter(driver)
+	t.Cleanup(func() {
+		if err := r.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return r, driver, TurnRequest{
+		SessionID: "project", RunID: "one", ToolID: "codex", BinaryPath: "/bin/codex", WorkDir: t.TempDir(),
+		Prompt: "test", Model: "alpha", Effort: "low", Thread: &ThreadReference{},
+	}
+}
+
+func TestCodexModelDiscoveryAndSwitch(t *testing.T) {
+	r, driver, req := modelTestRouter(t)
+	var during *SessionOptions
+	first, err := r.RunTurn(t.Context(), req, func(e CanonicalEvent) {
+		if e.Kind == EventCapabilitiesChanged {
+			caps, _ := r.SessionCapabilities(e.ToolID, e.SessionID)
+			during = caps.Options
+		}
+	})
+	if err != nil || first.Text != "1/2/alpha/low" || first.Thread == nil || during == nil {
+		t.Fatalf("first turn %v, options %+v, error %v", first, during, err)
+	}
+	if !slices.Equal(during.Models, []string{"alpha", "beta"}) || len(during.ModelOptions) != 2 || during.CurrentModel != "alpha" || during.CurrentEffort != "low" {
+		t.Fatalf("unexpected options %+v", during)
+	}
+	alpha, beta := during.ModelOptions[0], during.ModelOptions[1]
+	if alpha.DisplayName != "Alpha Pro" || alpha.DefaultEffort != "low" || !slices.Equal(alpha.EffortLevels, []string{"low"}) || beta.DefaultEffort != "" || !slices.Equal(beta.EffortLevels, []string{"high", "xhigh"}) {
+		t.Fatalf("wrong per-model levels %+v", during)
+	}
+	beta.EffortLevels[0] = "other"
+	after, ok := r.SessionCapabilities("codex", req.SessionID)
+	if !ok || after.Options.ModelOptions[1].EffortLevels[0] != "high" || r.Capabilities("codex").Options != nil {
+		t.Fatal("mutated or leaked session model catalog")
+	}
+	if _, ok := r.SessionCapabilities("codex", "another"); ok {
+		t.Fatal("shared models with an unbound session")
+	}
+	req.Thread, req.RunID = first.Thread, "two"
+	for _, invalid := range []string{"hidden", "stale", "beta"} {
+		req.Model = invalid
+		if _, err = r.RunTurn(t.Context(), req, nil); !errors.Is(err, ErrInvalidRequest) {
+			t.Fatalf("accepted invalid model/effort %s/low: %v", invalid, err)
+		}
+	}
+	unchanged, ok := r.SessionCapabilities("codex", req.SessionID)
+	if !ok || unchanged.Options.CurrentModel != "alpha" || unchanged.Options.CurrentEffort != "low" {
+		t.Fatal("rejected model changed the accepted selection")
+	}
+	req.Model, req.Effort = "beta", "xhigh"
+	second, err := r.RunTurn(t.Context(), req, nil)
+	if err != nil || second.Text != "2/2/beta/xhigh" || second.Thread == nil || second.Thread.ThreadID != first.Thread.ThreadID || driver.prepareCount() != 1 {
+		t.Fatalf("model switch: %+v %v", second, err)
+	}
+	after, ok = r.SessionCapabilities("codex", req.SessionID)
+	if !ok || after.Options.CurrentModel != "beta" || after.Options.CurrentEffort != "xhigh" || !slices.Equal(after.Options.EffortLevels, []string{"high", "xhigh"}) {
+		t.Fatalf("stale selection %+v", after)
+	}
+	r.DropSession(req.SessionID)
+	if _, ok = r.SessionCapabilities("codex", req.SessionID); ok {
+		t.Fatal("dropped session retained options")
+	}
+}
+
+func TestCodexModelColdRejectionKeepsChoices(t *testing.T) {
+	r, _, req := modelTestRouter(t)
+	req.Model = "bundled-only"
+	_, err := r.RunTurn(t.Context(), req, nil)
+	if !errors.Is(err, ErrSessionConfiguration) || !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("missing recoverable configuration failure: %v", err)
+	}
+	c, ok := r.SessionCapabilities("codex", req.SessionID)
+	if !ok || !slices.Equal(c.Options.Models, []string{"alpha", "beta"}) || c.Options.CurrentModel != "" {
+		t.Fatal("missing account catalog after a rejected first choice")
+	}
+	req.Model, req.Effort, req.RunID = "beta", "high", "manual-retry"
+	retry, err := r.RunTurn(t.Context(), req, nil)
+	if err != nil || retry.Text != "1/2/beta/high" {
+		t.Fatalf("stale choice consumed a turn or blocked recovery: %v %v", retry, err)
+	}
+}
+
+func TestCodexModelFallbackAndIsolation(t *testing.T) {
+	for _, tc := range []struct {
+		mode, want string
+	}{
+		{"missing", "1/0/alpha/low"}, {"cycle", "1/2/alpha/low"}, {"invalid", "1/1/alpha/low"},
+		{"unavailable", "1/1/alpha/low"}, {"routed", "1/0/provider-model/low"}, {"switch", ""},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			r, _, req := modelTestRouter(t)
+			req.Env = map[string]string{"SOLIR_MOCK_CATALOG": tc.mode}
+			if tc.mode == "routed" {
+				req.Env["SOLIR_MAAS_API_KEY"] = "fixture"
+				req.Model = "provider-model"
+			}
+			result, err := r.RunTurn(t.Context(), req, nil)
+			if result.Text != tc.want || (err != nil) != (tc.mode == "switch") {
+				t.Fatalf("unexpected fallback %+v %v", result, err)
+			}
+			if _, ok := r.SessionCapabilities("codex", req.SessionID); ok {
+				t.Fatal("unverified or partial list surfaced")
+			}
+		})
+	}
+}
+
+func TestCodexModelWorkerChange(t *testing.T) {
+	r, driver, req := modelTestRouter(t)
+	req.Thread = nil
+	req.Model, req.Effort = "auto", ""
+	if first, err := r.RunTurn(t.Context(), req, nil); err != nil || first.Text != "1/2//" {
+		t.Fatalf("automatic selection %+v %v", first, err)
+	}
+	if c, ok := r.SessionCapabilities(req.ToolID, req.SessionID); !ok || c.Options.CurrentModel != "" || len(c.Options.EffortLevels) != 0 {
+		t.Fatal("automatic selection inferred a model from the provider recommendation")
+	}
+	req.WorkerIsolationKey = "other-profile"
+	req.Env = map[string]string{"SOLIR_MOCK_CATALOG": "unavailable"}
+	if _, err := r.RunTurn(t.Context(), req, nil); err != nil || driver.prepareCount() != 2 {
+		t.Fatalf("worker switch: %v", err)
+	}
+	if _, ok := r.SessionCapabilities(req.ToolID, req.SessionID); ok {
+		t.Fatal("previous worker model options leaked")
+	}
+}
+
+func TestCodexModelAccountUpdateAndDisposal(t *testing.T) {
+	r, driver, req := modelTestRouter(t)
+	first, err := r.RunTurn(t.Context(), req, nil)
+	if err != nil || first.Thread == nil {
+		t.Fatalf("first turn %v %v", first, err)
+	}
+	runtime, _ := r.adapterForTool(req.ToolID)
+	adapter := runtime.(*CodexAppServerAdapter)
+	worker, _ := adapter.lookupThreadWorker(req.SessionID)
+	worker.dispatchLine([]byte(`{"method":"account/updated","params":{}}`))
+	if _, ok := r.SessionCapabilities(req.ToolID, req.SessionID); ok {
+		t.Fatal("account change retained the previous model catalog")
+	}
+	req.Thread, req.RunID = first.Thread, "next"
+	second, err := r.RunTurn(t.Context(), req, nil)
+	if err != nil || second.Text != "2/4/alpha/low" || driver.prepareCount() != 1 {
+		t.Fatalf("account refresh %+v %v", second, err)
+	}
+	worker.shutdown(ErrAdapterClosed)
+	if _, ok := r.SessionCapabilities(req.ToolID, req.SessionID); ok || worker.models.Load() != nil {
+		t.Fatal("disposed worker retained model options")
+	}
+}
+
+func TestCodexModelLateReply(t *testing.T) {
+	for _, invalidate := range []string{"account", "session"} {
+		t.Run(invalidate, func(t *testing.T) {
+			reader, stdin := io.Pipe()
+			t.Cleanup(func() { closeQuietly(reader, "reader"); closeQuietly(stdin, "writer") })
+			worker := &codexWorker{rpcWorker: newRPCWorker("codex", stdin)}
+			adapter := NewCodexAppServerAdapter(nil)
+			adapter.workers[worker.key] = worker
+			request := &parsedTurnRequest{sessionID: "active", sink: noopSink}
+			result := make(chan error, 1)
+			go func() { result <- adapter.prepareCodexSession(t.Context(), worker, request, true) }()
+			decoder := json.NewDecoder(reader)
+			reply := func(method, body string) {
+				t.Helper()
+				var env jsonRPCEnvelope
+				if err := decoder.Decode(&env); err != nil || env.Method != method {
+					t.Fatalf("expected %s, got %s: %v", method, env.Method, err)
+				}
+				worker.dispatchLine(fmt.Appendf(nil, `{"id":%s,"result":%s}`, env.ID, body))
+			}
+			const identity = `{"activeSessionId":"abc","sessions":[{"sessionId":"abc","isActive":true,"userId":"actor","selectedWorkspaceAccountId":"team"}]}`
+			reply("accountSession/list", identity)
+			reply("model/list", `{"data":[{"model":"alpha"}]}`)
+			if invalidate == "session" {
+				adapter.DropSession(request.sessionID)
+			}
+			if invalidate == "account" {
+				worker.dispatchLine([]byte(`{"method":"account/updated","params":{}}`))
+			}
+			reply("accountSession/list", identity)
+			if err := <-result; err == nil {
+				t.Fatal("late reply was accepted")
+			}
+			if _, ok := adapter.SessionCapabilities("codex", request.sessionID); ok {
+				t.Fatal("late reply repopulated expired session")
+			}
+		})
+	}
+}

@@ -20,13 +20,17 @@ func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRu
 		byID[t.ID] = t
 	}
 	orderedIDs := []string{"claude", "codex", "gemini", "pi", "dsh", "agy", "qwen", "opencode", "grok"}
+	catalogs := g.bootstrapCatalogs(orderedIDs, byID)
 	g.stateMu.RLock()
 	defer g.stateMu.RUnlock()
 
 	out := make([]*clefpb.CliRuntimeInfo, 0, len(orderedIDs))
 	for _, id := range orderedIDs {
 		entry := byID[id]
-		cat := resolveBootstrapCLICatalog(id, entry)
+		cat := catalogs[id]
+		if id == "codex" && g.maasRouting[id].Mode == "maas" {
+			cat = tools.CatalogForCLI(id)
+		}
 		name := entry.Name
 		if name == "" {
 			name = id
@@ -59,11 +63,27 @@ func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRu
 	return out
 }
 
+func (g *Gateway) bootstrapCatalogs(orderedIDs []string, byID map[string]tools.ToolEntry) map[string]tools.RuntimeModelCatalog {
+	g.stateMu.RLock()
+	routed := g.maasRouting["codex"].Mode == "maas"
+	g.stateMu.RUnlock()
+	catalogs := make(map[string]tools.RuntimeModelCatalog, len(orderedIDs))
+	for _, id := range orderedIDs {
+		if id == "codex" && routed {
+			catalogs[id] = tools.CatalogForCLI(id)
+			continue
+		}
+		catalogs[id] = resolveBootstrapCLICatalog(id, byID[id])
+	}
+
+	return catalogs
+}
+
 func resolveBootstrapCLICatalog(id string, entry tools.ToolEntry) tools.RuntimeModelCatalog {
 	if model := magpieModel(id); model != "" {
 		return tools.RuntimeModelCatalog{Models: []string{model}, DefaultModel: model}
 	}
-	if id == "agy" && entry.Installed && entry.BinaryPath != "" {
+	if (id == "agy" || id == "codex") && entry.Installed && entry.BinaryPath != "" {
 		ctx, cancel := catalogProbeBudget.bind(context.Background())
 		defer cancel()
 		return tools.CatalogForCLIWithBinary(ctx, id, entry.BinaryPath)

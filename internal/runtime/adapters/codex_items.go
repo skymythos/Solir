@@ -77,14 +77,17 @@ func handleCodexItemEvent(method string, raw json.RawMessage, parsed *parsedTurn
 	if err := json.Unmarshal(raw, &p); err != nil || p.Item == nil {
 		return
 	}
-	item := p.Item
-	if item.Type == "imageGeneration" {
+	if p.Item.Type == "imageGeneration" {
 		if state.images.matches(p.ThreadID, p.TurnID) {
-			handleGeneratedImage(method, item, parsed, state)
+			handleGeneratedImage(method, p.Item, parsed, state)
 		}
 		return
 	}
-	if method == codexItemStarted && item.ID != "" {
+	state.handleItem(method, p.Item, parsed)
+}
+
+func (state *codexTurnState) handleItem(method string, item *codexItemPayload, parsed *parsedTurnRequest) {
+	if method == codexItemStarted {
 		state.recordItemStart(item.ID, item.Phase)
 	}
 	switch item.Type {
@@ -94,13 +97,6 @@ func handleCodexItemEvent(method string, raw json.RawMessage, parsed *parsedTurn
 		handleCodexCommandItem(method, item, parsed, state)
 	case "fileChange":
 		handleCodexFileChangeItem(method, item, parsed, state)
-	default:
-		handleCodexAuxItem(method, item, parsed, state)
-	}
-}
-
-func handleCodexAuxItem(method string, item *codexItemPayload, parsed *parsedTurnRequest, state *codexTurnState) {
-	switch item.Type {
 	case "mcpToolCall":
 		handleCodexMCPItem(method, item, parsed, state)
 	case "webSearch":
@@ -115,56 +111,48 @@ func handleCodexAuxItem(method string, item *codexItemPayload, parsed *parsedTur
 }
 
 func handleCodexAgentMessageItem(method string, item *codexItemPayload, parsed *parsedTurnRequest, state *codexTurnState) {
-	if item.Phase != "" && item.ID != "" {
-		state.setItemPhase(item.ID, item.Phase)
+	if method == codexItemCompleted && item.Phase != "" && item.ID != "" {
+		meta := state.itemState(item.ID)
+		meta.phase = firstNonEmpty(item.Phase, meta.phase)
 	}
 	if method != codexItemCompleted || item.Text == "" || state.hasStreamedItem(item.ID) {
 		return
 	}
-	clean := parsed.scrub(item.Text)
-	state.appendTurnText(item.ID, clean)
-	ev := parsed.baseEvent(EventTextDelta)
+	state.emitMessage(parsed, item.ID, item.Text, item.Phase)
+}
+
+func (s *codexTurnState) toolEvent(method string, item *codexItemPayload, p *parsedTurnRequest, kind, title string) CanonicalEvent {
+	ev := p.baseEvent(EventToolCall)
 	ev.BlockID = item.ID
-	ev.Phase = state.itemPhase(item.ID, item.Phase)
-	ev.Text = clean
-	ev.Model = state.model
-	parsed.sink(ev)
+	ev.Title = title
+	ev.ToolKind = kind
+	ev.ToolStatus = toolStatusRunning
+	if method == codexItemStarted {
+		return ev
+	}
+	ev.Kind = EventToolCompleted
+	ev.DurationMs = s.resolveDurationMs(item.ID, item.DurationMs)
+	var exitCode *int32
+	if item.Type == "commandExecution" && item.ExitCode != nil {
+		exitCode = item.ExitCode
+		ev.ExitCode = *exitCode
+		ev.HasExitCode = true
+	}
+	ev.ToolStatus, ev.IsError = normalizeCodexToolStatus(item.Status, exitCode)
+	return ev
 }
 
 func handleCodexCommandItem(method string, item *codexItemPayload, parsed *parsedTurnRequest, state *codexTurnState) {
-	toolKind, firstPath, firstQuery := classifyCodexCommandActions(item.CommandActions)
-	cleanCmd := parsed.scrub(strings.TrimSpace(item.Command))
-	cleanCwd := parsed.scrub(strings.TrimSpace(item.Cwd))
-	cleanPath := parsed.scrub(strings.TrimSpace(firstPath))
-	title := codexCommandTitle(toolKind, cleanPath, parsed.scrub(firstQuery), cleanCmd)
-	if method == codexItemStarted {
-		ev := parsed.baseEvent(EventToolCall)
-		ev.BlockID = item.ID
-		ev.Title = title
-		ev.ToolKind = toolKind
-		ev.ToolStatus = "running"
-		ev.Command = cleanCmd
-		ev.Cwd = cleanCwd
-		ev.FilePath = cleanPath
-		ev.Text = ""
-		parsed.sink(ev)
-		return
-	}
-	status, isErr := normalizeCodexToolStatus(item.Status, item.ExitCode)
-	ev := parsed.baseEvent(EventToolCompleted)
-	ev.BlockID = item.ID
-	ev.Title = title
-	ev.ToolKind = toolKind
-	ev.ToolStatus = status
-	ev.Command = cleanCmd
-	ev.Cwd = cleanCwd
-	ev.FilePath = cleanPath
-	ev.DurationMs = state.resolveDurationMs(item.ID, item.DurationMs)
-	ev.IsError = isErr
-	ev.Text = parsed.scrub(item.AggregatedOutput)
-	if item.ExitCode != nil {
-		ev.ExitCode = *item.ExitCode
-		ev.HasExitCode = true
+	kind, path, query := classifyCodexCommandActions(item.CommandActions)
+	command := parsed.scrub(strings.TrimSpace(item.Command))
+	path = parsed.scrub(strings.TrimSpace(path))
+	title := codexCommandTitle(kind, path, parsed.scrub(query), command)
+	ev := state.toolEvent(method, item, parsed, kind, title)
+	ev.Command = command
+	ev.Cwd = parsed.scrub(strings.TrimSpace(item.Cwd))
+	ev.FilePath = path
+	if ev.Kind == EventToolCompleted {
+		ev.Text = parsed.scrub(item.AggregatedOutput)
 	}
 	parsed.sink(ev)
 }
@@ -172,9 +160,6 @@ func handleCodexCommandItem(method string, item *codexItemPayload, parsed *parse
 func (state *codexTurnState) recordFileTargets(item *codexItemPayload, parsed *parsedTurnRequest) {
 	if item.ID == "" {
 		return
-	}
-	if state.fileTargets == nil {
-		state.fileTargets = make(map[string]string)
 	}
 	paths := make([]string, 0, len(item.Changes))
 	for _, change := range item.Changes {
@@ -184,7 +169,7 @@ func (state *codexTurnState) recordFileTargets(item *codexItemPayload, parsed *p
 		}
 		paths = append(paths, parsed.scrub(path))
 	}
-	state.fileTargets[item.ID] = strings.Join(paths, "\n")
+	state.itemState(item.ID).fileTargets = strings.Join(paths, "\n")
 }
 
 func handleCodexFileChangeItem(method string, item *codexItemPayload, parsed *parsedTurnRequest, state *codexTurnState) {
@@ -194,28 +179,17 @@ func handleCodexFileChangeItem(method string, item *codexItemPayload, parsed *pa
 			firstPath = parsed.scrub(strings.TrimSpace(item.Changes[0].Path))
 			state.recordFileTargets(item, parsed)
 		}
-		ev := parsed.baseEvent(EventToolCall)
-		ev.BlockID = item.ID
-		ev.Title = firstNonEmpty(filepath.Base(firstPath), "File changes")
-		ev.ToolKind = "file_change"
-		ev.ToolStatus = "running"
+		ev := state.toolEvent(method, item, parsed, "file_change", firstNonEmpty(filepath.Base(firstPath), "File changes"))
 		ev.FilePath = firstPath
 		parsed.sink(ev)
 		return
 	}
-	delete(state.fileTargets, item.ID)
-	status, isErr := normalizeCodexToolStatus(item.Status, nil)
+	state.itemState(item.ID).fileTargets = ""
 	if len(item.Changes) == 0 {
-		ev := parsed.baseEvent(EventToolCompleted)
-		ev.BlockID = item.ID
-		ev.Title = "File changes"
-		ev.ToolKind = "file_change"
-		ev.ToolStatus = status
-		ev.DurationMs = state.resolveDurationMs(item.ID, item.DurationMs)
-		ev.IsError = isErr
-		parsed.sink(ev)
+		parsed.sink(state.toolEvent(method, item, parsed, "file_change", "File changes"))
 		return
 	}
+	status, isErr := normalizeCodexToolStatus(item.Status, nil)
 	for idx, ch := range item.Changes {
 		cleanPath := parsed.scrub(strings.TrimSpace(ch.Path))
 		verb := parseCodexPatchKind(ch.Kind)
@@ -246,62 +220,29 @@ func handleCodexMCPItem(method string, item *codexItemPayload, parsed *parsedTur
 		title = srv + "/" + title
 	}
 	title = displayValue(firstNonEmpty(title, "mcpToolCall"), 256, parsed.scrub)
-	input := toolInput(item.Arguments, parsed.scrub)
-	if method == codexItemStarted {
-		ev := parsed.baseEvent(EventToolCall)
-		ev.BlockID = item.ID
-		ev.Title = title
-		ev.ToolKind = "mcp"
-		ev.Text = input
-		ev.ToolStatus = "running"
-		parsed.sink(ev)
-		return
+	ev := state.toolEvent(method, item, parsed, "mcp", title)
+	ev.Text = toolInput(item.Arguments, parsed.scrub)
+	if ev.Kind == EventToolCompleted {
+		body, failed := toolResult(item.Result, parsed.scrub)
+		if item.Error != nil && strings.TrimSpace(item.Error.Message) != "" {
+			failed = true
+			body = parsed.scrub(item.Error.Message)
+		}
+		if failed {
+			ev.IsError = true
+			ev.ToolStatus = toolStatusFailed
+		}
+		ev.Text = strings.TrimSpace(ev.Text + "\n\n" + body)
+		attachApp(&ev, item, parsed)
 	}
-	status, isErr := normalizeCodexToolStatus(item.Status, nil)
-	body, failed := toolResult(item.Result, parsed.scrub)
-	if failed {
-		isErr = true
-		status = toolStatusFailed
-	}
-	if item.Error != nil && strings.TrimSpace(item.Error.Message) != "" {
-		isErr = true
-		status = toolStatusFailed
-		body = parsed.scrub(item.Error.Message)
-	}
-	ev := parsed.baseEvent(EventToolCompleted)
-	ev.BlockID = item.ID
-	ev.Title = title
-	ev.ToolKind = "mcp"
-	ev.ToolStatus = status
-	ev.DurationMs = state.resolveDurationMs(item.ID, item.DurationMs)
-	ev.IsError = isErr
-	ev.Text = strings.TrimSpace(input + "\n\n" + body)
-	attachApp(&ev, item, parsed)
 	parsed.sink(ev)
 }
 
 func handleCodexWebSearchItem(method string, item *codexItemPayload, parsed *parsedTurnRequest, state *codexTurnState) {
 	query, details := webDetails(item, parsed.scrub)
-	title := firstNonEmpty(query, "Web search")
-	if method == codexItemStarted {
-		ev := parsed.baseEvent(EventToolCall)
-		ev.BlockID = item.ID
-		ev.Title = title
-		ev.ToolKind = "web_search"
-		ev.Text = details
-		ev.ToolStatus = "running"
-		ev.Command = query
-		parsed.sink(ev)
-		return
-	}
-	ev := parsed.baseEvent(EventToolCompleted)
-	ev.BlockID = item.ID
-	ev.Title = title
-	ev.ToolKind = "web_search"
+	ev := state.toolEvent(method, item, parsed, "web_search", firstNonEmpty(query, "Web search"))
 	ev.Text = details
-	ev.ToolStatus, ev.IsError = normalizeCodexToolStatus(item.Status, nil)
 	ev.Command = query
-	ev.DurationMs = state.resolveDurationMs(item.ID, item.DurationMs)
 	parsed.sink(ev)
 }
 
@@ -364,21 +305,6 @@ func handleCodexPlanItem(method string, item *codexItemPayload, parsed *parsedTu
 	parsed.sink(ev)
 }
 
-func handleCodexToolOutputDelta(raw json.RawMessage, parsed *parsedTurnRequest) {
-	var p codexDeltaParams
-	if err := json.Unmarshal(raw, &p); err != nil {
-		return
-	}
-	chunk := firstNonEmptyRaw(p.Delta, p.Text)
-	if chunk == "" || strings.TrimSpace(p.ItemID) == "" {
-		return
-	}
-	ev := parsed.baseEvent(EventToolDelta)
-	ev.BlockID = p.ItemID
-	ev.Text = parsed.scrub(chunk)
-	parsed.sink(ev)
-}
-
 func handleCodexReasoningSummaryPartAdded(raw json.RawMessage, parsed *parsedTurnRequest, state *codexTurnState) {
 	var p struct {
 		ItemID       string `json:"itemId"`
@@ -394,48 +320,35 @@ func handleCodexReasoningSummaryPartAdded(raw json.RawMessage, parsed *parsedTur
 	parsed.sink(ev)
 }
 
-func (s *codexTurnState) recordItemStart(itemID, phase string) {
-	if s.itemStartedAt == nil {
-		s.itemStartedAt = make(map[string]time.Time)
+func (s *codexTurnState) itemState(id string) *codexItemState {
+	if id == "" {
+		return &codexItemState{}
 	}
-	s.itemStartedAt[itemID] = time.Now()
-	if phase != "" {
-		s.setItemPhase(itemID, phase)
+	if s.items == nil {
+		s.items = make(map[string]*codexItemState)
 	}
+	if s.items[id] == nil {
+		s.items[id] = &codexItemState{}
+	}
+	return s.items[id]
 }
 
-func (s *codexTurnState) setItemPhase(itemID, phase string) {
-	if itemID == "" || strings.TrimSpace(phase) == "" {
-		return
-	}
-	if s.itemPhases == nil {
-		s.itemPhases = make(map[string]string)
-	}
-	s.itemPhases[itemID] = strings.TrimSpace(phase)
+func (s *codexTurnState) recordItemStart(id, phase string) {
+	meta := s.itemState(id)
+	meta.started = time.Now()
+	meta.phase = firstNonEmpty(phase, meta.phase)
 }
 
-func (s *codexTurnState) itemPhase(itemID, fallback string) string {
-	if s.itemPhases != nil {
-		if p := s.itemPhases[itemID]; p != "" {
-			return p
-		}
-	}
-	return strings.TrimSpace(fallback)
-}
-
-func (s *codexTurnState) hasStreamedItem(itemID string) bool {
-	if itemID == "" {
+func (s *codexTurnState) hasStreamedItem(id string) bool {
+	if id == "" {
 		return s.text.Len() > 0
 	}
-	return s.streamedItems != nil && s.streamedItems[itemID]
+	return s.itemState(id).streamed
 }
 
 func (s *codexTurnState) appendTurnText(itemID, clean string) {
 	if itemID != "" {
-		if s.streamedItems == nil {
-			s.streamedItems = make(map[string]bool)
-		}
-		s.streamedItems[itemID] = true
+		s.itemState(itemID).streamed = true
 		if s.lastMessageItemID != "" && itemID != s.lastMessageItemID && s.text.Len() > 0 {
 			s.text.WriteString("\n\n")
 		}
@@ -448,11 +361,8 @@ func (s *codexTurnState) resolveDurationMs(itemID string, reported int64) int64 
 	if reported > 0 {
 		return reported
 	}
-	if s.itemStartedAt == nil {
-		return 0
-	}
-	started, ok := s.itemStartedAt[itemID]
-	if !ok {
+	started := s.itemState(itemID).started
+	if started.IsZero() {
 		return 0
 	}
 	return max(time.Since(started).Milliseconds(), 1)

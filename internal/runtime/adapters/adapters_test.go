@@ -825,6 +825,8 @@ func runMockHelperProcess(mode string) {
 		mockClaudeParityControl()
 	case "codex_appserver":
 		mockCodexAppServer()
+	case "codex_models":
+		mockCodexModels()
 	case "codex_excess":
 		mockCodexOversize()
 	case "acp_config":
@@ -957,6 +959,8 @@ func handleMockCodexMethod(env jsonRPCEnvelope, threadStarts *int) {
 		mockProcessStop(env)
 	case "accountSession/list":
 		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"activeSessionId": "a", "sessions": []any{map[string]any{"sessionId": "a", "isActive": true, "userId": "actor", "selectedWorkspaceAccountId": "team"}}}})
+	case "model/list":
+		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Error: &jsonRPCError{Code: -32601, Message: "method unavailable"}})
 	case "thread/resume", "thread/fork":
 		var p codexContinueParams
 		if json.Unmarshal(env.Params, &p) != nil || p.ThreadID != "thr-100" || !p.ExcludeTurns {

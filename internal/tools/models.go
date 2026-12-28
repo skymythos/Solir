@@ -25,7 +25,7 @@ type RuntimeModelCatalog struct {
 }
 
 const (
-	agyModelsTTL = 10 * time.Minute
+	modelCatalogTTL = 10 * time.Minute
 )
 
 var agyEffortOrder = []string{"low", "medium", "high", "xhigh", "max"}
@@ -226,11 +226,12 @@ func CatalogForCLI(cliID string) RuntimeModelCatalog {
 	return RuntimeModelCatalog{}
 }
 
-// CatalogForCLIWithBinary returns built-in model/effort metadata enriched with
-// cached dynamic `agy models` output normalized into base models + per-model efforts.
 func CatalogForCLIWithBinary(ctx context.Context, cliID, binaryPath string) RuntimeModelCatalog {
 	cat := CatalogForCLI(cliID)
 	cleanBin := strings.TrimSpace(binaryPath)
+	if cliID == "codex" {
+		return bundledCodexCatalog(ctx, cleanBin)
+	}
 	if cliID != "agy" || cleanBin == "" {
 		return cat
 	}
@@ -383,7 +384,7 @@ func readCachedAgyCatalog(binPath string) (RuntimeModelCatalog, bool) {
 	if !ok || len(entry.catalog.Models) == 0 {
 		return RuntimeModelCatalog{}, false
 	}
-	if time.Since(entry.fetchedAt) >= agyModelsTTL {
+	if time.Since(entry.fetchedAt) >= modelCatalogTTL {
 		return RuntimeModelCatalog{}, false
 	}
 	return entry.catalog, true
@@ -455,18 +456,7 @@ func extractAgyModelID(rawLine string) string {
 }
 
 func isValidCLIModelID(id string) bool {
-	if id == "" || !strings.Contains(id, "-") {
-		return false
-	}
-	if !isASCIIAlphaNum(id[0]) {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		if !isModelIDChar(id[i]) {
-			return false
-		}
-	}
-	return true
+	return strings.Contains(id, "-") && plainCLIOption(id)
 }
 
 func isASCIIAlphaNum(ch byte) bool {

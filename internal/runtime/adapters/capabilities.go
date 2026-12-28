@@ -14,6 +14,14 @@ const (
 type SessionOptions struct {
 	Models, EffortLevels        []string
 	CurrentModel, CurrentEffort string
+	ModelOptions                []RuntimeModelOption
+}
+
+type RuntimeModelOption struct {
+	Model         string
+	DisplayName   string
+	EffortLevels  []string
+	DefaultEffort string
 }
 
 type Capabilities struct {

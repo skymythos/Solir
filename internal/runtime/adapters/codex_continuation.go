@@ -32,6 +32,14 @@ type codexTurns struct {
 }
 
 func (w *codexWorker) accountBinding(ctx context.Context) string {
+	account := w.readAccountBinding(ctx)
+	if catalog := w.models.Load(); catalog != nil && catalog.account != account {
+		w.models.CompareAndSwap(catalog, nil)
+	}
+	return account
+}
+
+func (w *codexWorker) readAccountBinding(ctx context.Context) string {
 	lookup, cancel := codexControlBudget.bind(ctx)
 	defer cancel()
 	raw, err := w.call(lookup, codexAccountSessionList, map[string]bool{"refreshWorkspaceMetadata": false})
@@ -58,21 +66,26 @@ func (w *codexWorker) accountBinding(ctx context.Context) string {
 	return ""
 }
 
+func (w *codexWorker) bindThreadAccount(ctx context.Context, parsed *parsedTurnRequest) error {
+	if parsed.thread == nil {
+		return nil
+	}
+	ref := *parsed.thread
+	account := w.accountBinding(ctx)
+	if ref.Account != "" && account != ref.Account {
+		return errors.New("the original Codex account and workspace could not be verified")
+	}
+	ref.Account = account
+	parsed.thread = &ref
+	return nil
+}
+
 func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnRequest) (string, error) {
 	w.stateMu.Lock()
 	cached := w.threads[parsed.sessionID]
 	w.stateMu.Unlock()
-	if parsed.thread != nil {
-		ref := *parsed.thread
-		account := w.accountBinding(ctx)
-		if ref.Account != "" && account != ref.Account {
-			return "", errors.New("the original Codex account and workspace could not be verified")
-		}
-		ref.Account = account
-		parsed.thread = &ref
-		if ref.ThreadID != cached || ref.Fork {
-			cached = ""
-		}
+	if ref := parsed.thread; ref != nil && (ref.ThreadID != cached || ref.Fork) {
+		cached = ""
 	}
 	if cached != "" {
 		parsed.useCurrentPrompt()

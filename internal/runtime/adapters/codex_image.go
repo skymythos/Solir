@@ -94,13 +94,9 @@ func handleGeneratedImage(method string, item *codexItemPayload, parsed *parsedT
 	if item.ID == "" || state.images.completed[item.ID] {
 		return
 	}
-	ev := parsed.baseEvent(EventToolCall)
-	ev.Title = "Image generation"
-	ev.BlockID = item.ID
-	ev.ToolKind = "image_generation"
-	ev.ToolStatus = "running"
+	ev := state.toolEvent(method, item, parsed, "image_generation", "Image generation")
 	if method == codexItemStarted {
-		if _, started := state.itemStartedAt[item.ID]; started {
+		if !state.itemState(item.ID).started.IsZero() {
 			return
 		}
 		state.recordItemStart(item.ID, item.Phase)
@@ -122,9 +118,6 @@ func handleGeneratedImage(method string, item *codexItemPayload, parsed *parsedT
 }
 
 func (state *codexTurnState) completeImage(ev *CanonicalEvent, item *codexItemPayload, parsed *parsedTurnRequest) {
-	ev.Kind = EventToolCompleted
-	ev.DurationMs = state.resolveDurationMs(item.ID, item.DurationMs)
-	ev.ToolStatus, ev.IsError = normalizeCodexToolStatus(item.Status, nil)
 	if ev.ToolStatus == "completed" && item.Error == nil && item.Failure == nil {
 		ev.ToolAttachment = parsed.imageProvider.GeneratedImage(state.images.data(parsed.generatedImageHome, item))
 		ev.Text = parsed.scrub(item.RevisedPrompt)
