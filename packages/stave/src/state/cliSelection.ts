@@ -1,4 +1,12 @@
 import {
+  nativeCodex,
+  defaultModelEffort,
+  sessionRuntime,
+  isAutomaticModel,
+  isModelSelectionAvailable,
+  resolveEffortForModel,
+} from "../types/runtimeModels";
+import {
   CapabilityMode,
   type CLIRuntimeInfo,
   type SessionSummary,
@@ -20,71 +28,18 @@ function resolveAutoCliId(clis: readonly CLIRuntimeInfo[]): string {
   return clis[0]?.id ?? "claude";
 }
 
-function supportedModel(cli: CLIRuntimeInfo | undefined, preferred?: string) {
-  const model = preferred?.trim();
-  if (!model) return "";
-  if (model === "auto") return model;
-  if (!cli?.models.length || cli.models.includes(model)) return model;
-  return "";
-}
-
 function resolveSelectedModelAndEffort(
   cliEntry: CLIRuntimeInfo | undefined,
   preferredModel: string | undefined,
   preferredEffort: string | undefined
 ): Pick<CliSelectionPatch, "selectedModel" | "selectedEffort"> {
-  const trimmedModel = supportedModel(cliEntry, preferredModel);
-  const trimmedEffort = (preferredEffort ?? "").trim().toLowerCase();
-  if (trimmedModel) {
-    let selectedEffort = "";
-    if (trimmedEffort) {
-      selectedEffort = resolveEffortForModel(cliEntry, trimmedModel, trimmedEffort);
-    }
-    return { selectedModel: trimmedModel, selectedEffort };
-  }
-  const selectedModel = supportedModel(cliEntry, cliEntry?.defaultModel);
-  let selectedEffort = cliEntry?.defaultEffort ?? "";
-  if (trimmedEffort) {
-    selectedEffort = resolveEffortForModel(cliEntry, selectedModel, trimmedEffort);
-  }
-  return { selectedModel, selectedEffort };
-}
-
-export function sessionRuntime(
-  cli: CLIRuntimeInfo | undefined,
-  session?: SessionSummary,
-  model?: string
-): CLIRuntimeInfo | undefined {
-  if (!cli || !session || !matchesRuntime(cli, session)) return cli;
-  const caps = session.agentCapabilities;
-  if (!caps) return cli;
-  return projectOptions(cli, caps, model || session.model, caps.currentModel || session.model);
-}
-
-function matchesRuntime(cli: CLIRuntimeInfo, session: SessionSummary) {
-  return (
-    cli.id === session.cli &&
-    !session.archived &&
-    !session.sshHostId &&
-    session.executionEnv !== "remote"
-  );
-}
-
-function projectOptions(
-  cli: CLIRuntimeInfo,
-  caps: NonNullable<SessionSummary["agentCapabilities"]>,
-  selected?: string,
-  current?: string
-) {
-  const models = (caps.models.length && caps.models) || cli.models;
-  const effortMatches = matchesActiveModel(selected, current);
-  const projected = { ...cli, models, defaultModel: caps.currentModel || cli.defaultModel };
-  if (!effortMatches || !caps.effortLevels.length) return projected;
+  const selectedModel = preferredModel?.trim() ?? "";
+  const selectedEffort = preferredEffort?.trim().toLowerCase() ?? "";
+  if (selectedModel || selectedEffort || !cliEntry) return { selectedModel, selectedEffort };
+  if (nativeCodex(cliEntry)) return { selectedModel, selectedEffort };
   return {
-    ...projected,
-    modelEffortLevels: {},
-    effortLevels: caps.effortLevels,
-    defaultEffort: caps.currentEffort || cli.defaultEffort,
+    selectedModel: cliEntry.defaultModel,
+    selectedEffort: defaultModelEffort(cliEntry, cliEntry.defaultModel),
   };
 }
 
@@ -108,42 +63,6 @@ export function resolveCliSelection(
     selectedCli: nextCli,
     ...resolveSelectedModelAndEffort(cliEntry, session?.model, session?.effort),
   };
-}
-
-export function isAutomaticModel(model?: string) {
-  return !model || model === "auto";
-}
-
-export function matchesActiveModel(selected?: string, current?: string) {
-  return !current || isAutomaticModel(selected) || current === selected;
-}
-
-export function runtimeModel(cli: CLIRuntimeInfo | undefined, selected: string): string {
-  if (isAutomaticModel(selected)) return cli?.defaultModel || selected;
-  return selected;
-}
-
-export function resolveModelEffortLevels(
-  cliEntry: CLIRuntimeInfo | undefined,
-  model: string
-): readonly string[] {
-  if (!cliEntry) return [];
-  const activeModel = model || cliEntry.defaultModel;
-  if (Object.hasOwn(cliEntry.modelEffortLevels, activeModel)) {
-    return cliEntry.modelEffortLevels[activeModel] ?? [];
-  }
-  return cliEntry.effortLevels;
-}
-
-export function resolveEffortForModel(
-  cliEntry: CLIRuntimeInfo | undefined,
-  model: string,
-  currentEffort: string
-): string {
-  const allowed = resolveModelEffortLevels(cliEntry, model);
-  if (allowed.length === 0) return "";
-  if (currentEffort && allowed.includes(currentEffort)) return currentEffort;
-  return "";
 }
 
 export function isSessionCliLocked(
@@ -187,4 +106,31 @@ export function newDraftRuntime(
   if (project && hasTool(project.coordinatorCli)) return project.coordinatorCli;
   if (hasTool(state.selectedCli)) return state.selectedCli;
   return ready[0]?.id ?? state.selectedCli;
+}
+
+type ModelChoice =
+  | { readonly kind: "nav.setModel"; readonly model: string }
+  | { readonly kind: "nav.setEffort"; readonly effort: string };
+
+export function nextModelSelection(
+  state: Pick<
+    StaveState,
+    "selectedModel" | "selectedCli" | "selectedEffort" | "activeSessionId" | "sessions" | "clis"
+  >,
+  intent: ModelChoice
+) {
+  let model = state.selectedModel;
+  if (intent.kind === "nav.setModel") model = intent.model;
+  const session = state.sessions.find((s) => s.id === state.activeSessionId);
+  const cliEntry = sessionRuntime(
+    state.clis.find((c) => c.id === state.selectedCli),
+    session,
+    model
+  );
+  let effort = "";
+  if (intent.kind === "nav.setEffort") effort = intent.effort;
+  if (intent.kind === "nav.setModel" && !isAutomaticModel(model))
+    effort = resolveEffortForModel(cliEntry, model, state.selectedEffort);
+  if (!isModelSelectionAvailable(cliEntry, model, effort)) return;
+  return { selectedModel: model, selectedEffort: effort };
 }

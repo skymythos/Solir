@@ -20,6 +20,8 @@ import { TurnActivityDisclosure } from "./TurnActivityDisclosure";
 import { replacesTool, useThreadApproval } from "../portal/ThreadApproval";
 import { ComposerPortalDock } from "../portal/ComposerPortalDock";
 import { SelectionQuotePopover } from "../SelectionQuotePopover";
+import { threadAnchors, useProjectThreads } from "./useProjectThreads";
+import { ThreadCards } from "./ThreadCards";
 import { ChatEmptyStage } from "./ChatEmptyStage";
 import { ConversationTimelineRail } from "./ConversationTimelineRail";
 
@@ -132,6 +134,7 @@ function ChatConversationBody({
     return find?.hits[find.index]?.blockId;
   });
   const waiting = useConversationHistory(activeSessionId);
+  const threads = useProjectThreads();
 
   if (descriptors.length === 0 && !isStreaming) {
     return (
@@ -152,6 +155,7 @@ function ChatConversationBody({
     turnDurationMsByTurnId
   );
 
+  const cards = threadAnchors(threads, descriptors, displayNodes);
   return (
     <div key={activeSessionId} className="solir-chat-stage relative flex min-h-0 flex-1 flex-col">
       <ConversationFindBar viewport={viewportRef} />
@@ -170,6 +174,7 @@ function ChatConversationBody({
             renderItem={(node) => (
               <>
                 {renderDisplayNode(node, detailMode, match)}
+                <ThreadCards rows={cards.get(resolveDisplayNodeKey(node))} />
                 {node === displayNodes.at(-1) && row}
               </>
             )}

@@ -46,7 +46,10 @@ import {
   EnvironmentDetails,
 } from "../conversation/SummaryActivity";
 
-export function SessionOverviewCard({ onNavigate }: { readonly onNavigate?: () => void } = {}) {
+export function SessionOverviewCard({
+  onNavigate,
+  embedded,
+}: { readonly onNavigate?: () => void; readonly embedded?: boolean } = {}) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const approvalsById = useSlice((s) => s.approvalsById);
@@ -80,14 +83,16 @@ export function SessionOverviewCard({ onNavigate }: { readonly onNavigate?: () =
           onApprovals={() => openTab("tasks")}
           onPlugins={() => void dispatch({ kind: "nav.setTab", tab: "market" })}
         />
-        <button
-          type="button"
-          aria-label={t("common.close")}
-          className="grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
-          onClick={() => void dispatch({ kind: "ui.toggleSummary", open: false })}
-        >
-          <X className="size-3.5" />
-        </button>
+        {!embedded && (
+          <button
+            type="button"
+            aria-label={t("common.close")}
+            className="grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+            onClick={() => void dispatch({ kind: "ui.toggleSummary", open: false })}
+          >
+            <X className="size-3.5" />
+          </button>
+        )}
       </div>
       <div className="solir-thin-scroll min-h-0 flex-1 overflow-y-auto">
         <SummaryPlan />

@@ -92,7 +92,9 @@ export function SummaryPlan() {
 }
 
 export function SummaryAgents() {
-  const agents = useSlice((s) => s.subagentsBySession[s.activeSessionId]);
+  const agents = useSlice((s) => s.subagentsBySession[s.activeSessionId])?.filter(
+    (agent) => !agent.proposal
+  );
   if (!agents?.length) return null;
   return (
     <div className="px-2 pb-2">

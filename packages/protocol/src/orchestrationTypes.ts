@@ -47,6 +47,14 @@ export interface QueuedMessageItem {
 }
 
 export interface SubagentActivityItem {
+  readonly proposal?: {
+    readonly requestRunId: string;
+    readonly childRunId: string;
+    readonly effort: string;
+    readonly useWorktree: boolean;
+    readonly targetSessionId: string;
+    readonly epoch: number;
+  };
   readonly permission?: AgentPermission;
   readonly changedFiles?: readonly string[];
   readonly runId?: string;

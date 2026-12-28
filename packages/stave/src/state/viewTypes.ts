@@ -1,6 +1,7 @@
 import type { DocumentCollection, FileDocument } from "../types/fileDocument";
 import type { BrowserBoundsRect } from "../types/browser";
 import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../types/workspace";
+import type { ProjectThreadView } from "../types/threadPanel";
 import type { PendingAttachment } from "../types/composer";
 import type { ChatSend } from "../types/values";
 import type { ComposerQuote, StorageModule } from "@solir/native-spec";
@@ -67,7 +68,7 @@ export type FileClose = {
   readonly viewKey: string;
 };
 
-export type WorkspaceMode = "read" | "write" | "discuss" | "coordinate";
+export type WorkspaceMode = "read" | "write" | "discuss" | "coordinate" | "propose";
 
 export interface ComposerReview {
   readonly id: string;
@@ -105,6 +106,7 @@ export type Prediction =
   | { readonly status: "dismissed"; readonly target: string; readonly runId: string };
 
 export interface ComposerView {
+  readonly projectThreads: ProjectThreadView;
   readonly composerMode: WorkspaceMode;
   readonly composerRoleId: string;
   readonly composerSending: boolean;

@@ -1,5 +1,5 @@
 import { turnStatus } from "@solir/protocol";
-import { supportsAgentFeature } from "@solir/stave";
+import { matchesRunningModel, supportsAgentFeature } from "@solir/stave";
 import { useState } from "react";
 import { ArrowRight, ListOrdered, Paperclip, Share, Check, ChevronDown } from "lucide-react";
 import type { QueuedMessageItem } from "@solir/protocol";
@@ -140,7 +140,7 @@ export function FollowUpMode() {
   const dispatch = useDispatch();
   const mode = useSlice((s) => s.followUpQueueMode);
   const [open, setOpen] = useState(false);
-  const steer = useSlice((s) => supportsAgentFeature(s, "steer"));
+  const steer = useSlice((s) => supportsAgentFeature(s, "steer") && matchesRunningModel(s));
   if (!steer)
     return (
       <span

@@ -6,7 +6,7 @@ import { isClefRpcError } from "../clef/errors";
 import { sendWithReceipt, rollbackRejected } from "./sendReceipt";
 import { inspectSend, validateReview } from "./sendReview";
 import { uploadForSend } from "./composerController";
-import { buildSendRequest, clearSentDraft } from "./sendDraft";
+import { assertTargetModel, buildSendRequest, clearSentDraft } from "./sendDraft";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { resolveComposerSession } from "./connectorSendHelper";
 import { stopSession } from "./sessionThreadHelpers";
@@ -58,6 +58,7 @@ async function handleChatSend(ctx: ControllerContext, intent: Send, confirmation
   const initial = ctx.store.getState();
   const { request, useComposer } = buildSendRequest(initial, intent);
   if (!needsDispatch(initial, intent, useComposer, confirmation)) return;
+  assertTargetModel(ctx, intent.sessionId, request, useComposer);
   let draftKey = initial.sessionViewKey;
   if (useComposer)
     updateSessionView(ctx.store, draftKey, () => ({ composerSending: true, composerReview: null }));
@@ -109,6 +110,7 @@ async function submitSend(
       request.attachments = [...initial.composerReview.attachments];
     else if (useComposer)
       request.attachments = await uploadForSend(ctx, initial, sessionId, request.attachments);
+    assertTargetModel(ctx, sessionId, request, useComposer);
     const userBlock: StreamBlock = {
       id: blockId,
       sessionId,

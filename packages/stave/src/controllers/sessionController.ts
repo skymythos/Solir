@@ -92,6 +92,13 @@ function resolveBootstrapCliPatch(
   nextProjectId: string | null
 ): Partial<CliSelectionPatch> {
   const activeSess = parsed.sessions.find((s) => s.id === nextSessionId);
+  if (
+    activeSess &&
+    nextSessionId === current.activeSessionId &&
+    nextProjectId === current.activeProjectId &&
+    parsed.clis.some((cli) => cli.id === current.selectedCli && cli.found && cli.enabled)
+  )
+    return {};
   if (activeSess?.cli) {
     return resolveCliSelection(parsed.clis, activeSess.cli, activeSess) ?? {};
   }

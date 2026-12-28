@@ -83,6 +83,7 @@ export interface StaveState
     StaveExtensibilityState,
     StaveRemoteAndDelightState,
     StaveWorkspaceOpsState {
+  readonly embeddedProjectThread?: boolean;
   readonly sideClose?: {
     readonly token: string;
     readonly viewKey: string;

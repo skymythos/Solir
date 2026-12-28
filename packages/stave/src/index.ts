@@ -63,11 +63,7 @@ export type { BrowserPageAction } from "./types/browserActions";
 export { rankShortcuts } from "./state/workspaceShortcuts";
 export type { ShortcutPreferences } from "./state/viewTypes";
 export type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "./types/workspace";
-export {
-  projectMainSession,
-  panelKeyForSession,
-  linkedWorkspaceSource,
-} from "./state/projectSessions";
+export { panelKeyForSession, linkedWorkspaceSource } from "./state/projectSessions";
 export { panelWidth, PANEL_LIMITS } from "./state/panelStorage";
 export {
   activeTerminal,
@@ -87,6 +83,14 @@ export {
   type AttributionRead,
 } from "./types/fileDocument";
 export * from "./state/sessionOverview";
+export * from "./state/projectThreads";
+export {
+  type ProjectPane,
+  localProjectMain,
+  projectMainSession,
+  projectChild,
+  visibleProjectThreadId,
+} from "./types/threadPanel";
 export {
   hasPredictionRuntime,
   predictionTarget,
@@ -98,12 +102,15 @@ export * from "./types/fileViewers";
 export { toolSession } from "./state/toolWorkspace";
 export { deriveSessionContextUsage, resolveContextWindowLimit } from "./state/contextUsage";
 export {
-  isSessionCliLocked,
+  matchesRunningModel,
+  isModelSelectionAvailable,
+  defaultModelEffort,
+  resolveEffortForModel,
   resolveModelEffortLevels,
   sessionRuntime,
-  threadRuntimeIds,
   runtimeModel,
-} from "./state/cliSelection";
+} from "./types/runtimeModels";
+export { threadRuntimeIds, isSessionCliLocked } from "./state/cliSelection";
 export {
   applyDictationDictionary,
   formatAppshotDraftSeed,

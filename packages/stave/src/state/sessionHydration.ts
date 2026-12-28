@@ -1,5 +1,6 @@
 import type { BlockStructuralDescriptor, StreamBlock } from "@solir/protocol";
 import type { StaveState } from "./types";
+import { visibleProjectThreadId } from "../types/threadPanel";
 import { visibleSideChatId } from "./sessionView";
 
 export const MAX_HYDRATED_PASSIVE_SESSIONS = 5;
@@ -30,6 +31,8 @@ export function collectActiveSetSessionIds(
   if (state.activeSessionId) active.add(state.activeSessionId);
   const side = visibleSideChatId(state);
   if (side) active.add(side);
+  const thread = visibleProjectThreadId(state);
+  if (thread) active.add(thread);
   if (extraActiveSessionId) active.add(extraActiveSessionId);
   for (const session of state.sessions) {
     if (session.pinned && !session.archived) active.add(session.id);

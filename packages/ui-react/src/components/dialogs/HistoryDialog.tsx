@@ -11,6 +11,7 @@ import {
   DialogFooter,
 } from "../ui/dialog";
 import { Button } from "../ui/button";
+import { RetryModel } from "../ComposerDockChrome";
 import { CopyButton } from "../CopyButton";
 import { messageExcerpt } from "../../lib/quoteFormatting";
 import { CheckHistoryReceipt, useRevisionStatus } from "../SentMessageEditor";
@@ -21,7 +22,11 @@ type Action = StaveState["historyActions"][string];
 
 export function HistoryDialog() {
   const dispatch = useDispatch();
-  const item = useSlice((s) => s.historyActions[s.activeSessionId]);
+  const item = useSlice((s) => {
+    const action = s.historyActions[s.activeSessionId];
+    if (s.embeddedProjectThread && action?.mode === "fork") return;
+    return action;
+  });
   const missing = useSlice(
     (s) =>
       !!item &&
@@ -214,6 +219,7 @@ function RetryOptions({
         </p>
         <CopyButton content={item.text} />
       </div>
+      <RetryModel retry={item.mode === "retry"} disabled={disabled} obsolete={obsolete} />
       <DialogFooter>
         <Button variant="ghost" type="button" onClick={cancel} disabled={item.pending}>
           {t("history.cancel")}

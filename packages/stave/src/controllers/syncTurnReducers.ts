@@ -11,7 +11,7 @@ import {
   type SessionSummary,
   type SyncDelta,
 } from "@solir/protocol";
-import { visibleSideChatId } from "../state/sessionView";
+import { visibleConversation } from "../state/sessionView";
 import { sessionUpdated } from "./sessionPurgeState";
 import { mapSession, mapContextUsage, mapRateLimitHitNotice } from "../clef/mappers";
 import { evictSessionBlocksPatch } from "../state/sessionHydration";
@@ -183,12 +183,7 @@ export function applyRateLimitHit(state: StaveState, delta: SyncDelta): Partial<
 }
 
 function completedSideChat(state: StaveState, sid: string) {
-  if (
-    sid === state.activeSessionId ||
-    sid === visibleSideChatId(state) ||
-    state.unreadBySession[sid]
-  )
-    return {};
+  if (visibleConversation(state, sid) || state.unreadBySession[sid]) return {};
   if (!state.sessions.some((row) => row.id === sid && row.sideChat && !row.archived)) return {};
   return { unreadBySession: { ...state.unreadBySession, [sid]: 1 } };
 }

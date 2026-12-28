@@ -10,6 +10,7 @@ import { A2uiSurfaceHub } from "../controllers/a2uiSurfaceHub";
 import { createApprovalHandlers } from "../controllers/approvalController";
 import { createAnnotationBatchSender } from "../controllers/browserAnnotationSend";
 import { createBrowserSlotController } from "../controllers/browserSlotController";
+import { projectThreadHandlers } from "./projectThreadActions";
 import { createChatHandlers } from "../controllers/chatController";
 import { createComposerHandlers } from "../controllers/composerController";
 import { createConnectorHandlers } from "../controllers/connectorController";
@@ -93,6 +94,7 @@ function buildObjectGraphRegistry(
 ): ParsedIntentRegistry {
   return {
     ...createSessionHandlers(ctx),
+    ...projectThreadHandlers(ctx),
     ...extra.chatHandlers,
     ...extra.portalHandlers,
     ...createComposerHandlers(ctx),

@@ -65,6 +65,21 @@ function buildTestBootstrapSessions(includeProjectThreads: boolean) {
       toolId: "codex",
       model: "o4-mini",
       effort: "low",
+      agentCapabilities: {
+        currentModel: "o4-mini",
+        modelOptions: [
+          { model: "o4-mini", effortLevels: ["low", "medium"], defaultEffort: "low" },
+          { model: "worker", effortLevels: ["high", "xhigh"], defaultEffort: "high" },
+        ],
+      },
+      latestRun: {
+        sessionId: "sess-child-codex",
+        runId: "running",
+        status: "running",
+        toolId: "codex",
+        model: "o4-mini",
+        effort: "low",
+      },
       eventCount: 2,
       updatedAt: "2026-12-11T00:01:00Z",
     },
@@ -297,6 +312,82 @@ function makeCliEnv(opts?: { readonly includeProjectThreads?: boolean }) {
 }
 
 describe("Stave CLI selection, effort consistency, & session lock", () => {
+  it("keeps simultaneous project and side thread choices local and ignores stale panel events", async ({
+    onTestFinished,
+  }) => {
+    const graph = createObjectGraph(makeCliEnv({ includeProjectThreads: true }));
+    onTestFinished(() => graph.dispose());
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "project.select", projectId: "proj-agy" });
+    const viewKey = graph.getState().sessionViewKey;
+    const id = "sess-child-codex";
+    const panel = { kind: "project.threads", pane: "threads", id, viewKey } as const;
+    await dispatch(panel);
+    const child = graph.sideChat?.(id);
+    if (!child) throw new Error("Worker panel missing");
+    await child.dispatcher.dispatch({ kind: "nav.setModel", model: "worker" });
+    await child.dispatcher.dispatch({ kind: "nav.setEffort", effort: "xhigh" });
+    await dispatch({ kind: "nav.setModel", model: "gemini-4-carbon" });
+    expect(graph.getState()).toMatchObject({
+      activeSessionId: "sess-main-agy",
+      selectedCli: "agy",
+      selectedModel: "gemini-4-carbon",
+      selectedEffort: "high",
+    });
+    await dispatch({ kind: "project.threads", pane: "overview", viewKey });
+    await child.dispatcher.dispatch({ kind: "nav.setModel", model: "auto" });
+    await dispatch(panel);
+    expect(graph.sideChat?.(id)?.getState()).toMatchObject({
+      activeSessionId: id,
+      selectedCli: "codex",
+      selectedModel: "worker",
+      selectedEffort: "xhigh",
+    });
+  });
+
+  it("changes the next worker model and effort together without changing a running turn", async ({
+    onTestFinished,
+  }) => {
+    const graph = createObjectGraph(makeCliEnv({ includeProjectThreads: true }));
+    onTestFinished(() => graph.dispose());
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "project.select", projectId: "proj-agy" });
+    const worker = { kind: "session.select", sessionId: "sess-child-codex" } as const;
+    await dispatch(worker);
+    const changes: string[][] = [];
+    const unsubscribe = graph.subscribe((state) => {
+      changes.push([state.selectedModel, state.selectedEffort]);
+    });
+    await dispatch({ kind: "nav.setModel", model: "worker" });
+    unsubscribe();
+    expect(changes).toEqual([["worker", ""]]);
+    await dispatch({ kind: "nav.setEffort", effort: "xhigh" });
+    await dispatch({ kind: "nav.setModel", model: "gpt-5.3-codex" });
+    await dispatch({ kind: "nav.setEffort", effort: "low" });
+    expect(graph.getState()).toMatchObject({ selectedModel: "worker", selectedEffort: "xhigh" });
+    await dispatch({ kind: "session.select", sessionId: "sess-main-agy" });
+    expect(graph.getState()).toMatchObject({
+      selectedModel: "gemini-4-neon",
+      selectedEffort: "high",
+    });
+    await dispatch(worker);
+    expect(graph.getState()).toMatchObject({
+      selectedCli: "codex",
+      selectedModel: "worker",
+      selectedEffort: "xhigh",
+    });
+    await dispatch({ kind: "nav.setModel", model: "auto" });
+    expect(graph.getState()).toMatchObject({
+      selectedCli: "codex",
+      selectedModel: "auto",
+      selectedEffort: "",
+    });
+    const active = graph.getState().sessions.find((s) => s.id === worker.sessionId);
+    expect(active?.latestRun).toMatchObject({ status: "running", model: "o4-mini", effort: "low" });
+  });
+
   it("syncs the project runtime and resets incompatible efforts on model switch", async () => {
     const graph = createObjectGraph(makeCliEnv());
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });

@@ -5,7 +5,7 @@ import {
   type CLIRuntimeInfo,
   type SessionSummary,
 } from "@solir/protocol";
-import { matchesActiveModel } from "./cliSelection";
+import { matchesActiveModel } from "../types/runtimeModels";
 import { supportsAgentFeature } from "./conversationSelectors";
 import type { StaveState } from "./types";
 

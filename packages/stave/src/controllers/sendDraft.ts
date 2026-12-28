@@ -1,3 +1,7 @@
+import type { SessionSummary } from "@solir/protocol";
+import { modelAvailable } from "../types/runtimeModels";
+import { parseNonEmptyTrimmed } from "../types/values";
+import type { ControllerContext } from "./types";
 import { allowNativePrediction } from "../state/promptPrediction";
 import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { optimisticUserBlockId } from "./userBlockReconcile";
@@ -16,9 +20,9 @@ export function formatPromptWithQuote(
   return `${quotedLines}\n\n${prompt}`;
 }
 
-function sendRuntime(state: StaveState, sessionId: string) {
+function sendRuntime(state: StaveState, sessionId: string, useSelection = true) {
   const target = state.sessions.find((s) => s.id === sessionId);
-  if (sessionId !== state.activeSessionId)
+  if (!useSelection || sessionId !== state.activeSessionId)
     return {
       model: target?.model ?? "",
       effort: target?.effort ?? "",
@@ -106,4 +110,53 @@ export function rollbackSend(store: StaveStoreApi, sessionId: string, key: strin
       },
     };
   });
+}
+
+export function assertTargetModel(
+  ctx: ControllerContext,
+  sessionId: string,
+  request: Pick<ReturnType<typeof buildSendRequest>["request"], "toolId" | "model" | "effort">,
+  composer: boolean
+) {
+  if (composer && !modelAvailable(ctx.store.getState(), sessionId, request.toolId, request))
+    throw new Error(ctx.i18n.t("web:composer.modelUnavailable"));
+}
+
+function revisionMode(s: StaveState, session: SessionSummary) {
+  if (!session.projectId) return "discuss";
+  const mode = s.composerMode;
+  if (mode === "coordinate" || mode === "propose") return "read";
+  if (mode === "write" && !session.worktreePath) return "read";
+  return mode;
+}
+export function revisionRequest(
+  s: StaveState,
+  item: StaveState["historyActions"][string],
+  session: SessionSummary
+) {
+  const toolId = parseNonEmptyTrimmed(session.cli);
+  if (!toolId) throw new Error("Missing session runtime");
+  const { model, effort } = sendRuntime(
+    s,
+    session.id,
+    item.mode === "retry" && s.selectedCli === toolId
+  );
+  return {
+    prompt: item.text.trim(),
+    allowPrediction: allowNativePrediction(s, toolId),
+    toolId,
+    model,
+    effort,
+    attachments: [...(s.blocksById[item.blockId]?.meta?.attachments ?? [])],
+    attachmentNames: [...(s.blocksById[item.blockId]?.meta?.attachmentNames ?? [])],
+    mountedSkills: [],
+    mountedMcps: [],
+    collaborationMode: s.collaborationMode,
+    workspaceMode: revisionMode(s, session),
+    agentProfileId: session.agentProfileId,
+    expectedRevision: item.revision,
+    replaceBlockId: item.blockId,
+    replaceEventSeq: BigInt(item.eventSeq),
+    keepResponses: item.mode === "retry",
+  };
 }

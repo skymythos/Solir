@@ -1,5 +1,6 @@
 import { EMPTY_LIBRARY } from "./browserLibrary";
 import { DEFAULT_SHORTCUTS } from "./workspaceShortcuts";
+import type { ProjectThreadView } from "../types/threadPanel";
 import type { SessionView, WorkspaceMode } from "./viewTypes";
 import type { PendingAttachment } from "../types/composer";
 
@@ -25,8 +26,11 @@ export const INITIAL_WORKSPACE_STATE = {
   worktreeBusy: false,
 };
 
+const initialThreads: ProjectThreadView = { pane: "threads", selectedId: "", choices: {} };
+
 export function initialDrafts() {
   return {
+    projectThreads: initialThreads,
     composerMode: "read" as WorkspaceMode,
     composerRoleId: "",
     composerSending: false,

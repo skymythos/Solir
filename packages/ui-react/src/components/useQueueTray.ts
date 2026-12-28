@@ -27,11 +27,16 @@ function buildSwappedIds(items: readonly QueuedMessageItem[], index: number, del
 export function useQueueTray() {
   const dispatch = useDispatch();
   const sessionId = useSlice((s) => s.activeSessionId);
-  const canOpenSide = useSlice((s) =>
-    s.sessions.some(
-      (item) =>
-        item.id === sessionId && !item.sideChat && !item.sshHostId && item.executionEnv !== "remote"
-    )
+  const canOpenSide = useSlice(
+    (s) =>
+      !s.embeddedProjectThread &&
+      s.sessions.some(
+        (item) =>
+          item.id === sessionId &&
+          !item.sideChat &&
+          !item.sshHostId &&
+          item.executionEnv !== "remote"
+      )
   );
   const items = useSlice((s) => s.queuedBySession[s.activeSessionId] ?? EMPTY_QUEUE);
   const steer = useSlice((s) => supportsAgentFeature(s, "steer"));
@@ -64,6 +69,8 @@ export function useQueueTray() {
         (steer &&
           Boolean(expectedRunId) &&
           item.runId === expectedRunId &&
+          item.model === run?.model &&
+          item.effort === run.effort &&
           !item.attachments.length)),
     setEditDraft,
     clearEdit,

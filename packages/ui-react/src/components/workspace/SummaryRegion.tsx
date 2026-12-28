@@ -1,11 +1,15 @@
 import { useSyncExternalStore } from "react";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
+import { ProjectThreadPanel } from "../conversation/ProjectThreadPanel";
 import { SessionOverviewCard } from "./SessionOverviewCard";
+import { localProjectMain, PANEL_LIMITS } from "@solir/stave";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { PanelResizeHandle } from "../PanelResizeHandle";
 
 const minimumDockHeight = 260;
+const projectListWidth = 360;
+const projectDetailWidth = 420;
 
 function onResize(listener: () => void) {
   window.addEventListener("resize", listener);
@@ -34,10 +38,31 @@ function useAvailableWidth() {
   };
 }
 
+function SummaryBody({
+  onNavigate,
+  compact,
+}: {
+  readonly onNavigate: () => void;
+  readonly compact?: boolean;
+}) {
+  const main = useSlice(localProjectMain);
+  if (!main) return <SessionOverviewCard onNavigate={onNavigate} />;
+  return (
+    <ProjectThreadPanel onNavigate={onNavigate} compact={compact}>
+      <SessionOverviewCard onNavigate={onNavigate} embedded />
+    </ProjectThreadPanel>
+  );
+}
+
 function VisibleSummary() {
   const dispatch = useDispatch();
   const { t } = useI18n();
-  const width = useSlice((s) => s.summaryWidth);
+  const width = useSlice((s) => {
+    if (s.summaryWidth !== PANEL_LIMITS.summary.initial || !localProjectMain(s))
+      return s.summaryWidth;
+    if (s.projectThreads.selectedId) return projectDetailWidth;
+    return projectListWidth;
+  });
   const { max, canDockWithTools } = useAvailableWidth();
   const close = () => void dispatch({ kind: "ui.toggleSummary", open: false });
   const navigate = () => {
@@ -56,7 +81,7 @@ function VisibleSummary() {
         }}
       >
         <PanelResizeHandle side="summary" width={Math.min(width, max)} />
-        <SessionOverviewCard onNavigate={navigate} />
+        <SummaryBody onNavigate={navigate} />
       </aside>
     );
   return (
@@ -72,7 +97,7 @@ function VisibleSummary() {
         className="top-0 right-0 left-auto h-dvh w-[min(100vw,22rem)] max-w-full translate-x-0 translate-y-0 overflow-hidden rounded-none p-0 sm:rounded-l-2xl"
       >
         <DialogTitle className="sr-only">{t("activity.summary")}</DialogTitle>
-        <SessionOverviewCard onNavigate={close} />
+        <SummaryBody onNavigate={close} compact />
       </DialogContent>
     </Dialog>
   );

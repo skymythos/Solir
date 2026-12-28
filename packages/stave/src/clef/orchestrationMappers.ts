@@ -137,6 +137,14 @@ export function mapSubagentActivity(pb: SubagentActivity): SubagentActivityItem 
   return {
     id: pb.id,
     parentSessionId: pb.parentSessionId,
+    proposal: pb.proposal && {
+      requestRunId: pb.proposal.requestRunId,
+      childRunId: pb.proposal.childRunId,
+      effort: pb.proposal.effort,
+      useWorktree: pb.proposal.useWorktree,
+      targetSessionId: pb.proposal.targetSessionId,
+      epoch: Number(pb.proposal.epoch),
+    },
     childSessionId: pb.childSessionId,
     role: pb.role,
     toolId: pb.toolId,
@@ -157,12 +165,8 @@ export function mapSubagentActivity(pb: SubagentActivity): SubagentActivityItem 
   };
 }
 
-function mapPlanStep(pb: PlanStep): PlanStepItem {
-  return {
-    id: pb.id,
-    title: pb.title,
-    status: PLAN_STEP_STATUS_MAP[pb.status] ?? "pending",
-  };
+function mapPlanStep({ id, title, status }: PlanStep): PlanStepItem {
+  return { id, title, status: PLAN_STEP_STATUS_MAP[status] ?? "pending" };
 }
 
 export function mapPlanGoal(pb: PlanGoalState): PlanGoalSnapshot {

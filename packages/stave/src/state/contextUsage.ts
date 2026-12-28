@@ -1,5 +1,5 @@
 import type { CLIRuntimeInfo, SessionContextUsage } from "@solir/protocol";
-import { isAutomaticModel, runtimeModel, sessionRuntime } from "./cliSelection";
+import { isAutomaticModel, runtimeModel, sessionRuntime } from "../types/runtimeModels";
 import type { StaveState } from "./types";
 
 const CLI_DEFAULT_WINDOWS: Readonly<Record<string, number>> = {

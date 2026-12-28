@@ -1,6 +1,5 @@
-import { allowNativePrediction } from "../state/promptPrediction";
+import { assertTargetModel, revisionRequest } from "./sendDraft";
 import type { SessionSummary, StreamBlock } from "@solir/protocol";
-import { parseNonEmptyTrimmed } from "../types/values";
 import type { ParsedIntentByKind } from "../intents/parseTypes";
 import type { HistoryAction } from "../state/historyAction";
 import type { StaveState } from "../state/types";
@@ -212,36 +211,6 @@ function copyToFollowUp(ctx: ControllerContext, item: HistoryAction) {
   replaceHistoryAction(ctx, item);
 }
 
-function revisionMode(s: StaveState, session: SessionSummary) {
-  let workspaceMode = s.composerMode;
-  if (!session.projectId) workspaceMode = "discuss";
-  if (workspaceMode === "coordinate" || (workspaceMode === "write" && !session.worktreePath))
-    workspaceMode = "read";
-  return workspaceMode;
-}
-function revisionRequest(s: StaveState, item: HistoryAction, session: SessionSummary) {
-  const toolId = parseNonEmptyTrimmed(session.cli);
-  if (!toolId) throw new Error("Missing session runtime");
-  return {
-    prompt: item.text.trim(),
-    allowPrediction: allowNativePrediction(s, toolId),
-    toolId,
-    model: session.model ?? "",
-    effort: session.effort ?? "",
-    attachments: [...(s.blocksById[item.blockId]?.meta?.attachments ?? [])],
-    attachmentNames: [...(s.blocksById[item.blockId]?.meta?.attachmentNames ?? [])],
-    mountedSkills: [],
-    mountedMcps: [],
-    collaborationMode: s.collaborationMode,
-    workspaceMode: revisionMode(s, session),
-    agentProfileId: session.agentProfileId,
-    expectedRevision: item.revision,
-    replaceBlockId: item.blockId,
-    replaceEventSeq: BigInt(item.eventSeq),
-    keepResponses: item.mode === "retry",
-  };
-}
-
 function canSubmit(s: StaveState, item: HistoryAction) {
   const sid = item.sessionId;
   return (
@@ -262,7 +231,9 @@ async function revise(ctx: ControllerContext, s: StaveState, item: HistoryAction
     return replaceHistoryAction(ctx, item, { error: "changed" });
   replaceHistoryAction(ctx, item, { pending: true, error: undefined });
   try {
-    await sendWithReceipt(ctx, sid, item.id, revisionRequest(s, item, target));
+    const request = revisionRequest(s, item, target);
+    assertTargetModel(ctx, sid, request, item.mode === "retry");
+    await sendWithReceipt(ctx, sid, item.id, request);
     await confirmHistoryReceipt(ctx, item);
   } catch (err) {
     let error: HistoryAction["error"] = "failed";

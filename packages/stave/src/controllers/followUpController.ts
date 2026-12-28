@@ -10,6 +10,7 @@ import {
   SessionSteerResponseSchema,
 } from "@solir/protocol";
 import { mapQueuedMessage, toPbQueueMutationKind } from "../clef/orchestrationMappers";
+import { matchesRunningModel, modelAvailable } from "../types/runtimeModels";
 import { updateSessionView } from "../state/sessionView";
 import { uploadForSend } from "./composerController";
 import { attachmentNames, clearSentDraft, formatPromptWithQuote } from "./sendDraft";
@@ -46,6 +47,10 @@ export async function handleSessionSteer(
   let prompt: string = intent.prompt;
   if (fromComposer) prompt = formatPromptWithQuote(prompt, sent.composerQuote);
   if (intent.fromComposer && !fromComposer) return;
+  if (fromComposer && !matchesRunningModel(sent)) {
+    ctx.showToast(ctx.i18n.t("web:threads.queueModel"));
+    return;
+  }
   await followUpRequest(ctx, fromComposer, "Failed to steer session", async () => {
     const res = await ctx.clef.call({
       op: ClefOp.SESSION_STEER,
@@ -92,7 +97,11 @@ export async function handleSessionQueueUpsert(
   await followUpRequest(ctx, fromComposer, "Failed to update session queue", async () => {
     if (fromComposer) attachments = await uploadForSend(ctx, sent, intent.sessionId, attachments);
     const followUp = followUpContext(sent, fromComposer && intent.expectedRunId);
-    const before = ctx.store.getState().queuedBySession[intent.sessionId];
+    const current = ctx.store.getState();
+    const pair = { model: intent.model ?? "", effort: intent.effort ?? "" };
+    if (fromComposer && !modelAvailable(current, intent.sessionId, sent.selectedCli, pair))
+      throw new Error(ctx.i18n.t("web:composer.modelUnavailable"));
+    const before = current.queuedBySession[intent.sessionId];
     const res = await ctx.clef.call({
       op: ClefOp.SESSION_QUEUE_UPSERT,
       reqSchema: SessionQueueUpsertRequestSchema,
@@ -102,8 +111,7 @@ export async function handleSessionQueueUpsert(
         mutation: toPbQueueMutationKind(intent.mutation),
         itemId: intent.itemId ?? "",
         prompt,
-        model: intent.model ?? "",
-        effort: intent.effort ?? "",
+        ...pair,
         attachments,
         attachmentNames: names,
         orderedIds: [...(intent.orderedIds ?? [])],

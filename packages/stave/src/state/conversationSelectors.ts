@@ -1,5 +1,5 @@
 import { goalStatus, turnStatus, CapabilityMode, type AgentCapabilities } from "@solir/protocol";
-import { matchesActiveModel } from "./cliSelection";
+import { matchesActiveModel } from "../types/runtimeModels";
 import type { StaveState } from "./types";
 import { resolvedTargetEnv } from "./connectorSelectors";
 

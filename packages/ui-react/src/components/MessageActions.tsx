@@ -42,7 +42,9 @@ function ViewTurn({ block, t }: MessageProps) {
 }
 function HistoryActions({ block, t }: MessageProps) {
   const dispatch = useDispatch();
-  const row = useSlice((s) => s.sessions.find((x) => x.id === block.sessionId));
+  const canFork = useSlice(
+    (s) => !s.embeddedProjectThread && !s.sessions.find((x) => x.id === block.sessionId)?.sideChat
+  );
   const user = block.role === "user";
   const local = useSlice((s) => {
     const session = s.sessions.find((x) => x.id === block.sessionId);
@@ -73,7 +75,7 @@ function HistoryActions({ block, t }: MessageProps) {
           <RefreshCw />
         </Button>
       )}
-      {local && !row?.sideChat && (
+      {local && canFork && (
         <Button
           type="button"
           variant="ghost"
@@ -97,6 +99,8 @@ function SideActions({
 }: MessageProps & { readonly onOpenSideChat?: () => void }) {
   const dispatch = useDispatch();
   const row = useSlice((s) => s.sessions.find((x) => x.id === block.sessionId));
+  const embedded = useSlice((s) => s.embeddedProjectThread);
+  if (embedded) return null;
   const user = block.role === "user";
   return (
     <>

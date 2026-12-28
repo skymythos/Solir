@@ -1,3 +1,4 @@
+import { localProjectMain } from "@solir/stave";
 import { commitWidth } from "@solir/protocol";
 import { DelegatedTasks } from "./DelegatedTasks";
 import { useState } from "react";
@@ -245,7 +246,9 @@ export function OrchestrationStatusStrip() {
 
   const hasPlan = Boolean(plan?.steps.length);
 
-  const nested = subagents.filter((item) => !item.runId || !item.childSessionId);
+  const nested = subagents.filter(
+    (item) => !item.proposal && (!item.runId || !item.childSessionId)
+  );
   const hasSubagents = nested.length > 0;
   if (!notice && !hasPlan && !hasSubagents) return null;
 
@@ -265,7 +268,14 @@ export function OrchestrationStatusStrip() {
 export function TaskDock() {
   const sid = useSlice((s) => s.activeSessionId);
   const subagents = useSlice((s) => s.subagentsBySession[s.activeSessionId] ?? EMPTY_SUBAGENTS);
-  const delegated = subagents.filter((item) => item.runId && item.childSessionId);
+  const main = useSlice(localProjectMain);
+  const linked = new Set(
+    subagents.filter((item) => main && item.proposal).map((item) => item.childSessionId)
+  );
+  const delegated = subagents.filter(
+    (item) =>
+      !item.proposal && item.runId && item.childSessionId && !linked.has(item.childSessionId)
+  );
   if (!delegated.length) return null;
   return <DelegatedTasks key={sid} tasks={delegated} />;
 }

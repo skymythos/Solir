@@ -2,7 +2,7 @@ import { RESET_FILE_QUERIES } from "../state/toolViews";
 import { refreshProjectFilesQuiet } from "./workspaceTree";
 import { refreshDiffQuiet, requestWorkspaceDiff } from "./workspaceOpsRefresh";
 import type { ScheduledHandle, StaveScheduler } from "../scheduler";
-import { projectMainSession } from "../state/projectSessions";
+import { projectMainSession } from "../types/threadPanel";
 import {
   ClefOp,
   CreateProjectRequestSchema,

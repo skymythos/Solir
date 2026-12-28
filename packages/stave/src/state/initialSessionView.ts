@@ -1,3 +1,4 @@
+import { localProjectMain } from "../types/threadPanel";
 import { resolveCliSelection, newDraftRuntime } from "./cliSelection";
 import { initialDrafts } from "./initialDefaults";
 import type { SessionSummary } from "@solir/protocol";
@@ -5,6 +6,7 @@ import type { PanelLayout, SessionView } from "./viewTypes";
 import type { StaveState } from "./types";
 function initialMode(state: StaveState, session?: SessionSummary) {
   if (!state.activeProjectId) return "discuss";
+  if (session && session.id === localProjectMain(state)?.id) return "propose";
   if (session?.worktreePath) return "write";
   return "read";
 }

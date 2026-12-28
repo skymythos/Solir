@@ -31,7 +31,7 @@ function EmptySideChat({
   );
 }
 
-function SideChatBody() {
+export function SideChatBody({ project }: { readonly project?: boolean } = {}) {
   const { t } = useI18n();
   const source = useSlice(
     (s) => s.sessions.find((c) => c.id === s.activeSessionId)?.parentSessionId
@@ -39,14 +39,16 @@ function SideChatBody() {
   const parent = useSlice((s) => s.sessions.find((p) => p.id === source));
   let title = t("tabs.sideChat");
   if (parent?.title) title = t("sidechat.from", { title: parent.title });
+  let hint = t("sidechat.prompt");
+  if (project) {
+    title = t("threads.list");
+    hint = t("threads.detailHint");
+  }
   const ids = useSlice((s) => s.blockIdsBySession[s.activeSessionId] ?? EMPTY);
   return (
     <>
-      <ConversationSurface
-        blockIds={ids}
-        empty={<EmptySideChat title={title} hint={t("sidechat.prompt")} />}
-      />
-      <ComposerDock side />
+      <ConversationSurface blockIds={ids} empty={<EmptySideChat title={title} hint={hint} />} />
+      <ComposerDock side project={project} />
     </>
   );
 }

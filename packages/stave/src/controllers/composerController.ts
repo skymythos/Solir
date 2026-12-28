@@ -8,7 +8,7 @@ import {
 } from "@solir/protocol";
 import { refreshProjectConfigQuiet } from "./workspaceOpsController";
 import type { PendingAttachment } from "../types/composer";
-import { editDraft, updateSessionView } from "../state/sessionView";
+import { editDraft, updateSessionView, canChangeMode } from "../state/sessionView";
 import type { ParsedIntentRegistry, ParsedIntentByKind } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
@@ -46,7 +46,7 @@ export function createComposerHandlers(ctx: ControllerContext): ComposerHandlers
   return {
     "composer.setMode": ({ mode }) => {
       const state = ctx.store.getState();
-      if (state.composerSending || state.composerReview) return;
+      if (!canChangeMode(state, mode)) return;
       ctx.store.setState({ composerMode: mode });
       if (mode === "coordinate" && state.activeProjectId)
         return refreshProjectConfigQuiet(ctx, state.activeProjectId);

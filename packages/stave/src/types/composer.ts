@@ -1,3 +1,6 @@
+import type { JsonObject } from "./json";
+import type { ProjectPane } from "./threadPanel";
+
 export const attachmentLimits = {
   fileBytes: 5 * 1024 * 1024,
   totalBytes: 10 * 1024 * 1024,
@@ -45,3 +48,46 @@ export interface PendingAttachment {
   readonly filename: string;
   readonly content: Uint8Array;
 }
+
+export type ThreadPanelAction =
+  | ({
+      readonly kind: "project.threads";
+      readonly viewKey: string;
+      readonly pane: ProjectPane;
+      readonly id?: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "project.threadOptions";
+      readonly viewKey: string;
+      readonly id?: string;
+      readonly model: string;
+      readonly effort: string;
+      readonly note?: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "project.startThreads";
+      readonly viewKey: string;
+      readonly ids: readonly string[];
+    } & JsonObject)
+  | ({
+      readonly kind: "project.returnThread";
+      readonly viewKey: string;
+      readonly id: string;
+      readonly closePanel?: boolean;
+    } & JsonObject)
+  | ({
+      readonly kind: "sidechat.close";
+      readonly token: string;
+      readonly discard: boolean;
+      readonly skip?: boolean;
+    } & JsonObject)
+  | ({ readonly kind: "sidechat.append"; readonly blockId: string } & JsonObject)
+  | ({
+      readonly kind: "sidechat.open";
+      readonly targetId?: string;
+      readonly replaceTabId?: string;
+      readonly blockId?: string;
+      readonly quote?: string;
+      readonly prompt?: string;
+      readonly queueItemId?: string;
+    } & JsonObject);

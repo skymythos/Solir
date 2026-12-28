@@ -9,7 +9,7 @@ import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 import { Textarea } from "./ui/primitives";
 import { ComposerContextStrip } from "./ComposerContextStrip";
-import { AttachmentPills } from "./ComposerControls";
+import { AttachmentPills } from "./ComposerAttachmentControls";
 import { IdeContext } from "./IdeContext";
 import { ChatNotes } from "./ChatNotes";
 import { ConversationGoal } from "./ConversationGoal";
@@ -24,9 +24,15 @@ import { ComposerSlashMenu, MountedCapabilityPills } from "./ComposerSlashMenu";
 import { usePromptPrediction, PredictionHint } from "./PromptPrediction";
 import { useComposerController } from "./useComposerController";
 
-export function ComposerDock({ side = false }: { readonly side?: boolean } = {}) {
+export function ComposerDock({
+  side = false,
+  project,
+}: { readonly side?: boolean; readonly project?: boolean } = {}) {
   const key = useSlice((s) => s.sessionViewKey);
-  return <SessionComposer key={key} side={side} />;
+  let inputId = "solir-composer-input";
+  if (side) inputId = "solir-sidechat-input";
+  if (project) inputId = "solir-project-thread-input";
+  return <SessionComposer key={key} side={side} inputId={inputId} />;
 }
 
 function ComposerSuggestions({ c }: { readonly c: ReturnType<typeof useComposerController> }) {
@@ -48,9 +54,7 @@ function ComposerSuggestions({ c }: { readonly c: ReturnType<typeof useComposerC
     </div>
   );
 }
-function SessionComposer({ side }: { readonly side: boolean }) {
-  let inputId = "solir-composer-input";
-  if (side) inputId = "solir-sidechat-input";
+function SessionComposer({ side, inputId }: { readonly side: boolean; readonly inputId: string }) {
   const { t } = useI18n();
   const c = useComposerController();
   const [formatting, setFormatting] = useState(false);

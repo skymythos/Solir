@@ -1,5 +1,7 @@
 import type { JsonObject } from "../types/json";
+import type { ThreadPanelAction } from "../types/composer";
 export type ConversationAction =
+  | ThreadPanelAction
   | ({ readonly kind: "composer.ide"; readonly enabled?: boolean } & JsonObject)
   | ({
       readonly kind: "session.notes";
@@ -125,22 +127,6 @@ export type ConversationAction =
     } & JsonObject)
   | ({ readonly kind: "review.snapshot"; readonly tabId: string } & JsonObject)
   | ({
-      readonly kind: "sidechat.close";
-      readonly token: string;
-      readonly discard: boolean;
-      readonly skip?: boolean;
-    } & JsonObject)
-  | ({ readonly kind: "sidechat.append"; readonly blockId: string } & JsonObject)
-  | ({
-      readonly kind: "sidechat.open";
-      readonly targetId?: string;
-      readonly replaceTabId?: string;
-      readonly blockId?: string;
-      readonly quote?: string;
-      readonly prompt?: string;
-      readonly queueItemId?: string;
-    } & JsonObject)
-  | ({
       readonly kind: "history.action";
       readonly action:
         | "edit"
@@ -159,7 +145,7 @@ export type ConversationAction =
   | ({ readonly kind: "project.inspect"; readonly dir: string } & JsonObject)
   | ({
       readonly kind: "composer.setMode";
-      readonly mode: "read" | "write" | "discuss" | "coordinate";
+      readonly mode: "read" | "write" | "discuss" | "coordinate" | "propose";
     } & JsonObject)
   | ({ readonly kind: "composer.setRole"; readonly agentProfileId: string } & JsonObject)
   | ({ readonly kind: "composer.cancelSend"; readonly id: string } & JsonObject)

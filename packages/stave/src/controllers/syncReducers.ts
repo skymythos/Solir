@@ -1,4 +1,4 @@
-import { visibleSideChatId, matchesWorkspace } from "../state/sessionView";
+import { visibleConversation, matchesWorkspace } from "../state/sessionView";
 import { applyWorkspaceRemoval, projectUpdated } from "./sessionPurgeState";
 import {
   ApprovalRecordSchema,
@@ -58,8 +58,7 @@ function nextUnreadForBlock(
   sessionId: string,
   isNewBlock: boolean
 ): Readonly<Record<string, number>> {
-  if (!isNewBlock || sessionId === state.activeSessionId || sessionId === visibleSideChatId(state))
-    return state.unreadBySession;
+  if (!isNewBlock || visibleConversation(state, sessionId)) return state.unreadBySession;
   return {
     ...state.unreadBySession,
     [sessionId]: (state.unreadBySession[sessionId] ?? 0) + 1,
@@ -75,11 +74,7 @@ function applyItemStarted(state: StaveState, delta: SyncDelta): Partial<StaveSta
   const streamingPatch = startedBlockPatch(state, block);
   if (!streamingPatch) return {};
   const isLoaded = Boolean(state.loadedSessionIds[block.sessionId]);
-  if (
-    !isLoaded &&
-    block.sessionId !== state.activeSessionId &&
-    block.sessionId !== visibleSideChatId(state)
-  ) {
+  if (!isLoaded && !visibleConversation(state, block.sessionId)) {
     return { ...streamingPatch, unreadBySession };
   }
   const nextIds = appendUniqueBlockId(existing, block.id);
@@ -127,12 +122,7 @@ function applyItemCompleted(state: StaveState, delta: SyncDelta): Partial<StaveS
   assertInv08StateSafety(block);
   const isLoaded = Boolean(state.loadedSessionIds[block.sessionId]);
   const hasBlock = Boolean(state.blocksById[block.id]);
-  if (
-    !hasBlock &&
-    !isLoaded &&
-    block.sessionId !== state.activeSessionId &&
-    block.sessionId !== visibleSideChatId(state)
-  ) {
+  if (!hasBlock && !isLoaded && !visibleConversation(state, block.sessionId)) {
     return {};
   }
   const existing = state.blockIdsBySession[block.sessionId] ?? [];

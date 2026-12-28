@@ -1,5 +1,5 @@
-import { Network, BookOpen, MessageSquare, PencilLine, UsersRound } from "lucide-react";
-import { isSessionCliLocked, threadRuntimeIds } from "@solir/stave";
+import { ListChecks, Network, BookOpen, MessageSquare, PencilLine, UsersRound } from "lucide-react";
+import { localProjectMain, isSessionCliLocked, threadRuntimeIds } from "@solir/stave";
 import type { CLIRuntimeInfo } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
@@ -97,6 +97,7 @@ const MODES = [
   { mode: "coordinate", key: "thread.coordinate", hint: "thread.coordinateHint", icon: Network },
   { mode: "discuss", key: "thread.discuss", hint: "thread.discussHint", icon: MessageSquare },
   { mode: "read", key: "thread.read", hint: "thread.readHint", icon: BookOpen },
+  { mode: "propose", key: "thread.propose", hint: "thread.proposeHint", icon: ListChecks },
   { mode: "write", key: "thread.write", hint: "thread.writeHint", icon: PencilLine },
 ] as const;
 
@@ -106,6 +107,7 @@ export function ModeSelect() {
   const mode = useSlice((s) => s.composerMode);
   const project = useSlice((s) => s.projects.find((p) => p.id === s.activeProjectId));
   const active = useSlice((s) => s.activeSessionId);
+  const main = useSlice(localProjectMain);
   const locked = useSlice((s) => s.composerSending || Boolean(s.composerReview));
   if (!project || project.executionEnv === "remote") return null;
   const coordinator = Boolean(active && active === project.mainSessionId);
@@ -127,6 +129,7 @@ export function ModeSelect() {
       </SelectTrigger>
       <SelectContent align="start">
         {MODES.filter((m) => {
+          if (m.mode === "propose") return Boolean(main);
           if (m.mode === "coordinate") return coordinator;
           return m.mode !== "write" || !coordinator;
         }).map(({ mode: value, key, hint, icon: Icon }) => (

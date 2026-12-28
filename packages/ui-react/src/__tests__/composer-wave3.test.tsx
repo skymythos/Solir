@@ -2,6 +2,7 @@ import {
   draftPrompt,
   supportsAgentFeature,
   imageDelivery,
+  projectThreads,
   sessionRuntime,
   runtimeModel,
 } from "@solir/stave";
@@ -53,6 +54,7 @@ import { FullModeCompactComposer } from "../components/workbench/FullModeCompact
 import { ComposerDock } from "../components/ComposerDock";
 import { ContextUsageBadge } from "../components/ContextUsageBadge";
 import { StreamBlockRow } from "../components/conversation/StreamBlockRow";
+import { ProjectThreadDetail } from "../components/conversation/ProjectThreadDetail";
 import { AppearanceSettingsSection } from "../components/settings/general/SettingsGeneralSections";
 
 afterEach(cleanup);
@@ -844,6 +846,114 @@ it("keeps unsupported typed commands in the draft and never submits them to an o
   expect(
     view.queryByText("This command is unavailable for the current agent or conversation.")
   ).toBeNull();
+});
+
+async function renderEmbeddedThread(pendingFork = false) {
+  const id = "project-worker";
+  const boot = fromBinary(BootstrapResponseSchema, encodeBootstrapReply());
+  boot.projects[0]!.mainSessionId = SESSION_ID;
+  boot.sessions.push(
+    create(SessionSchema, {
+      ...boot.sessions[0]!,
+      id,
+      parentSessionId: SESSION_ID,
+      title: "Inspect parser",
+      lastSeq: 2n,
+    })
+  );
+  const message: StreamBlock = {
+    id: "child-answer",
+    sessionId: id,
+    role: "assistant",
+    kind: "text",
+    content: "Found the parser.",
+    createdAt: "2026-12-14T00:00:00Z",
+    meta: { eventSeq: 2, turnId: "worker-turn" },
+  };
+  const blocks = { [SESSION_ID]: [], [id]: [message] };
+  const { graph, sentOps } = makeWave3Graph(blocks, false, {}, async (op) => {
+    if (op === ClefOp.SESSION_BOOTSTRAP) return toBinary(BootstrapResponseSchema, boot);
+    if (op === ClefOp.SESSION_QUEUE_LIST)
+      return toBinary(
+        SessionQueueListResponseSchema,
+        create(SessionQueueListResponseSchema, {
+          sessionId: id,
+          items: [{ sessionId: id, id: "queued", prompt: "Check errors" }],
+        })
+      );
+  });
+  afterTest(() => graph.dispose());
+  const { dispatch } = graph.dispatcher;
+  await dispatch({ kind: "session.bootstrap" });
+  if (pendingFork) {
+    await dispatch({ kind: "session.select", sessionId: id });
+    await dispatch({ kind: "history.action", action: "fork" });
+    await dispatch({ kind: "session.select", sessionId: SESSION_ID });
+  }
+  const viewKey = graph.getState().sessionViewKey;
+  await dispatch({ kind: "project.threads", viewKey, id, pane: "threads" });
+  const row = projectThreads(graph.getState()).find((r) => r.id === id);
+  if (!row) throw new Error("Missing project thread");
+  const view = render(
+    <StaveProvider graph={graph}>
+      <TooltipProvider>
+        <ProjectThreadDetail row={row} compact={false} />
+      </TooltipProvider>
+    </StaveProvider>
+  );
+  return { view, graph, id, sentOps };
+}
+
+it("keeps a pending full-chat branch dialog out of the embedded project thread", async () => {
+  const { view, sentOps, graph, id } = await renderEmbeddedThread(true);
+  expect(await view.findByTestId("solir-composer-queue-tray")).toBeTruthy();
+  expect(graph.getState().historyActions[id]?.mode).toBe("fork");
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(view.getByRole("button", { name: "Open Chat" })).toBeTruthy();
+  await act(() => graph.dispatcher.dispatch({ kind: "ui.toggleSummary", open: false }));
+  expect(view.queryByRole("button", { name: "Open Chat" })).toBeNull();
+  expect(graph.getState().historyActions[id]?.mode).toBe("fork");
+  expect(sentOps).not.toContain(ClefOp.SESSION_FORK);
+});
+
+it("keeps branch commands out of the embedded project thread and opens the same draft in full", async () => {
+  const { view, sentOps, graph, id } = await renderEmbeddedThread();
+  expect(await view.findByText("Found the parser.")).toBeTruthy();
+  expect(await view.findByTestId("solir-composer-queue-tray")).toBeTruthy();
+  expect(view.getByRole("button", { name: "Retry" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Edit" })).toBeTruthy();
+  for (const name of [
+    "Branch chat from here",
+    "Side Chat",
+    "Open in side chat",
+    "Add to main chat",
+  ])
+    expect(view.queryByRole("button", { name })).toBeNull();
+  const input = view.getByRole("textbox", { name: "Side Chat input" }) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: "/" } });
+  expect(view.getByText("/plan")).toBeTruthy();
+  expect(view.queryByText("/fork")).toBeNull();
+  expect(view.queryByText("/side")).toBeNull();
+  for (const command of [
+    "/side",
+    "/side inspect parser",
+    "/fork",
+    "/fork inspect parser",
+    "/Fork",
+  ]) {
+    fireEvent.change(input, { target: { value: command } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe(command);
+    expect(view.getByText(/This command is unavailable/)).toBeTruthy();
+    expect(view.queryByRole("dialog")).toBeNull();
+  }
+  expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
+  expect(sentOps).not.toContain(ClefOp.SESSION_FORK);
+  fireEvent.change(input, { target: { value: "Review the parser" } });
+  fireEvent.click(view.getByRole("button", { name: "Open Chat" }));
+  await waitFor(() => expect(graph.getState().activeSessionId).toBe(id));
+  expect(graph.getState().composerDraft).toBe("Review the parser");
+  expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
 });
 
 it("honors an alternative adapter and queues the alternate shortcut without native steer", async ({

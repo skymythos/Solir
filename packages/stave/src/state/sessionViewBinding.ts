@@ -1,3 +1,4 @@
+import { localProjectMain, visibleProjectThreadId } from "../types/threadPanel";
 import { visibleSideChatId } from "./sessionView";
 import { RESET_FILE_QUERIES, retainToolViews } from "./toolViews";
 import { invalidateReview } from "./reviewState";
@@ -40,6 +41,7 @@ function captureView(s: StaveState): SessionView {
   return {
     activeSessionId: s.activeSessionId,
     summaryOpen: s.summaryOpen,
+    projectThreads: s.projectThreads,
     pullRequest: s.pullRequest,
     goalBusy: s.goalBusy,
     ideEnabled: s.ideEnabled,
@@ -87,11 +89,27 @@ function captureView(s: StaveState): SessionView {
   };
 }
 
+function showProjectList(state: StaveState) {
+  return state.capabilities.viewportClass === "wide" && Boolean(localProjectMain(state));
+}
+
+function readyProjectView(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
+  if (
+    !next.activeProjectId ||
+    prev.activeSessionId !== next.activeSessionId ||
+    next.composerMode !== "read"
+  )
+    return next;
+  if (!localProjectMain(next) || localProjectMain(prev)) return next;
+  const panel = loadPanel(storage, next.sessionViewKey, showProjectList(next));
+  return { ...next, composerMode: "propose", summaryOpen: panel.summaryOpen };
+}
+
 function switchView(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
   const key = currentSessionViewKey(next);
   if (key === next.sessionViewKey) {
     if (storage && key !== prev.sessionViewKey) savePanel(storage, key, next);
-    return next;
+    return readyProjectView(prev, next, storage);
   }
   const backgroundViews = new Map(next.backgroundViews);
   if (
@@ -103,7 +121,7 @@ function switchView(prev: StaveState, next: StaveState, storage?: ViewStorage): 
     backgroundViews.get(key) ??
     initialSessionView(
       next,
-      loadPanel(storage, key),
+      loadPanel(storage, key, showProjectList(next)),
       next.sessions.find((s) => s.id === next.activeSessionId)
     );
   const restored = restoreDraft(storage, key);
@@ -160,6 +178,8 @@ function projectPanel(state: StaveState): StaveState {
   };
   const id = visibleSideChatId(next);
   if (id) next.unreadBySession = clearUnreadEntry(next.unreadBySession, id);
+  const projectChildId = visibleProjectThreadId(next);
+  if (projectChildId) next.unreadBySession = clearUnreadEntry(next.unreadBySession, projectChildId);
   return next;
 }
 
@@ -185,9 +205,31 @@ function persistBackgroundPanels(prev: StaveState, next: StaveState, storage?: V
   }
 }
 
+function showingTools(prev: StaveState, next: StaveState) {
+  return (
+    next.summaryOpen &&
+    prev.sessionViewKey === next.sessionViewKey &&
+    prev.workspaceLayoutMode === "chat" &&
+    next.workspaceLayoutMode !== "chat" &&
+    localProjectMain(next)
+  );
+}
+
+function panelVisibilityChanged(prev: StaveState, next: StaveState) {
+  return (
+    prev.activeTab !== next.activeTab ||
+    prev.projectThreads !== next.projectThreads ||
+    (next.summaryOpen && !!next.projectThreads.selectedId && locationChanged(prev, next)) ||
+    prev.subagentsBySession !== next.subagentsBySession ||
+    prev.capabilities !== next.capabilities ||
+    prev.workbenchDrawerOpen !== next.workbenchDrawerOpen
+  );
+}
+
 function applyView(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
   if (prev.sessions.length > next.sessions.length) next = pruneRemovedViews(prev, next, storage);
   if (locationChanged(prev, next)) next = switchView(prev, next, storage);
+  if (showingTools(prev, next)) next = { ...next, summaryOpen: false };
   if (prev.diffs !== next.diffs) next = invalidateReview(next, prev.diffs);
   if (storage) persistDrafts(storage, prev, next);
   persistBackgroundPanels(prev, next, storage);
@@ -196,11 +238,7 @@ function applyView(prev: StaveState, next: StaveState, storage?: ViewStorage): S
       savePanel(storage, next.sessionViewKey, next);
     return projectPanel({ ...next, toolViews: retainToolViews(next) });
   }
-  if (
-    prev.capabilities !== next.capabilities ||
-    prev.workbenchDrawerOpen !== next.workbenchDrawerOpen
-  )
-    return projectPanel(next);
+  if (panelVisibilityChanged(prev, next)) return projectPanel(next);
   return next;
 }
 

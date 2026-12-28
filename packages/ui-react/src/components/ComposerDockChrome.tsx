@@ -10,10 +10,70 @@ import { FollowUpMode } from "./QueuePreview";
 import { ModeSelect } from "./ThreadControls";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
-import { AttachmentUploadButton, ComposerEngineControls } from "./ComposerControls";
+import { AttachmentUploadButton } from "./ComposerAttachmentControls";
+import { canReceiveFollowUp, isSessionCliLocked, sessionRuntime } from "@solir/stave";
+import { modelChoiceLabel } from "../lib/engineLabels";
+import { ModelPicker } from "./ui/ModelPicker";
 import { ComposerAppshotPopover } from "./ComposerAppshotPopover";
 import { ComposerDictationPopover } from "./ComposerDictationPopover";
 import { cn } from "../lib/utils";
+
+export function RetryModel({
+  retry,
+  disabled,
+  obsolete,
+}: {
+  readonly retry: boolean;
+  readonly disabled: boolean;
+  readonly obsolete: boolean;
+}) {
+  const { t } = useI18n();
+  const session = useSlice((s) => s.sessions.find((row) => row.id === s.activeSessionId));
+  const cli = useSlice((s) => s.selectedCli);
+  if (!retry || disabled || obsolete || !session?.cli) return null;
+  return (
+    <div className="flex min-w-0 items-center justify-between gap-3 text-xs">
+      <span className="truncate text-muted-foreground">{session.cli}</span>
+      {session.cli === cli && <ComposerEngineControls />}
+      {session.cli !== cli && (
+        <span className="truncate">{modelChoiceLabel(session, undefined, t)}</span>
+      )}
+    </div>
+  );
+}
+
+function ComposerEngineControls() {
+  const { t } = useI18n();
+  const dispatch = useDispatch();
+  const viewKey = useSlice((s) => s.sessionViewKey);
+  const session = useSlice((s) => s.sessions.find((item) => item.id === s.activeSessionId));
+  const cli = useSlice((s) => s.clis.find((entry) => entry.id === s.selectedCli));
+  const selected = useSlice((s) => s.selectedModel);
+  const effort = useSlice((s) => s.selectedEffort);
+  const locked = useSlice(isSessionCliLocked);
+  const runtime = sessionRuntime(cli, session, selected);
+  if (!runtime) return null;
+  const run = session?.latestRun;
+  let runningModel;
+  if (run && canReceiveFollowUp(run.status)) runningModel = modelChoiceLabel(run, runtime, t);
+  return (
+    <ModelPicker
+      key={viewKey}
+      runtime={runtime}
+      model={selected}
+      effort={effort}
+      disabled={locked}
+      runningModel={runningModel}
+      onChange={(model, nextEffort) => {
+        if (model !== selected) {
+          void dispatch({ kind: "nav.setModel", model });
+          return;
+        }
+        void dispatch({ kind: "nav.setEffort", effort: nextEffort });
+      }}
+    />
+  );
+}
 
 function sendButtonClass(canSend: boolean): string {
   if (canSend) {
@@ -96,29 +156,31 @@ export function ComposerToolbar({
 }) {
   const { t } = useI18n();
   return (
-    <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
-      <div className="flex shrink-0 items-center gap-0.5">
-        <ComposerExtras />
-        <button
-          type="button"
-          aria-label={t("format.toolbar")}
-          title={t("format.toolbar")}
-          aria-pressed={formatting}
-          onClick={onFormat}
-          className="grid size-7 place-items-center rounded-full text-muted-foreground hover:bg-accent aria-pressed:bg-accent aria-pressed:text-foreground"
-        >
-          <Baseline className="size-4" />
-        </button>
-        <ModeSelect />
-      </div>
-      <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-0.5">
-        <ComposerEngineControls />
-        <ComposerDictationPopover />
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
-        {isStreaming && canSend && <FollowUpMode />}
-        {isStreaming && <StopButton />}
-        <ComposerActionButton onSteer={onSteer} isStreaming={isStreaming} canSend={canSend} />
+    <div className="@container/composer">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 gap-y-1 @min-[28rem]/composer:grid-cols-[auto_minmax(0,1fr)_auto]">
+        <div className="col-span-2 flex min-w-0 items-center gap-0.5 @min-[28rem]/composer:col-span-1">
+          <ComposerExtras />
+          <button
+            type="button"
+            aria-label={t("format.toolbar")}
+            title={t("format.toolbar")}
+            aria-pressed={formatting}
+            onClick={onFormat}
+            className="grid size-7 place-items-center rounded-full text-muted-foreground hover:bg-accent aria-pressed:bg-accent aria-pressed:text-foreground"
+          >
+            <Baseline className="size-4" />
+          </button>
+          <ModeSelect />
+        </div>
+        <div className="flex min-w-0 items-center gap-0.5 @min-[28rem]/composer:justify-end">
+          <ComposerEngineControls />
+          <ComposerDictationPopover />
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {isStreaming && canSend && <FollowUpMode />}
+          {isStreaming && <StopButton />}
+          <ComposerActionButton onSteer={onSteer} isStreaming={isStreaming} canSend={canSend} />
+        </div>
       </div>
     </div>
   );

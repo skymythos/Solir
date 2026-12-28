@@ -28,7 +28,8 @@ export function useComposerSlices() {
     mcps: useSlice((s) => s.mcpServers),
     files: useSlice((s) => s.files),
     followUpRunId: useSlice((s) => {
-      if (!s.isStreaming || s.composerMode === "coordinate") return "";
+      if (!s.isStreaming || s.composerMode === "coordinate" || s.composerMode === "propose")
+        return "";
       const run = s.sessions.find((session) => session.id === s.activeSessionId)?.latestRun;
       if (!run || !canReceiveFollowUp(run.status) || run.toolId !== s.selectedCli) return "";
       return run.runId;

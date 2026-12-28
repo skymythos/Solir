@@ -91,9 +91,13 @@ function storageKey(windowId: string, key: string): string {
   return `solir.panel.v1:${windowId}:${key}`;
 }
 
-export function loadPanel(prefs: ViewStorage | undefined, key: string): PanelLayout {
+export function loadPanel(
+  prefs: ViewStorage | undefined,
+  key: string,
+  summaryOpen = false
+): PanelLayout {
   const raw = prefs?.storage.getString(storageKey(prefs.windowId, key));
-  if (!raw) return durablePanel(null);
+  if (!raw) return durablePanel({ summaryOpen });
   try {
     return durablePanel(JSON.parse(raw));
   } catch {

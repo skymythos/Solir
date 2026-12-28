@@ -1,12 +1,7 @@
 import { LOCALE_STORAGE_KEY, resolveLocale } from "@solir/i18n";
 import { ClefOp, LocaleSettingsSchema } from "@solir/protocol";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
-import {
-  isSessionCliLocked,
-  resolveCliSelection,
-  resolveEffortForModel,
-  sessionRuntime,
-} from "../state/cliSelection";
+import { nextModelSelection, isSessionCliLocked, resolveCliSelection } from "../state/cliSelection";
 import { toggleWorkbench, toggleSideChat } from "./workspaceTabsController";
 import { loadProjectMemory } from "./projectMemoryHelpers";
 import { loadProjectArtifacts } from "./projectArtifactsHelpers";
@@ -77,16 +72,18 @@ function handleSetCli(ctx: ControllerContext, cli: string): void {
   ctx.store.setState(patch);
 }
 
-function handleSetModel(ctx: ControllerContext, model: string): void {
+function handleModelSelection(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"nav.setModel"> | ParsedIntentByKind<"nav.setEffort">
+): void {
   const state = ctx.store.getState();
-  const session = state.sessions.find((s) => s.id === state.activeSessionId);
-  const cliEntry = sessionRuntime(
-    state.clis.find((c) => c.id === state.selectedCli),
-    session,
-    model
-  );
-  const nextEffort = resolveEffortForModel(cliEntry, model, state.selectedEffort);
-  ctx.store.setState({ selectedModel: model, selectedEffort: nextEffort });
+  if (isSessionCliLocked(state)) return;
+  const selection = nextModelSelection(state, intent);
+  if (!selection) {
+    ctx.showToast(ctx.i18n.t("web:composer.modelUnavailable"));
+    return;
+  }
+  ctx.store.setState(selection);
 }
 
 function handleSetTheme(ctx: ControllerContext, intent: ParsedIntentByKind<"ui.setTheme">): void {
@@ -148,8 +145,8 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
       }),
     "nav.setSearch": (intent) => ctx.store.setState({ searchQuery: intent.query }),
     "nav.setCli": (intent) => handleSetCli(ctx, intent.cli),
-    "nav.setModel": (intent) => handleSetModel(ctx, intent.model),
-    "nav.setEffort": (intent) => ctx.store.setState({ selectedEffort: intent.effort }),
+    "nav.setModel": (intent) => handleModelSelection(ctx, intent),
+    "nav.setEffort": (intent) => handleModelSelection(ctx, intent),
     "ui.setPanelWidth": ({ side, width }) =>
       ctx.store.setState(saveWidth(ctx.viewStorage, side, width)),
     "ui.toggleSidebar": () =>

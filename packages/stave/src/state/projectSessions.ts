@@ -1,15 +1,6 @@
 import type { StaveState } from "./types";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 
-export function projectMainSession(
-  project: WorkspaceProject,
-  sessions: readonly SessionSummary[]
-): SessionSummary | undefined {
-  return sessions.find(
-    (s) => s.id === project.mainSessionId && s.projectId === project.id && !s.archived
-  );
-}
-
 export function linkedWorkspaceSource(sessions: readonly SessionSummary[], link: SessionSummary) {
   const seen = new Set([link.id]);
   let parentId = link.parentSessionId;

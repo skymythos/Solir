@@ -17,6 +17,7 @@ function projectChat(
   return {
     ...state,
     ...view,
+    embeddedProjectThread: !session.sideChat,
     sessionViewKey: key,
     activeProjectId: session.projectId ?? null,
     isStreaming: Boolean(state.streamingBySession[session.id]),
@@ -39,6 +40,7 @@ function writeChat(state: StaveState, view: SessionView, key: string, patch: Par
         "activeSessionId",
         "isStreaming",
         "activeProjectId",
+        "embeddedProjectThread",
         "sessionViewKey",
         "backgroundViews",
       ].includes(name)
@@ -89,6 +91,7 @@ export function sideChatStore(
             (item) =>
               item.id === session.id &&
               !item.archived &&
+              item.projectId === session.projectId &&
               item.parentSessionId === session.parentSessionId
           )
         )
