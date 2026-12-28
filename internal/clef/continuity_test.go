@@ -112,6 +112,9 @@ func TestSideChatTransfersQueuedMessageOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(msgs) != 1 || msgs[0] == nil || msgs[0].Id != "question" {
+		t.Fatalf("expected one queued question, got %v", msgs)
+	}
 	fork := &clefpb.ForkSessionRequest{SessionId: sid, WorktreeMode: "side_chat", QueueItemId: msgs[0].Id, QueuePrompt: "old"}
 	if callKeyedRPC(t, f.client, "fork-stale", "stale", clefpb.ClefOp_CLEF_OP_SESSION_FORK, fork).Ok || len(g.orch.ListQueue(sid)) != 1 {
 		t.Fatal("stale move changed the queue")
@@ -153,7 +156,7 @@ func TestRevisePromptOnceWithoutWorkspaceReset(t *testing.T) {
 		return parsedCLIOutput{Text: "reply " + in.Prompt}, nil
 	}
 	first := f.conversationTurn(t, "original")
-	before := g.sessionSnapshot(f.thread.Id)
+	before := requireSessionSnapshot(t, g, f.thread.Id)
 	f.conversationTurn(t, "follow up")
 	f.write(t, "README.md", "do not reset")
 	req := &clefpb.SendPromptRequest{SessionId: f.thread.Id, ToolId: "codex", WorkspaceMode: "read", Prompt: "revised", ReplaceEventSeq: first.UserEventSeq, ReplaceBlockId: "blk-u-" + first.RunId, ExpectedRevision: before.Revision}
@@ -161,7 +164,7 @@ func TestRevisePromptOnceWithoutWorkspaceReset(t *testing.T) {
 	if stale.Ok || stale.Error.GetReason() != "HISTORY_CHANGED" {
 		t.Fatalf("stale revision accepted: %v", stale)
 	}
-	req.ExpectedRevision = g.sessionSnapshot(f.thread.Id).Revision
+	req.ExpectedRevision = requireSessionSnapshot(t, g, f.thread.Id).Revision
 	if callKeyedRPC(t, f.client, "wrong-op", "edit", clefpb.ClefOp_CLEF_OP_SESSION_SEND, req).Ok {
 		t.Fatal("edit accepted on send")
 	}
@@ -172,7 +175,7 @@ func TestRevisePromptOnceWithoutWorkspaceReset(t *testing.T) {
 		}
 		g.asyncWG.Wait()
 	}
-	after := g.sessionSnapshot(f.thread.Id)
+	after := requireSessionSnapshot(t, g, f.thread.Id)
 	if after.Epoch != before.Epoch+1 || after.EventCount != 2 || calls != 3 {
 		t.Fatalf("history after edit: %v calls=%d", after, calls)
 	}
@@ -375,7 +378,11 @@ func TestNativeContinuationAfterGatewayRestart(t *testing.T) {
 		t.Fatalf("cold resume: %+v", ref)
 	}
 	run := g.runSnapshot(s.Id)
-	req.ExpectedRevision = g.sessionSnapshot(s.Id).Revision
+	current := g.sessionSnapshot(s.Id)
+	if run == nil || current == nil {
+		t.Fatal("missing resumed session or turn")
+	}
+	req.ExpectedRevision = current.Revision
 	req.Prompt, req.ReplaceEventSeq, req.ReplaceBlockId = "correction", run.AcceptedSeq, "blk-u-"+run.RunId
 	if ref := recordColdTurn(t, g, req); !ref.Fork || ref.TurnID != "turn-first" || ref.ThreadID != "native" {
 		t.Fatalf("resumed discarded history: %+v", ref)

@@ -22,7 +22,7 @@ func TestRegenerateSelectResponse(t *testing.T) {
 	first := f.conversationTurn(t, "original")
 	f.conversationTurn(t, "follow up")
 	f.write(t, "README.md", "still here")
-	before := g.sessionSnapshot(sid)
+	before := requireSessionSnapshot(t, g, sid)
 	req := &clefpb.SendPromptRequest{SessionId: sid, ToolId: "codex", WorkspaceMode: "read", Prompt: "not original", ReplaceEventSeq: first.UserEventSeq, ReplaceBlockId: "blk-u-" + first.RunId, ExpectedRevision: before.Revision, KeepResponses: true}
 	if callKeyedRPC(t, f.client, "invalid", "invalid", clefpb.ClefOp_CLEF_OP_SESSION_REVISE, req).Ok {
 		t.Fatal("accepted a different prompt")
@@ -43,7 +43,7 @@ func TestRegenerateSelectResponse(t *testing.T) {
 		if meta.ResponseCount != 2 || meta.ResponseIndex == idx {
 			t.Fatalf("version position: %v", meta)
 		}
-		prev := g.sessionSnapshot(sid)
+		prev := requireSessionSnapshot(t, g, sid)
 		selectReq := &clefpb.SelectResponseRequest{SessionId: sid, ExpectedRevision: prev.Revision, PromptId: events[0].BlockID, EventSeq: first.UserEventSeq, ResponseIndex: idx}
 		result := callKeyedRPC(t, f.client, fmt.Sprint("switch-", step), "", clefpb.ClefOp_CLEF_OP_SESSION_SELECT_RESPONSE, selectReq)
 		var selection clefpb.SelectResponseResult

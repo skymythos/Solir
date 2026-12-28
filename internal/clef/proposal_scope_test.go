@@ -30,9 +30,9 @@ func appendReviewedTurn(t *testing.T, env *waveTestEnv, id, tool string) {
 			t.Fatal(err)
 		}
 	}
-	g.stateMu.Lock()
-	g.sessionsMeta[env.mainID].ToolId = tool
-	g.stateMu.Unlock()
+	editFixtureSession(t, g, env.mainID, func(session *clefpb.Session) {
+		session.ToolId = tool
+	})
 }
 
 func TestProjectProposalChildAfterHandoff(t *testing.T) {
@@ -101,7 +101,7 @@ func completedProposalWave(t *testing.T, env *waveTestEnv, write bool) persisted
 func TestProjectProposalWaveReceiverChange(t *testing.T) {
 	env := newWaveTestEnv(t)
 	wave := completedProposalWave(t, env, false)
-	parent := env.gw.sessionSnapshot(env.mainID)
+	parent := requireSessionSnapshot(t, env.gw, env.mainID)
 	t.Setenv("SOLIR_MAGPIE_MODEL", "codex/changed-destination")
 	if _, err := env.gw.waveVerification(parent, wave); err == nil {
 		t.Fatal("unchanged thread history authorized a different receiver")
@@ -112,7 +112,7 @@ func TestProjectProposalReadWakeupAfterHandoff(t *testing.T) {
 	env := newWaveTestEnv(t)
 	g := env.gw
 	wave := completedProposalWave(t, env, false)
-	parent := g.sessionSnapshot(env.mainID)
+	parent := requireSessionSnapshot(t, g, env.mainID)
 	end := g.beginSessionRun(wave.Summaries[0].ThreadID, "new-read")
 	defer end()
 	if v, err := g.waveVerification(parent, wave); err != nil || v != nil {
@@ -140,7 +140,7 @@ func TestProjectProposalReadWakeupAfterHandoff(t *testing.T) {
 	if err = <-done; err == nil || called {
 		t.Fatal("old wakeup reached the next receiver")
 	}
-	if _, err = g.waveVerification(g.sessionSnapshot(env.mainID), wave); err == nil {
+	if _, err = g.waveVerification(requireSessionSnapshot(t, g, env.mainID), wave); err == nil {
 		t.Fatal("a late completion crossed the handoff")
 	}
 	appendReviewedTurn(t, env, "return", "claude")
@@ -153,7 +153,7 @@ func TestProjectProposalEditVerificationAfterHandoff(t *testing.T) {
 	env := newWaveTestEnv(t)
 	g := env.gw
 	wave := completedProposalWave(t, env, true)
-	parent := g.sessionSnapshot(env.mainID)
+	parent := requireSessionSnapshot(t, g, env.mainID)
 	if err := os.WriteFile(filepath.Join(env.project.Dir, "solir.yaml"), []byte("scripts:\n  verify: check\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +292,7 @@ func TestProjectProposalReadEvidenceIsCaptured(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.beginSessionRun(child.Id, "later-read")()
-	parent := g.sessionSnapshot(env.mainID)
+	parent := requireSessionSnapshot(t, g, env.mainID)
 	req := &clefpb.SendPromptRequest{SessionId: parent.Id, ToolId: parent.ToolId, Prompt: "Captured report", WorkspaceMode: "read"}
 	if err = g.runWakeup(t.Context(), parent, wave, "wake", req); err != nil {
 		t.Fatal(err)

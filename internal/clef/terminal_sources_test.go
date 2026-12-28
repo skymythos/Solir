@@ -90,9 +90,9 @@ func TestTerminalSourcesVerifyEveryRoot(t *testing.T) {
 	if _, err := g.selectedTerminalDirectory(selection); err != nil {
 		t.Fatal(err)
 	}
-	g.stateMu.Lock()
-	g.sessionsMeta[second.GetId()].Archived = true
-	g.stateMu.Unlock()
+	editFixtureSession(t, g, second.GetId(), func(session *clefpb.Session) {
+		session.Archived = true
+	})
 	if _, err := g.selectedTerminalDirectory(selection); err == nil {
 		t.Fatal("stale archived root usable")
 	}
@@ -180,15 +180,15 @@ func TestTerminalSourcesOmitUnavailableCopies(t *testing.T) {
 	second := secondLocalCopy(t, f)
 	g := f.gateway
 	linked := map[string]bool{f.thread.GetId(): true}
-	g.stateMu.Lock()
-	g.sessionsMeta[second.GetId()].SshHostId = "other"
-	g.stateMu.Unlock()
+	editFixtureSession(t, g, second.GetId(), func(session *clefpb.Session) {
+		session.SshHostId = "other"
+	})
 	if len(g.sourceCandidates(f.thread, linked)) != 0 {
 		t.Fatal("offered a remote copy")
 	}
-	g.stateMu.Lock()
-	g.sessionsMeta[second.GetId()].SshHostId = ""
-	g.stateMu.Unlock()
+	editFixtureSession(t, g, second.GetId(), func(session *clefpb.Session) {
+		session.SshHostId = ""
+	})
 	if err := os.Rename(filepath.Join(second.GetWorktreePath(), ".git"), filepath.Join(second.GetWorktreePath(), "invalid")); err != nil {
 		t.Fatal(err)
 	}

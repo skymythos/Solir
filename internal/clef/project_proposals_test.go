@@ -266,9 +266,9 @@ func TestProjectProposalInterruptedRequest(t *testing.T) {
 	if _, err := submitProjectRequest(t, env, startTestThreads(env, items[0].Id), "invalid"); err == nil {
 		t.Fatal("a newer question revived the interrupted request")
 	}
-	g.orch.mu.Lock()
-	g.orch.subagents[items[0].Id].Status = clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING
-	g.orch.mu.Unlock()
+	editFixtureProposal(t, g.orch, items[0].Id, func(item *clefpb.SubagentActivity) {
+		item.Status = clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING
+	})
 	if _, err := submitProjectRequest(t, env, startTestThreads(env, items[0].Id), "stale-snapshot"); err == nil {
 		t.Fatal("a stale snapshot revived the interrupted request")
 	}

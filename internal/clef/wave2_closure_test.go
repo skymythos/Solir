@@ -223,10 +223,10 @@ func TestUnsupportedCompactPreservesHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	before := gw.sessionSnapshot(sid)
+	before := requireSessionSnapshot(t, gw, sid)
 	if _, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_SESSION_COMPACT, &clefpb.CompactSessionRequest{
 		SessionId: sid, ExpectedToolId: before.ToolId, ExpectedRevision: before.Revision,
-	}); err == nil || gw.sessionSnapshot(sid).LastSeq != before.LastSeq {
+	}); err == nil || requireSessionSnapshot(t, gw, sid).LastSeq != before.LastSeq {
 		t.Fatalf("unsupported compaction reported success or appended a receipt: %v", err)
 	}
 

@@ -39,7 +39,7 @@ func suggestTestThreads(t *testing.T, env *waveTestEnv, key string, inputs ...ma
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
-	if len(ids) != len(inputs) || g.runSnapshot(env.mainID).Status != "done" {
+	if len(ids) != len(inputs) || g.runSnapshot(env.mainID).GetStatus() != "done" {
 		t.Fatalf("incomplete proposals: %v, %v", ids, g.runSnapshot(env.mainID))
 	}
 	return ids
@@ -132,9 +132,9 @@ func TestProjectProposalStaleBatch(t *testing.T) {
 	if store.proposal(a).Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING {
 		t.Fatal("invalid batch consumed the first suggestion")
 	}
-	store.mu.Lock()
-	store.subagents[a].Proposal.Epoch++
-	store.mu.Unlock()
+	editFixtureProposal(t, store, a, func(item *clefpb.SubagentActivity) {
+		item.Proposal.Epoch++
+	})
 	if _, err := submitProjectRequest(t, env, startTestThreads(env, a), "stale"); err == nil {
 		t.Fatal("accepted a stale suggestion")
 	}
@@ -268,9 +268,9 @@ func TestProjectProposalMixedVerification(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(env.project.Dir, "solir.yaml"), []byte("scripts:\n  verify: check\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	parent := g.sessionSnapshot(env.mainID)
+	parent := requireSessionSnapshot(t, g, env.mainID)
 	readID, editID := g.orch.proposal(ids[0]).ChildSessionId, g.orch.proposal(ids[1]).ChildSessionId
-	if readID == "" || editID == "" || g.sessionSnapshot(readID).WorktreePath != "" || g.sessionSnapshot(editID).WorktreePath == "" {
+	if readID == "" || editID == "" || requireSessionSnapshot(t, g, readID).WorktreePath != "" || requireSessionSnapshot(t, g, editID).WorktreePath == "" {
 		t.Fatalf("unexpected mixed dispatch %v", g.orch.ListAllSubagents())
 	}
 	wave := persistedPendingWakeup{
@@ -286,9 +286,9 @@ func TestProjectProposalMixedVerification(t *testing.T) {
 		t.Fatal("failed reader ignored in integration")
 	}
 	wave.Summaries[0].Status = "done"
-	g.stateMu.Lock()
-	g.sessionsMeta[editID].WorktreePath = ""
-	g.stateMu.Unlock()
+	editFixtureSession(t, g, editID, func(session *clefpb.Session) {
+		session.WorktreePath = ""
+	})
 	if _, err = g.waveVerification(parent, wave); err == nil {
 		t.Fatal("missing edit worktree treated as read-only")
 	}
@@ -306,16 +306,16 @@ func TestProjectProposalChildMovedBeforeStart(t *testing.T) {
 	input := map[string]any{"thread_id": child.Id, "prompt": "Continue editing", "use_worktree": true}
 	id := suggestTestThreads(t, env, "suggest", input)[0]
 	start := startTestThreads(env, id)
-	g.stateMu.Lock()
-	g.sessionsMeta[child.Id].ExecutionEnv = clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_SSH
-	g.stateMu.Unlock()
+	editFixtureSession(t, g, child.Id, func(session *clefpb.Session) {
+		session.ExecutionEnv = clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_SSH
+	})
 	if _, err := submitProjectRequest(t, env, start, "moved"); err == nil {
 		t.Fatal("accepted a remote child")
 	}
-	g.stateMu.Lock()
-	g.sessionsMeta[child.Id].ExecutionEnv = child.ExecutionEnv
-	g.sessionsMeta[child.Id].WorktreePath = ""
-	g.stateMu.Unlock()
+	editFixtureSession(t, g, child.Id, func(session *clefpb.Session) {
+		session.ExecutionEnv = child.ExecutionEnv
+		session.WorktreePath = ""
+	})
 	if _, err := submitProjectRequest(t, env, start, "missing"); err == nil {
 		t.Fatal("accepted an edit without an isolated worktree")
 	}
@@ -342,7 +342,7 @@ func TestProjectProposalReadOnlySummarizesWithVerifyConfigured(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
-	if reviews != 1 || g.sessionSnapshot(env.mainID).VerifiedChange != nil {
+	if reviews != 1 || requireSessionSnapshot(t, g, env.mainID).VerifiedChange != nil {
 		t.Fatalf("expected one read-only summary, got %d", reviews)
 	}
 }

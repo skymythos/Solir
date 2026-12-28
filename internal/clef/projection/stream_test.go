@@ -92,6 +92,9 @@ func TestProjectionTurnUsage(t *testing.T) {
 	ev := adapters.CanonicalEvent{InputTokens: 37, OutputTokens: 7, CacheReadTokens: 25, CacheWriteTokens: 2, ContextWindow: 100, CostUSD: 0.5}
 	stream := StreamUsage("codex", ev, "model")
 	result := TurnUsage("codex", turn, " model ")
+	if result == nil {
+		t.Fatal("nonempty turn returned no usage")
+	}
 	if !proto.Equal(stream, result) || result.GetTotalTokens() != 44 || result.CachedTokens != 25 || result.CacheWriteTokens != 2 || result.CostUsd != 0.5 {
 		t.Fatalf("usage mismatch %v vs %v", stream, result)
 	}
@@ -105,7 +108,7 @@ func TestProjectionAgentProgress(t *testing.T) {
 	plan := Plan("main", adapters.CanonicalEvent{
 		PlanObjective: " Inspect checkout ", PlanSteps: []adapters.PlanStepEvent{{ID: "read", Title: "Review", Status: "running"}},
 	}, now)
-	if plan.GetObjective() != "Inspect checkout" || len(plan.Steps) != 1 || plan.Steps[0].Status != clefpb.PlanStepStatus_PLAN_STEP_STATUS_IN_PROGRESS {
+	if plan == nil || plan.GetObjective() != "Inspect checkout" || len(plan.Steps) != 1 || plan.Steps[0] == nil || plan.Steps[0].Status != clefpb.PlanStepStatus_PLAN_STEP_STATUS_IN_PROGRESS {
 		t.Fatalf("unexpected plan %v", plan)
 	}
 	activity := Subagent("main", "codex", "configured", adapters.CanonicalEvent{

@@ -610,7 +610,7 @@ func TestAttachmentHistoryAndIndependentFork(t *testing.T) {
 		g.asyncWG.Wait()
 	}
 	original := checkAttachmentHistory(t, g, sid, uri)
-	fork, err := invokeDirectOp(t, g, clefpb.ClefOp_CLEF_OP_SESSION_FORK, &clefpb.ForkSessionRequest{SessionId: sid, UpToSeq: g.sessionSnapshot(sid).LastSeq})
+	fork, err := invokeDirectOp(t, g, clefpb.ClefOp_CLEF_OP_SESSION_FORK, &clefpb.ForkSessionRequest{SessionId: sid, UpToSeq: requireSessionSnapshot(t, g, sid).LastSeq})
 	if err != nil {
 		t.Fatal(err)
 	}

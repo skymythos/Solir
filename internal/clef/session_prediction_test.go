@@ -83,7 +83,7 @@ func predictionFixture(t *testing.T, predict adapters.PromptPrediction) (*Gatewa
 		t.Fatal(err)
 	}
 	g.offerPrediction(in, run, predict)
-	req := &clefpb.SessionPredictionRequest{SessionId: sid, RunId: run, ExpectedEpoch: g.sessionSnapshot(sid).Epoch}
+	req := &clefpb.SessionPredictionRequest{SessionId: sid, RunId: run, ExpectedEpoch: requireSessionSnapshot(t, g, sid).Epoch}
 	if g.currentPrediction(req) != nil {
 		t.Fatal("visible during execution")
 	}
@@ -128,7 +128,7 @@ func TestSessionPredictionReadOnce(t *testing.T) {
 	if readPrediction(t, g, predictionRequest(t, wrong)) != "" || g.currentPrediction(in) == nil {
 		t.Fatal("a stale cancel revoked the active prediction")
 	}
-	before := g.sessionSnapshot(in.SessionId)
+	before := requireSessionSnapshot(t, g, in.SessionId)
 	out := make(chan string, 3)
 	for range 3 {
 		go func() { out <- readPrediction(t, g, req) }()
@@ -138,7 +138,7 @@ func TestSessionPredictionReadOnce(t *testing.T) {
 			t.Errorf("got %q", got)
 		}
 	}
-	if calls.Load() != 1 || !proto.Equal(before, g.sessionSnapshot(in.SessionId)) {
+	if calls.Load() != 1 || !proto.Equal(before, requireSessionSnapshot(t, g, in.SessionId)) {
 		t.Fatal("sample repeated or mutated history")
 	}
 	if p := g.currentPrediction(in); p == nil || p.predict != nil || p.cancel != nil {
@@ -242,7 +242,7 @@ func TestSessionPredictionProjectCoordinator(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
-	s := g.sessionSnapshot(in.SessionId)
+	s := requireSessionSnapshot(t, g, in.SessionId)
 	if !stub.asked.Load() || !stub.coordinator.Load() || s.LatestRun.GetStatus() != "done" {
 		t.Fatalf("coordinator scope mismatch: native=%t, transient=%t, status=%q, output=%q", stub.asked.Load(), stub.coordinator.Load(), s.LatestRun.GetStatus(), g.lastSessionOutput(s.Id))
 	}
@@ -268,7 +268,7 @@ func TestSessionPredictionThroughGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
-	s = g.sessionSnapshot(s.Id)
+	s = requireSessionSnapshot(t, g, s.Id)
 	if !stub.asked.Load() || s.LatestRun.GetStatus() != "done" || stub.reads.Load() != 0 {
 		t.Fatalf("native request %t, status %s, reads %d, version %s, output %s", stub.asked.Load(), s.LatestRun.GetStatus(), stub.reads.Load(), g.resolveToolEntry("codex").Version, g.lastSessionOutput(s.Id))
 	}
@@ -280,7 +280,7 @@ func TestSessionPredictionThroughGateway(t *testing.T) {
 	if !response.Ok || proto.Unmarshal(response.Payload, &out) != nil || out.Text != "Check the sidebar." || out.ExpiresAtUnixMs <= time.Now().UnixMilli() || stub.reads.Load() != 1 {
 		t.Fatalf("prediction %q error %v, reads %d", out.Text, response.GetError(), stub.reads.Load())
 	}
-	if s.LastSeq != g.sessionSnapshot(s.Id).LastSeq || g.lastSessionOutput(s.Id) != "Completed" {
+	if s.LastSeq != requireSessionSnapshot(t, g, s.Id).LastSeq || g.lastSessionOutput(s.Id) != "Completed" {
 		t.Fatal("prediction mutated the thread")
 	}
 }
