@@ -58,12 +58,16 @@ test-go:
 
 check-go: check-go-static test-go
 
-.PHONY: check-go-static check-isolated
+.PHONY: check-go-static check-depaware check-isolated
 SOLIR_MODELS := model-clef model-coordination model-i18n
 check-isolated: check-go-static check-stave test-rust
 	@for target in $(SOLIR_MODELS); do $(MAKE) -f "$(firstword $(MAKEFILE_LIST))" "$$target" || exit 1; done
 
-check-go-static: check-runner
+check-depaware:
+	go test -count=1 scripts/check-go-depaware.go scripts/check-go-depaware_test.go
+	go run scripts/check-go-depaware.go
+
+check-go-static: check-runner check-depaware
 	@echo "==> [Go] gofmt + go.mod drift"
 	@unfmt="$$(gofmt -l cmd internal packages)"; if [ -n "$$unfmt" ]; then echo "UNFORMATTED GO FILES:"; echo "$$unfmt"; exit 1; fi
 	go mod tidy -diff
@@ -74,7 +78,6 @@ check-go-static: check-runner
 	go run scripts/solir-go-guard.go
 	golangci-lint run ./...
 	@unused="$$(deadcode ./cmd/...)" || exit 1; if [ -n "$$unused" ]; then printf '%s\n' "$$unused"; exit 1; fi
-	go run scripts/check-go-depaware.go
 	govulncheck $(if $(SOLIR_VULN_DB),-db "$(SOLIR_VULN_DB)") ./...
 
 check-stave:
