@@ -169,6 +169,7 @@ check-deep: check-gate check-formal
 	@echo "CHECK-DEEP OK: Gate + Formal + NilAway + Hygiene + Solir.app + CLI passed."
 
 test-e2e: build
+	pnpm build
 	bash scripts/run-e2e.sh
 	bash .agents/skills/verify-solir/scripts/prove-solird-live.sh
 

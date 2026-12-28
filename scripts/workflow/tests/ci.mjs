@@ -30,6 +30,14 @@ export function nilAwayScope() {
   assert.doesNotMatch(workflowFile("deep-audit"), /go\.uber\.org\/nilaway/);
 }
 
+export function liveBundles() {
+  const commands = execFileSync("make", ["-n", "test-e2e"], {
+    encoding: "utf8",
+    env: { ...process.env, MAKEFLAGS: "", MFLAGS: "" },
+  });
+  assert.match(commands, /^pnpm build$[\s\S]*^bash .*prove-solird-live\.sh$/m);
+}
+
 export function recoverBase(t) {
   const { cwd, git, flow } = project(t);
   const origin = project(t);
