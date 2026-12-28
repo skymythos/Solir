@@ -44,6 +44,7 @@ test(
 test("integration runs Go tests and only Nightly adds race and timed fuzzing", ci.nightlyChecks);
 test("hosted workflows avoid retired Node 20 actions", ci.actionRuntimes);
 test("nightly and local audits share the pinned full NilAway check", ci.nilAwayScope);
+test("feature checks and the Go gate enforce the same dependency manifest", ci.dependencyScope);
 test("only manual deep audits can opt into Intel runners", ci.manualAuditRunner);
 test("live E2E builds both canvas bundles before checking them", ci.liveBundles);
 test("the session cap and proactive delegation contract agree", planning.sessionCap);

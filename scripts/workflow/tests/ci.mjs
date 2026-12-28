@@ -30,6 +30,28 @@ export function nilAwayScope() {
   assert.doesNotMatch(workflowFile("deep-audit"), /go\.uber\.org\/nilaway/);
 }
 
+export function dependencyScope(t) {
+  const { cwd, write, flow } = project(t);
+  for (const dir of ["deps", "scripts"]) mkdirSync(join(cwd, dir));
+  const inputs = [
+    "deps/solird-depaware.txt",
+    "scripts/check-go-depaware.go",
+    "scripts/check-go-depaware_test.go",
+  ];
+  write("Makefile", "check-depaware:\n\t@echo inspected-dependencies\n");
+  write(inputs[0], "example.org/library\n");
+  for (const file of inputs.slice(1)) write(file, "package main\n");
+  const result = flow("feature", "--", ...inputs);
+  assert.doesNotMatch(result, /No automatic feature test/);
+  assert.equal(result.match(/inspected-dependencies/g)?.length, 1);
+  const make = readFileSync("Makefile", "utf8");
+  assert.match(make, /^check-go-static: check-runner check-depaware$/m);
+  assert.match(
+    make,
+    /^check-depaware:\s+go test .*check-go-depaware_test\.go\s+go run scripts\/check-go-depaware\.go$/m
+  );
+}
+
 function leanBootstrap(deep, cwd, arch) {
   const setup = deep.split("- name: Install Lean 4\n        run: |\n")[1]?.split("\n\n")[0];
   assert.ok(setup);

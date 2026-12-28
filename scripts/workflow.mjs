@@ -79,6 +79,7 @@ async function feature(files) {
     tests = new Set(),
     web = [];
   const swift = new Set();
+  let depaware = false;
   const labels = files.some((file) =>
     /^internal\/plugins\/catalog[^/]*\.go$|^scripts\/(check-i18n|plugin-keys\/|i18n-keys)/.test(
       file
@@ -91,6 +92,10 @@ async function feature(files) {
       return;
     }
     if (file === "scripts/solir-go-guard.go") return go.add("./scripts/internal/goguard");
+    if (/^(scripts\/check-go-depaware(_test)?\.go|deps\/solird-depaware\.txt)$/.test(file)) {
+      depaware = true;
+      return;
+    }
     if (/^(packages|apps\/canvas)\//.test(file) && webSource(file) && existsSync(file))
       return web.push(file);
     if (/^apps\/desktop\/native\/(browser[^/]*|tests\/BrowserStorageChecks)\.swift$/.test(file))
@@ -138,6 +143,7 @@ async function feature(files) {
     await execute("make", [...swift]);
   }
   if (python) await execute("python3", ["-B", "scripts/test-solir-quality.py"]);
+  if (depaware) await execute("make", ["check-depaware"]);
   if (go.size) await execute("go", ["test", "-p", "2", ...go]);
   if (web.length)
     await execute("node_modules/.bin/vp", ["test", "related", "--run", "--maxWorkers=2", ...web]);
