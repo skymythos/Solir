@@ -62,17 +62,15 @@ func formatSessionHistoryEntry(blk *clefpb.StreamBlock) (string, bool) {
 }
 
 func trimHistoryEntriesToBudget(entries []string) []string {
-	if len(entries) > maxSessionHistoryMessages {
-		entries = entries[len(entries)-maxSessionHistoryMessages:]
+	if len(entries) == 0 {
+		return entries
 	}
-	total := 0
-	start := len(entries)
+	total, start := 0, len(entries)
 	for i, entry := range slices.Backward(entries) {
-		nextTotal := total + len(entry)
-		if total > 0 && nextTotal > maxSessionHistoryTotalChars {
+		if len(entries)-i > maxSessionHistoryMessages || total > 0 && total+len(entry) > maxSessionHistoryTotalChars {
 			break
 		}
-		total = nextTotal
+		total += len(entry)
 		start = i
 	}
 	return entries[start:]

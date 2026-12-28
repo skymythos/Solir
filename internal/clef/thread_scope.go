@@ -184,8 +184,11 @@ func (g *Gateway) applyTurnScope(req *clefpb.SendPromptRequest) {
 
 func (g *Gateway) turnDirectory(layout *sandbox.SandboxLayout, in *clefpb.SendPromptRequest) (string, bool, error) {
 	sid := in.GetSessionId()
-	sess := g.sessionSnapshot(sid)
-	if in.GetWorkspaceMode() == "discuss" || sess.GetProjectId() == "" {
+	sess, err := g.activeSession(sid)
+	if err != nil {
+		return "", true, err
+	}
+	if in.GetWorkspaceMode() == "discuss" || sess.ProjectId == "" {
 		config, _, _, err := layout.EnsureSessionDirs(sid)
 		if err != nil {
 			return "", true, err
@@ -194,14 +197,14 @@ func (g *Gateway) turnDirectory(layout *sandbox.SandboxLayout, in *clefpb.SendPr
 		return work, true, os.MkdirAll(work, 0700)
 	}
 	if in.GetWorkspaceMode() == "write" {
-		dir, err := g.resolveWritableSessionDir(sess.GetProjectId(), sid)
+		dir, err := g.resolveWritableSessionDir(sess.ProjectId, sid)
 		return dir, false, err
 	}
 	if sess.WorktreeMode == "linked" {
 		dir, err := g.linkedWorkspace(sess)
 		return dir, true, err
 	}
-	if sess.GetWorktreePath() != "" {
+	if sess.WorktreePath != "" {
 		if err := g.validateWorkspaceLocation(sess); err != nil {
 			return "", true, err
 		}
@@ -210,7 +213,7 @@ func (g *Gateway) turnDirectory(layout *sandbox.SandboxLayout, in *clefpb.SendPr
 	if dir == "" {
 		return "", true, errors.New("project directory is unavailable")
 	}
-	return dir, in.GetWorkspaceMode() != "" || sess.GetWorktreePath() == "" || g.isProjectMainChatSession(sess), nil
+	return dir, in.GetWorkspaceMode() != "" || sess.WorktreePath == "" || g.isProjectMainChatSession(sess), nil
 }
 
 func (g *Gateway) promptForTurn(in *clefpb.SendPromptRequest, turn *adapters.TurnRequest) string {

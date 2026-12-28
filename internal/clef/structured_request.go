@@ -329,7 +329,7 @@ func (g *Gateway) turnContext(req *clefpb.SendPromptRequest) (ComputerUseEndpoin
 
 func (g *Gateway) reviewedChild(session *clefpb.Session) bool {
 	parent := session.GetParentSessionId()
-	return parent != "" && g.cfg.Sessions != nil && (!g.proposalKnowledgeEnabled(session.Id) || !g.proposalKnowledgeEnabled(parent))
+	return parent != "" && g.cfg.Sessions != nil && (!g.proposalKnowledgeEnabled(session.GetId()) || !g.proposalKnowledgeEnabled(parent))
 }
 
 func (g *Gateway) turnDecisions(req *clefpb.SendPromptRequest, session *clefpb.Session) (string, error) {

@@ -22,6 +22,40 @@ func relayThread(t *testing.T) (*Gateway, string) {
 	return g, sess.Id
 }
 
+func TestTurnDirectoryRequiresLiveSession(t *testing.T) {
+	g, sid := relayThread(t)
+	layout, err := g.cfg.Policy.Layout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := &clefpb.SendPromptRequest{SessionId: sid, WorkspaceMode: "discuss"}
+	if dir, readOnly, err := g.turnDirectory(layout, in); err != nil || dir == "" || !readOnly {
+		t.Fatal("expected private discussion directory", dir, readOnly, err)
+	}
+	editFixtureSession(t, g, sid, func(s *clefpb.Session) { s.Archived = true })
+	for _, id := range []string{sid, "missing"} {
+		in.SessionId = id
+		if dir, _, err := g.turnDirectory(layout, in); err == nil || dir != "" {
+			t.Fatal("inactive session received a working directory", dir, err)
+		}
+	}
+}
+
+func TestHistoryBudgetKeepsNewestEntries(t *testing.T) {
+	if len(trimHistoryEntriesToBudget(nil)) != 0 {
+		t.Fatal("empty history added context")
+	}
+	entries := make([]string, maxSessionHistoryMessages+1)
+	entries[0], entries[1] = "oldest", "second"
+	if got := trimHistoryEntriesToBudget(entries); len(got) != maxSessionHistoryMessages || got[0] != "second" {
+		t.Fatal("message limit retained the wrong range")
+	}
+	last := strings.Repeat("a", maxSessionHistoryTotalChars)
+	if got := trimHistoryEntriesToBudget([]string{"prior", last}); len(got) != 1 || got[0] != last {
+		t.Fatal("character limit discarded the newest entry")
+	}
+}
+
 func TestRunRelayReviewBoundToSourceAndDestination(t *testing.T) {
 	g, sid := relayThread(t)
 	g.toolExecHook = func(_ context.Context, in *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
@@ -37,7 +71,7 @@ func TestRunRelayReviewBoundToSourceAndDestination(t *testing.T) {
 	bindTestPreview(t, g, next)
 	other := proto.CloneOf(next)
 	other.ToolId = "agy"
-	if err := g.checkHandoffRevision(t.Context(), g.sessionSnapshot(sid), other); err == nil || classifyHandlerError(clefpb.ClefOp_CLEF_OP_SESSION_SEND, err).I18NKey != "err.handoff_changed" {
+	if err := g.checkHandoffRevision(t.Context(), requireSessionSnapshot(t, g, sid), other); err == nil || classifyHandlerError(clefpb.ClefOp_CLEF_OP_SESSION_SEND, err).I18NKey != "err.handoff_changed" {
 		t.Fatal("changed destination accepted")
 	}
 	first.Prompt = "second instruction"
@@ -82,7 +116,7 @@ func TestChangedReceiverRequiresReviewEvenOnSameTool(t *testing.T) {
 	if err := g.appendPhase(sid, "previous", "failed"); err != nil {
 		t.Fatal(err)
 	}
-	err := g.checkHandoffRevision(t.Context(), g.sessionSnapshot(sid), req)
+	err := g.checkHandoffRevision(t.Context(), requireSessionSnapshot(t, g, sid), req)
 	if err == nil || classifyHandlerError(clefpb.ClefOp_CLEF_OP_SESSION_SEND, err).Reason != "HANDOFF_REQUIRED" {
 		t.Fatalf("account change did not request review: %v", err)
 	}
@@ -124,11 +158,11 @@ func TestRunRelayStaleStopCannotCancelNextRun(t *testing.T) {
 
 func TestRunRelayApprovalDoesNotSurviveRestart(t *testing.T) {
 	g, sid := relayThread(t)
-	g.stateMu.Lock()
-	g.sessionsMeta[sid].PendingApproval = true
-	g.stateMu.Unlock()
+	editFixtureSession(t, g, sid, func(session *clefpb.Session) {
+		session.PendingApproval = true
+	})
 	st := g.snapshotPersistPayload()
-	if !g.sessionSnapshot(sid).GetPendingApproval() {
+	if !requireSessionSnapshot(t, g, sid).GetPendingApproval() {
 		t.Fatal("snapshot changed live approval")
 	}
 	for _, sess := range st.Sessions {
@@ -140,7 +174,7 @@ func TestRunRelayApprovalDoesNotSurviveRestart(t *testing.T) {
 	if err := g.applyLoadedGatewayState(&st); err != nil {
 		t.Fatal(err)
 	}
-	if g.sessionSnapshot(sid).GetPendingApproval() {
+	if requireSessionSnapshot(t, g, sid).GetPendingApproval() {
 		t.Fatal("restored a badge without a pending request")
 	}
 }
@@ -159,7 +193,7 @@ func TestRunRelayRestartNeverRedispatchesUnknown(t *testing.T) {
 	if err := g.finishLocalRun(req, "old", nil, nil, 0); err != nil {
 		t.Fatal(err)
 	}
-	if g.runSnapshot(sid).Status != "unknown" {
+	if g.runSnapshot(sid).GetStatus() != "unknown" {
 		t.Fatal("lost uncertain run")
 	}
 	if _, err := g.sendSessionPrompt(t.Context(), nil, req, "duplicate"); err == nil {
@@ -168,7 +202,7 @@ func TestRunRelayRestartNeverRedispatchesUnknown(t *testing.T) {
 	if _, err := g.stopLocalRun(&clefpb.StopSessionRequest{SessionId: sid, ExpectedRunId: "old", ReconcileInterrupted: true}); err != nil {
 		t.Fatal(err)
 	}
-	if g.runSnapshot(sid).Status != "stopped" {
+	if g.runSnapshot(sid).GetStatus() != "stopped" {
 		t.Fatal("did not reconcile")
 	}
 }

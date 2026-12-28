@@ -122,6 +122,13 @@ func (b *structuredStreamBridge) nextSeqLocked() int {
 	return b.seq
 }
 
+func (b *structuredStreamBridge) publishCapabilities() {
+	sess := b.gw.sessionSnapshot(b.sessionID)
+	if sess != nil && sess.LatestRun.GetRunId() == b.runID && sess.ToolId == b.toolID {
+		b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, b.sessionID, sess)
+	}
+}
+
 func (b *structuredStreamBridge) handleEvent(ev adapters.CanonicalEvent) {
 	b.eventMu.Lock()
 	defer b.eventMu.Unlock()
@@ -130,10 +137,7 @@ func (b *structuredStreamBridge) handleEvent(ev adapters.CanonicalEvent) {
 	}
 	switch ev.Kind {
 	case adapters.EventCapabilitiesChanged:
-		sess := b.gw.sessionSnapshot(b.sessionID)
-		if sess.GetLatestRun().GetRunId() == b.runID && sess.ToolId == b.toolID {
-			b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, b.sessionID, sess)
-		}
+		b.publishCapabilities()
 	case adapters.EventTextDelta:
 		b.emitTextDelta(ev)
 	case adapters.EventThinkingDelta:

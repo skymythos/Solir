@@ -83,7 +83,7 @@ func TestAgentCapabilityCompactReceipts(t *testing.T) {
 	if _, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{SessionID: sid, CLI: "codex", Type: "chat.prompt", BlockID: "blk-u-first", BlockKind: sessionlog.BlockText, Payload: map[string]any{"role": "user", "content": "prior question"}}); err != nil {
 		t.Fatal(err)
 	}
-	before := g.sessionSnapshot(sid)
+	before := requireSessionSnapshot(t, g, sid)
 	if !before.CompactReady {
 		t.Fatal("bound session is unavailable")
 	}
@@ -104,7 +104,7 @@ func TestAgentCapabilityCompactReceipts(t *testing.T) {
 	if err != nil || reply.(*clefpb.TurnEvent).Status != "compaction_started" || a.calls != 2 {
 		t.Fatalf("unexpected compact receipt: %v, %v", reply, err)
 	}
-	if g.sessionSnapshot(sid).LastSeq != before.LastSeq {
+	if requireSessionSnapshot(t, g, sid).LastSeq != before.LastSeq {
 		t.Fatal("start or failure wrote a synthetic completion")
 	}
 }

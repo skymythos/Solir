@@ -31,8 +31,7 @@ func (g *Gateway) activeGoalPermit(sid string) *goalPermit {
 }
 
 func (g *Gateway) suspendGoal(s *clefpb.Session, reason string) error {
-	s.Goal.Status = goalPaused
-	s.Goal.Reason = reason
+	s.Goal.Status, s.Goal.Reason = goalPaused, reason
 	s.Goal.StartedAtMs = 0
 	return g.storeGoal(s, nil)
 }
@@ -43,8 +42,7 @@ func (g *Gateway) runIdleGoal(ctx context.Context, conn *peerConn, sid, after st
 		return nil
 	}
 	s := g.sessionSnapshot(sid)
-	goal := s.GetGoal()
-	if goal.GetStatus() != goalActive || s.Archived || goal.RunId != "" {
+	if s == nil || s.Archived || s.Goal == nil || s.Goal.Status != goalActive || s.Goal.RunId != "" {
 		return nil
 	}
 	if len(g.orch.ListQueue(sid)) > 0 {
@@ -61,8 +59,7 @@ func (g *Gateway) runIdleGoal(ctx context.Context, conn *peerConn, sid, after st
 }
 
 func (g *Gateway) startGoalTurn(ctx context.Context, conn *peerConn, s *clefpb.Session, permit *goalPermit) error {
-	sid := s.Id
-	goal := s.Goal
+	sid, goal := s.Id, s.Goal
 	in := proto.CloneOf(permit.target)
 	in.Prompt = goal.Objective
 	in.ExpectedRevision = s.Revision
@@ -77,12 +74,14 @@ func (g *Gateway) startGoalTurn(ctx context.Context, conn *peerConn, s *clefpb.S
 	}
 	if len(permit.target.Attachments) > 0 || permit.role != permit.target.GetAgentProfileId() {
 		next := proto.CloneOf(permit.target)
-		next.Attachments = nil
-		next.AttachmentNames = nil
+		next.Attachments, next.AttachmentNames = nil, nil
 		permit = &goalPermit{scope: permit.scope, target: next, role: next.GetAgentProfileId()}
 	}
-	goal.RunId = receipt.RunId
-	goal.Epoch = g.sessionSnapshot(sid).Epoch
+	current := g.sessionSnapshot(sid)
+	if current == nil {
+		return historyChanged()
+	}
+	goal.RunId, goal.Epoch = receipt.RunId, current.Epoch
 	goal.StartedAtMs = time.Now().UnixMilli()
 	return g.storeGoal(s, permit)
 }
@@ -154,10 +153,10 @@ func chargeGoal(goal *clefpb.SessionGoal, out submittedOutcome) {
 
 func (g *Gateway) accountGoal(sid string, out submittedOutcome) error {
 	s := g.sessionSnapshot(sid)
-	goal := s.GetGoal()
-	if goal == nil || s.Archived {
+	if s == nil || s.Archived || s.Goal == nil {
 		return nil
 	}
+	goal := s.Goal
 	permit := g.activeGoalPermit(sid)
 	if goal.RunId != out.id {
 		if goal.Status == goalActive && out.err != nil {
@@ -176,8 +175,7 @@ func (g *Gateway) afterSubmittedTurn(conn *peerConn, sid string, out submittedOu
 	if g.baseCtx.Err() != nil || g.orch == nil {
 		return
 	}
-	unlock := g.lockQueue(sid)
-	defer unlock()
+	defer g.lockQueue(sid)()
 	if err := g.accountGoal(sid, out); err != nil {
 		slog.Warn("goal accounting failed", "runId", out.id, "err", err)
 		return

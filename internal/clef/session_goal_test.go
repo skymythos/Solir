@@ -23,9 +23,20 @@ func goalRequest(t *testing.T, g *Gateway, conn *peerConn, in *clefpb.SessionGoa
 	}
 	return result.(*clefpb.Session), nil
 }
-func goalInput(g *Gateway, sid, action string) *clefpb.SessionGoalRequest {
-	s := g.sessionSnapshot(sid)
+
+func goalInput(t *testing.T, g *Gateway, sid, action string) *clefpb.SessionGoalRequest {
+	t.Helper()
+	s := requireSessionSnapshot(t, g, sid)
 	return &clefpb.SessionGoalRequest{SessionId: sid, Action: action, Objective: "Review formatting", ExpectedEpoch: s.Epoch, ExpectedVersion: s.GoalVersion, BudgetTokens: 100, Target: &clefpb.SendPromptRequest{ToolId: "claude", WorkspaceMode: "discuss"}}
+}
+
+func requireGoalSnapshot(t *testing.T, g *Gateway, sid string) *clefpb.SessionGoal {
+	t.Helper()
+	goal := requireSessionSnapshot(t, g, sid).Goal
+	if goal == nil {
+		t.Fatalf("missing goal for session %q", sid)
+	}
+	return goal
 }
 
 func TestSessionGoalStopsAtBoundaries(t *testing.T) {
@@ -53,7 +64,7 @@ func TestSessionGoalStopsAtBoundaries(t *testing.T) {
 				}
 				return parsedCLIOutput{Text: tc.answer, Usage: &clefpb.ContextUsage{TotalTokens: tc.usage, Source: "reported"}}, tc.err
 			}
-			request := goalInput(g, sid, "set")
+			request := goalInput(t, g, sid, "set")
 			if _, err := goalRequest(t, g, nil, request); err == nil {
 				t.Fatal("untrusted peer could start a goal")
 			}
@@ -61,7 +72,7 @@ func TestSessionGoalStopsAtBoundaries(t *testing.T) {
 				t.Fatal(err)
 			}
 			g.asyncWG.Wait()
-			goal := g.sessionSnapshot(sid).Goal
+			goal := requireGoalSnapshot(t, g, sid)
 			if strings.Contains(g.lastSessionOutput(sid), "[goal-") {
 				t.Fatal("internal completion signal in the shared output")
 			}
@@ -92,33 +103,33 @@ func TestSessionGoalPauseAndRestart(t *testing.T) {
 		}
 		return parsedCLIOutput{Text: "Reviewed one.\n[goal-continue]", Usage: &clefpb.ContextUsage{TotalTokens: 50}}, nil
 	}
-	if _, err := goalRequest(t, g, conn, goalInput(g, sid, "set")); err != nil {
+	if _, err := goalRequest(t, g, conn, goalInput(t, g, sid, "set")); err != nil {
 		t.Fatal(err)
 	}
 	<-started
-	s, err := goalRequest(t, g, conn, goalInput(g, sid, "pause"))
+	s, err := goalRequest(t, g, conn, goalInput(t, g, sid, "pause"))
 	if err != nil || s.Goal.Status != "paused" {
 		t.Fatalf("pause: %v %v", s, err)
 	}
 	close(release)
 	g.asyncWG.Wait()
-	if count != 1 || g.sessionSnapshot(sid).Goal.TokensUsed != 50 {
+	if count != 1 || requireGoalSnapshot(t, g, sid).TokensUsed != 50 {
 		t.Fatal("pause lost usage or continued")
 	}
-	if _, err := goalRequest(t, g, conn, goalInput(g, sid, "resume")); err != nil {
+	if _, err := goalRequest(t, g, conn, goalInput(t, g, sid, "resume")); err != nil {
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
-	if count != 2 || g.sessionSnapshot(sid).Goal.Status != "budgetLimited" {
+	s = requireSessionSnapshot(t, g, sid)
+	if count != 2 || s.Goal == nil || s.Goal.Status != "budgetLimited" {
 		t.Fatal("resume failed")
 	}
-	s = g.sessionSnapshot(sid)
 	s.Goal.Status = "active"
 	stopGoal(s, "restart")
 	if s.Goal.Status != "paused" || s.Goal.Reason != "restart" {
 		t.Fatal("unattended resume")
 	}
-	if _, err := goalRequest(t, g, conn, goalInput(g, sid, "clear")); err != nil || g.sessionSnapshot(sid).Goal != nil {
+	if _, err := goalRequest(t, g, conn, goalInput(t, g, sid, "clear")); err != nil || requireSessionSnapshot(t, g, sid).Goal != nil {
 		t.Fatalf("clear: %v", err)
 	}
 }
@@ -171,7 +182,7 @@ func TestSessionGoalFollowsUserQueue(t *testing.T) {
 		}
 		return parsedCLIOutput{Text: "Reviewed.\n[goal-continue]", Usage: &clefpb.ContextUsage{TotalTokens: 50, Source: "reported"}}, nil
 	}
-	s, err := goalRequest(t, g, conn, goalInput(g, sid, "set"))
+	s, err := goalRequest(t, g, conn, goalInput(t, g, sid, "set"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +190,7 @@ func TestSessionGoalFollowsUserQueue(t *testing.T) {
 	queueTestFollowUps(t, g, conn, sid, s.Goal.RunId)
 	close(release)
 	g.asyncWG.Wait()
-	goal := g.sessionSnapshot(sid).Goal
+	goal := requireGoalSnapshot(t, g, sid)
 	if !slices.Equal(sent, []string{"goal", "third", "second", "goal"}) || goal.Status != "budgetLimited" || goal.TokensUsed != 100 || len(g.orch.ListQueue(sid)) != 0 {
 		t.Fatalf("sent %v, goal %v", sent, goal)
 	}
@@ -203,20 +214,20 @@ func TestSessionGoalResumeDuringRun(t *testing.T) {
 		}
 		return parsedCLIOutput{Text: "Progress.\n[goal-continue]", Usage: &clefpb.ContextUsage{TotalTokens: 100, Source: "reported"}}, nil
 	}
-	first, err := goalRequest(t, g, conn, goalInput(g, sid, "set"))
+	first, err := goalRequest(t, g, conn, goalInput(t, g, sid, "set"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-started
 	for _, action := range []string{"pause", "resume"} {
-		s, err := goalRequest(t, g, conn, goalInput(g, sid, action))
+		s, err := goalRequest(t, g, conn, goalInput(t, g, sid, action))
 		if err != nil || s.Goal.RunId != first.Goal.RunId {
 			t.Fatalf("%s lost active run: %v %v", action, s, err)
 		}
 	}
 	close(release)
 	g.asyncWG.Wait()
-	goal := g.sessionSnapshot(sid).Goal
+	goal := requireGoalSnapshot(t, g, sid)
 	if calls != 1 || goal.Status != "budgetLimited" || goal.TokensUsed != 100 {
 		t.Fatalf("received %d calls for %v", calls, goal)
 	}
@@ -239,21 +250,21 @@ func TestGoalEditKeepsUsageWithoutAcceptingAnOlderConclusion(t *testing.T) {
 		}
 		return parsedCLIOutput{Text: "Verified.\n[goal-complete]", Usage: &clefpb.ContextUsage{TotalTokens: 25, Source: "reported"}}, nil
 	}
-	if _, err := goalRequest(t, g, conn, goalInput(g, sid, "set")); err != nil {
+	if _, err := goalRequest(t, g, conn, goalInput(t, g, sid, "set")); err != nil {
 		t.Fatal(err)
 	}
 	<-started
-	edit := goalInput(g, sid, "edit")
+	edit := goalInput(t, g, sid, "edit")
 	edit.Objective = "Check the new wording"
 	if _, err := goalRequest(t, g, conn, edit); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := goalRequest(t, g, conn, goalInput(g, sid, "resume")); err != nil {
+	if _, err := goalRequest(t, g, conn, goalInput(t, g, sid, "resume")); err != nil {
 		t.Fatal(err)
 	}
 	close(release)
 	g.asyncWG.Wait()
-	goal := g.sessionSnapshot(sid).Goal
+	goal := requireGoalSnapshot(t, g, sid)
 	if len(prompts) != 2 || !strings.Contains(prompts[1], edit.Objective) || goal.Status != "complete" || goal.TokensUsed != 50 || goal.RunId != "" {
 		t.Fatalf("old conclusion applied to updated objective: %v %v", goal, prompts)
 	}
@@ -262,12 +273,12 @@ func TestGoalEditKeepsUsageWithoutAcceptingAnOlderConclusion(t *testing.T) {
 func TestGoalDetectsChangesToRoleAndHistory(t *testing.T) {
 	g, sid := relayThread(t)
 	peer := recoveryPeer()
-	s := g.sessionSnapshot(sid)
+	s := requireSessionSnapshot(t, g, sid)
 	g.stateMu.Lock()
 	g.profiles["writer"] = &clefpb.AgentProfile{Id: "writer", SystemPrompt: "Edit wording"}
 	g.stateMu.Unlock()
 	s.Goal = &clefpb.SessionGoal{Objective: "Check wording", Status: "active", Epoch: s.Epoch, BudgetTokens: 100}
-	input := goalInput(g, sid, "set").Target
+	input := goalInput(t, g, sid, "set").Target
 	input.AgentProfileId = new("writer")
 	permit, err := g.permitGoal(peer, s, input)
 	if err != nil || !g.goalAuthorized(peer, s, permit) {
@@ -283,6 +294,9 @@ func TestGoalDetectsChangesToRoleAndHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := g.applyTruncatedSessionMeta(sid, 0, 0, false)
+	if changed == nil || changed.Goal == nil {
+		t.Fatalf("rewind lost the goal for session %q", sid)
+	}
 	if changed.Goal.Status != "paused" || changed.Goal.Reason != "changed" {
 		t.Fatalf("active after rewind: %v", changed.Goal)
 	}
