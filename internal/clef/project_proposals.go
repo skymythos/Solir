@@ -49,21 +49,34 @@ func (g *Gateway) localProjectThread(sess *clefpb.Session) bool {
 	return sess != nil && !sess.Archived && localReviewEnv(sess.ExecutionEnv) && sess.SshHostId == "" && g.localThread(sess)
 }
 
-func (g *Gateway) validateProjectAction(conn *peerConn, req *clefpb.SendPromptRequest, key string) error {
+func (g *Gateway) localCoordinator(sess *clefpb.Session) bool {
+	return g.orch != nil && g.cfg.Sessions != nil && g.localProjectThread(sess) && !sess.SideChat && g.isProjectMainChatSession(sess)
+}
+
+func (g *Gateway) projectActionContext(ctx context.Context, conn *peerConn, req *clefpb.SendPromptRequest, startKey string) (context.Context, error) {
+	if !projectAction(req) {
+		return ctx, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return ctx, err
+	}
+	if err := g.validateProjectAction(conn, req, startKey); err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, projectActionKey{}, req), nil
+}
+
+func (g *Gateway) validateProjectAction(conn *peerConn, req *clefpb.SendPromptRequest, startKey string) error {
 	if err := requireLocalIPCPeer(conn, "project suggestions require local submission"); err != nil {
 		return err
 	}
-	parent, err := g.activeSession(req.GetSessionId())
-	if err != nil {
-		return err
-	}
-	if !g.localProjectThread(parent) || !g.isProjectMainChatSession(parent) || g.orch == nil || g.cfg.Sessions == nil {
+	if !g.localCoordinator(g.sessionSnapshot(req.SessionId)) {
 		return errors.New("project suggestions require a local project coordinator")
 	}
 	if req.WorkspaceMode == proposeMode && len(req.ThreadStarts) == 0 {
 		return nil
 	}
-	return g.validateThreadStarts(req, key)
+	return g.validateThreadStarts(req, startKey)
 }
 
 func (g *Gateway) validateThreadStarts(req *clefpb.SendPromptRequest, key string) error {

@@ -119,5 +119,11 @@ func (g *Gateway) validQueuedTarget(sess *clefpb.Session, item *clefpb.QueuedMes
 	if sess.SideChat && f.RunId == "" {
 		return f.ToolId == sess.ToolId && f.WorkspaceMode == sideMode(sess) && f.GetAgentProfileId() == sess.AgentProfileId
 	}
-	return g.sameDestination(sess, g.cfg.Sessions.History(sess.Id).Latest, f)
+	if g.cfg.Sessions == nil {
+		return false
+	}
+	if f.WorkspaceMode == proposeMode && (item.Uncertain || item.Position != 0 || !g.validRuntimeOptions(item.Model, item.Effort)) {
+		return false
+	}
+	return g.queueDestination(sess, g.cfg.Sessions.History(sess.Id).Latest, f)
 }

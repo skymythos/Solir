@@ -1,6 +1,7 @@
 package clef
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -76,20 +77,16 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	if in.ReplaceEventSeq != 0 || in.ReplaceBlockId != "" {
 		return nil, errors.New("use the local edit action to revise history")
 	}
-	if projectAction(&in) {
-		if err := g.validateProjectAction(conn, &in, req.GetIdempotencyKey()); err != nil {
-			return nil, err
-		}
-		ctx = context.WithValue(ctx, projectActionKey{}, &in)
+	ctx, err := g.projectActionContext(ctx, conn, &in, req.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
 	}
 	if requiresLocalSubmission(&in) {
 		if err := requireLocalIPCPeer(conn, "editing and handoff require the local host"); err != nil {
 			return nil, err
 		}
 	}
-	if in.GetWorkspaceMode() == "" {
-		in.WorkspaceMode = "read"
-	}
+	in.WorkspaceMode = cmp.Or(in.WorkspaceMode, "read")
 	if hostID := g.sshHostForSession(in.GetSessionId()); hostID != "" {
 		if projectAction(&in) {
 			return nil, errors.New("suggestions require a local project")
@@ -149,10 +146,8 @@ func (g *Gateway) sendLocalPrompt(ctx context.Context, conn *peerConn, in *clefp
 	if previous, err := g.promptLookup(in, key); err != nil || previous != nil {
 		return previous, err
 	}
-	if g.turnInProgress(sid) {
-		return nil, errors.New("stop the current execution before sending")
-	}
-	if err := g.checkRevisionTarget(sess, in); err != nil {
+	fact := g.acceptedFact(fmt.Sprintf("run-%d", time.Now().UTC().UnixNano()), in)
+	if err := g.checkPromptHistory(sess, in, fact); err != nil {
 		return nil, err
 	}
 	if err := g.checkHandoffRevision(ctx, sess, in); err != nil {
@@ -172,14 +167,17 @@ func (g *Gateway) sendLocalPrompt(ctx context.Context, conn *peerConn, in *clefp
 	}); blocked {
 		return nil, hookBlockedError(reason)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := g.bindPromptRoute(sid, route); err != nil {
 		return nil, err
 	}
-	return g.acceptLocalPrompt(ctx, conn, in, key, sess)
+	return g.acceptLocalPrompt(ctx, conn, in, key, sess, fact)
 }
-func (g *Gateway) acceptLocalPrompt(ctx context.Context, conn *peerConn, in *clefpb.SendPromptRequest, key string, sess *clefpb.Session) (*clefpb.SendPromptResponse, error) {
+func (g *Gateway) acceptLocalPrompt(ctx context.Context, conn *peerConn, in *clefpb.SendPromptRequest, key string, sess *clefpb.Session, fact *sessionlog.RunFact) (*clefpb.SendPromptResponse, error) {
 	sid, prompt, toolID, hookProjectID := in.SessionId, in.Prompt, in.ToolId, sess.ProjectId
-	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
+	runID := fact.ID
 	payload := make(map[string]any)
 	if in.GetWorkspaceMode() == startThreadsMode {
 		review, err := g.claimThreadBatch(sess, in, runID)
@@ -197,7 +195,7 @@ func (g *Gateway) acceptLocalPrompt(ctx context.Context, conn *peerConn, in *cle
 	payload["checkpointId"], payload["hasGitCheckpoint"] = runID, hasGit
 	payload["verifyScriptSHA256"] = in.GetVerifyScriptSha256()
 	response, duplicate, err := g.recordUserEvent(sessionlog.AppendInput{
-		Replace: replacementFor(in), Run: g.acceptedFact(runID, in), SessionID: sid, Title: sess.GetTitle(), ProjectID: hookProjectID, CLI: toolID,
+		Replace: replacementFor(in), Run: fact, SessionID: sid, Title: sess.GetTitle(), ProjectID: hookProjectID, CLI: toolID,
 		Type: "chat.prompt", BlockID: "blk-u-" + runID, BlockKind: sessionlog.BlockText,
 		IdempotencyKey: key,
 		Payload:        payload,

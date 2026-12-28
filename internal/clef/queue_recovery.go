@@ -48,8 +48,11 @@ func (g *Gateway) opSessionQueueRecover(ctx context.Context, conn *peerConn, req
 		return nil, historyChanged()
 	}
 	item := findQueued(g.orch.ListQueue(sess.Id), in.ItemId)
-	if item == nil || item.Prompt != in.Prompt || item.FollowUp.GetRunId() != in.ExpectedRunId {
+	if item.GetSessionId() != sess.Id || item.Prompt != in.Prompt || item.FollowUp.GetRunId() != in.ExpectedRunId {
 		return nil, historyChanged()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	status, err := g.recoverQueued(ctx, conn, item, in.Action)
 	if err != nil {

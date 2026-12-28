@@ -5,6 +5,7 @@ import (
 	"errors"
 	"hash/crc32"
 	"log/slog"
+	"slices"
 	"strings"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
@@ -20,14 +21,7 @@ func (g *Gateway) lockQueue(sid string) func() {
 }
 
 func currentFollowUp(run *clefpb.TurnEvent, id string) bool {
-	if id == "" || run.GetRunId() != id {
-		return false
-	}
-	switch run.Status {
-	case sessionlog.RunAccepted, sessionlog.RunRunning, runWaitingApproval:
-		return true
-	}
-	return false
+	return id != "" && run.GetRunId() == id && slices.Contains([]string{sessionlog.RunAccepted, sessionlog.RunRunning, runWaitingApproval}, run.Status)
 }
 
 func (g *Gateway) checkQueueMutation(conn *peerConn, sess *clefpb.Session, in *clefpb.SessionQueueUpsertRequest) error {
@@ -48,7 +42,7 @@ func (g *Gateway) checkQueueMutation(conn *peerConn, sess *clefpb.Session, in *c
 		return errors.New("turn changed")
 	}
 	prev := g.cfg.Sessions.History(sess.Id).Latest
-	if prev.ID != f.RunId || !g.sameDestination(sess, prev, f) {
+	if prev.ID != f.RunId || !g.queueDestination(sess, prev, f) {
 		return errors.New("follow-up requires the same local thread settings")
 	}
 	if _, ok := g.cfg.Sessions.RecordedEvent(sess.Id, "queue-"+in.ItemId); ok {
@@ -58,12 +52,7 @@ func (g *Gateway) checkQueueMutation(conn *peerConn, sess *clefpb.Session, in *c
 }
 
 func hasBoundMessage(queue []*clefpb.QueuedMessage) bool {
-	for _, item := range queue {
-		if item.FollowUp != nil || item.Uncertain {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(queue, func(item *clefpb.QueuedMessage) bool { return item.FollowUp != nil || item.Uncertain })
 }
 
 func (g *Gateway) localThread(sess *clefpb.Session) bool {
@@ -71,19 +60,29 @@ func (g *Gateway) localThread(sess *clefpb.Session) bool {
 }
 
 func (g *Gateway) sameDestination(sess *clefpb.Session, prev sessionlog.RunFact, f *clefpb.FollowUpContext) bool {
-	switch prev.Mode {
-	case "coordinate", proposeMode, startThreadsMode:
+	return prev.Mode != proposeMode && g.queueDestination(sess, prev, f)
+}
+
+func (g *Gateway) queueDestination(sess *clefpb.Session, prev sessionlog.RunFact, f *clefpb.FollowUpContext) bool {
+	if prev.Mode != f.WorkspaceMode || prev.Tool != f.ToolId || prev.Role != f.GetAgentProfileId() {
 		return false
 	}
-	return g.localThread(sess) && prev.Mode == f.WorkspaceMode && prev.Tool == f.ToolId && prev.Role == f.GetAgentProfileId()
+	switch prev.Mode {
+	case "coordinate", startThreadsMode:
+		return false
+	case proposeMode:
+		return g.localCoordinator(sess) && prev.ID == f.RunId && prev.Epoch == sess.Epoch && !prev.Restored && prev.Role == sess.AgentProfileId && prev.Receiver == g.receiver(&clefpb.SendPromptRequest{SessionId: sess.Id, ToolId: f.ToolId})
+	default:
+		return g.localThread(sess)
+	}
 }
 
 func (g *Gateway) advanceQueue(ctx context.Context, conn *peerConn, sid, runID string) error {
 	items := g.orch.ListQueue(sid)
-	if len(items) == 0 || items[0].FollowUp.GetRunId() != runID || items[0].Uncertain {
+	if len(items) == 0 || items[0].SessionId != sid || items[0].FollowUp.GetRunId() != runID || items[0].Uncertain {
 		return nil
 	}
-	return g.sendQueued(ctx, conn, items[0], runID)
+	return g.sendQueueTurn(ctx, conn, items[0], runID, false)
 }
 
 func completedRun(run *clefpb.TurnEvent, id string) bool {
@@ -101,10 +100,6 @@ func queuedPrompt(item *clefpb.QueuedMessage) *clefpb.SendPromptRequest {
 		in.AgentProfileId = f.AgentProfileId
 	}
 	return in
-}
-
-func (g *Gateway) sendQueued(ctx context.Context, conn *peerConn, item *clefpb.QueuedMessage, after string) error {
-	return g.sendQueueTurn(ctx, conn, item, after, false)
 }
 
 func (g *Gateway) sendQueueTurn(ctx context.Context, conn *peerConn, item *clefpb.QueuedMessage, after string, resume bool) error {
@@ -125,11 +120,12 @@ func (g *Gateway) sendQueueTurn(ctx context.Context, conn *peerConn, item *clefp
 	if err != nil {
 		return err
 	}
-	if !g.localThread(sess) {
-		return errors.New("local thread required")
-	}
-	if !g.validQueuedTarget(sess, item) {
+	if !g.localThread(sess) || !g.validQueuedTarget(sess, item) {
 		return errors.New("thread settings changed")
+	}
+	ctx, err = g.projectActionContext(ctx, conn, in, "")
+	if err != nil {
+		return err
 	}
 	receipt, err := g.sendLocalPrompt(ctx, conn, in, "queue-"+item.Id, nil)
 	if err != nil {
@@ -198,11 +194,11 @@ func (g *Gateway) opSessionSteer(ctx context.Context, conn *peerConn, req *clefp
 func (g *Gateway) sendQueueItem(ctx context.Context, conn *peerConn, sess *clefpb.Session, in *clefpb.SessionSteerRequest) (proto.Message, error) {
 	sid := sess.Id
 	item := findQueued(g.orch.ListQueue(sid), in.QueueItemId)
-	if item == nil || item.Uncertain || item.Prompt != in.Prompt {
+	if item == nil || item.SessionId != sid || item.Uncertain || item.Prompt != in.Prompt {
 		return nil, errors.New("queued message changed or unresolved")
 	}
 	if in.ExpectedRunId == "" {
-		if err := g.sendQueued(ctx, conn, item, ""); err != nil {
+		if err := g.sendQueueTurn(ctx, conn, item, "", item.FollowUp.GetWorkspaceMode() == proposeMode); err != nil {
 			return nil, err
 		}
 		return &clefpb.SessionSteerResponse{Delivered: true, QueueItemId: item.Id}, nil
@@ -337,6 +333,9 @@ func (g *Gateway) setSteerPending(item *clefpb.QueuedMessage, pending bool) erro
 }
 
 func (g *Gateway) legacySteer(sid, prompt string) (*clefpb.SessionSteerResponse, error) {
+	if g.cfg.Sessions != nil && slices.Contains([]string{proposeMode, startThreadsMode, "coordinate"}, g.cfg.Sessions.History(sid).Latest.Mode) {
+		return nil, errors.New("project follow-ups require a new turn")
+	}
 	if g.adapters != nil {
 		err := g.adapters.Steer(sid, prompt)
 		if err == nil {

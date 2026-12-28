@@ -3,6 +3,7 @@ package clef
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 
@@ -24,6 +25,10 @@ func (g *Gateway) opSessionRevise(ctx context.Context, conn *peerConn, req *clef
 	}
 	if !hasReplacement(&in, req.IdempotencyKey) {
 		return nil, errors.New("missing revision, target or receipt")
+	}
+	ctx, err := g.projectActionContext(ctx, conn, &in, "")
+	if err != nil {
+		return nil, err
 	}
 	sess, err := g.prepareSessionSend(&in)
 	if err != nil {
@@ -70,7 +75,10 @@ func replacementFor(in *clefpb.SendPromptRequest) *sessionlog.PromptReplacement 
 	return &sessionlog.PromptReplacement{KeepResponses: in.KeepResponses, Seq: in.ReplaceEventSeq, BlockID: in.ReplaceBlockId, Revision: in.ExpectedRevision}
 }
 
-func (g *Gateway) checkRevisionTarget(sess *clefpb.Session, in *clefpb.SendPromptRequest) error {
+func (g *Gateway) checkPromptHistory(sess *clefpb.Session, in *clefpb.SendPromptRequest, fact *sessionlog.RunFact) error {
+	if g.turnInProgress(sess.Id) {
+		return errors.New("stop the current execution before sending")
+	}
 	if in.ReplaceEventSeq == 0 {
 		return nil
 	}
@@ -81,19 +89,42 @@ func (g *Gateway) checkRevisionTarget(sess *clefpb.Session, in *clefpb.SendPromp
 	if err != nil || len(events) != 1 {
 		return historyChanged()
 	}
-	return g.verifyRevisionEvent(events[0], in)
+	if in.WorkspaceMode == proposeMode && sess.AgentProfileId != fact.Role {
+		return historyChanged()
+	}
+	if in.KeepResponses && !sameResponsePrompt(events[0], in) {
+		return historyChanged()
+	}
+	return g.verifyRevisionEvent(events[0], in, fact)
 }
 
-func (g *Gateway) verifyRevisionEvent(ev sessionlog.EventEnvelope, in *clefpb.SendPromptRequest) error {
+func (g *Gateway) verifyRevisionEvent(ev sessionlog.EventEnvelope, in *clefpb.SendPromptRequest, fact *sessionlog.RunFact) error {
 	if ev.Seq != in.ReplaceEventSeq || ev.Type != "chat.prompt" || ev.BlockID != in.ReplaceBlockId {
 		return historyChanged()
 	}
-	if in.KeepResponses && !sameResponsePrompt(ev, in) {
-		return historyChanged()
+	if in.WorkspaceMode == proposeMode || (ev.Run != nil && ev.Run.Mode == proposeMode) {
+		return g.bindProposalRevision(ev, in, fact)
 	}
-	if source := ev.BranchSource(); source != nil && source.Receiver != "" && source.Receiver != g.receiver(in) {
+	if source := ev.BranchSource(); source != nil && source.Receiver != "" && source.Receiver != fact.Receiver {
 		return errors.New("this message belongs to another runtime destination")
 	}
+	return nil
+}
+
+func (g *Gateway) bindProposalRevision(ev sessionlog.EventEnvelope, in *clefpb.SendPromptRequest, fact *sessionlog.RunFact) error {
+	if in.WorkspaceMode != proposeMode || !reviewedReceiver(g.cfg.Sessions.History(in.SessionId), ev, fact.Receiver) || ev.Run.Role != fact.Role {
+		return historyChanged()
+	}
+	switch ev.Run.Mode {
+	case "read", "discuss":
+		if args := strings.Fields(in.Prompt); len(args) == 0 || args[0] == "/verify" {
+			return historyChanged()
+		}
+	case proposeMode:
+	default:
+		return historyChanged()
+	}
+	in.WorkspaceMode, fact.Mode, fact.Reviewed = ev.Run.Mode, ev.Run.Mode, ev.Run.Reviewed
 	return nil
 }
 

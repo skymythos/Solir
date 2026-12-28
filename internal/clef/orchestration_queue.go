@@ -1,8 +1,10 @@
 package clef
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,12 +18,7 @@ func (s *OrchestrationStore) ListQueue(sessionID string) []*clefpb.QueuedMessage
 	sid := strings.TrimSpace(sessionID)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	src := s.queues[sid]
-	out := make([]*clefpb.QueuedMessage, 0, len(src))
-	for _, item := range src {
-		out = append(out, proto.CloneOf(item))
-	}
-	return out
+	return cloneQueuedList(s.queues[sid])
 }
 
 func (s *OrchestrationStore) MutateQueue(req *clefpb.SessionQueueUpsertRequest) ([]*clefpb.QueuedMessage, error) {
@@ -61,10 +58,8 @@ func (s *OrchestrationStore) enqueueLocked(sid string, req *clefpb.SessionQueueU
 	if itemID == "" {
 		itemID = s.nextID("qm")
 	}
-	for _, existing := range cur {
-		if existing.GetId() == itemID {
-			return nil, errors.New("duplicate queue item ID")
-		}
+	if findQueued(cur, itemID) != nil {
+		return nil, errors.New("duplicate queue item ID")
 	}
 	item := &clefpb.QueuedMessage{
 		Id:              itemID,
@@ -78,10 +73,8 @@ func (s *OrchestrationStore) enqueueLocked(sid string, req *clefpb.SessionQueueU
 		Position:        clampInt32(len(cur)),
 		CreatedAt:       time.Now().UTC().Format(time.RFC3339),
 	}
-	cur = append(cur, item)
-	reindexQueue(cur)
-	s.queues[sid] = cur
-	return cloneQueuedList(cur), nil
+	s.queues[sid] = append(cur, item)
+	return cloneQueuedList(s.queues[sid]), nil
 }
 
 func (s *OrchestrationStore) updateQueuedLocked(sid string, req *clefpb.SessionQueueUpsertRequest) ([]*clefpb.QueuedMessage, error) {
@@ -91,23 +84,21 @@ func (s *OrchestrationStore) updateQueuedLocked(sid string, req *clefpb.SessionQ
 		return nil, errors.New("item_id and prompt are required")
 	}
 	cur := s.queues[sid]
-	for _, item := range cur {
-		if item.GetId() != itemID {
-			continue
-		}
-		if item.Uncertain {
-			return nil, errors.New("delivery unresolved")
-		}
-		item.Prompt = prompt
-		if m := strings.TrimSpace(req.GetModel()); m != "" {
-			item.Model = m
-		}
-		if e := strings.TrimSpace(req.GetEffort()); e != "" {
-			item.Effort = e
-		}
-		return cloneQueuedList(cur), nil
+	item := findQueued(cur, itemID)
+	if item == nil {
+		return nil, fmt.Errorf("queued message %q not found", itemID)
 	}
-	return nil, fmt.Errorf("queued message %q not found", itemID)
+	if item.Uncertain {
+		return nil, errors.New("delivery unresolved")
+	}
+	item.Prompt = prompt
+	if m := strings.TrimSpace(req.GetModel()); m != "" {
+		item.Model = m
+	}
+	if e := strings.TrimSpace(req.GetEffort()); e != "" {
+		item.Effort = e
+	}
+	return cloneQueuedList(cur), nil
 }
 
 func (s *OrchestrationStore) reorderQueuedLocked(sid string, orderedIDs []string) ([]*clefpb.QueuedMessage, error) {
@@ -115,28 +106,16 @@ func (s *OrchestrationStore) reorderQueuedLocked(sid string, orderedIDs []string
 	if len(cur) == 0 {
 		return nil, nil
 	}
-	byID := make(map[string]*clefpb.QueuedMessage, len(cur))
-	for _, item := range cur {
-		byID[item.GetId()] = item
-	}
-	next := make([]*clefpb.QueuedMessage, 0, len(cur))
-	seen := make(map[string]bool, len(cur))
-	for _, id := range orderedIDs {
-		item, ok := byID[strings.TrimSpace(id)]
-		if !ok || seen[item.GetId()] {
-			continue
-		}
-		seen[item.GetId()] = true
-		next = append(next, item)
-	}
-	for _, item := range cur {
-		if !seen[item.GetId()] {
-			next = append(next, item)
+	priority := make(map[string]int, len(orderedIDs))
+	for i, id := range orderedIDs {
+		id = strings.TrimSpace(id)
+		if priority[id] == 0 {
+			priority[id] = len(orderedIDs) - i
 		}
 	}
-	reindexQueue(next)
-	s.queues[sid] = next
-	return cloneQueuedList(next), nil
+	slices.SortStableFunc(cur, func(a, b *clefpb.QueuedMessage) int { return cmp.Compare(priority[b.Id], priority[a.Id]) })
+	reindexQueue(cur)
+	return cloneQueuedList(cur), nil
 }
 
 func (s *OrchestrationStore) removeQueuedLocked(sid, itemID string) ([]*clefpb.QueuedMessage, error) {
@@ -144,18 +123,11 @@ func (s *OrchestrationStore) removeQueuedLocked(sid, itemID string) ([]*clefpb.Q
 		return nil, errors.New("item_id is required")
 	}
 	cur := s.queues[sid]
-	next := make([]*clefpb.QueuedMessage, 0, len(cur))
-	removed := false
-	for _, item := range cur {
-		if item.GetId() == itemID {
-			removed = true
-			continue
-		}
-		next = append(next, item)
-	}
-	if !removed {
+	index := slices.IndexFunc(cur, func(item *clefpb.QueuedMessage) bool { return item.GetId() == itemID })
+	if index < 0 {
 		return nil, fmt.Errorf("queued message %q not found", itemID)
 	}
+	next := slices.Delete(cur, index, index+1)
 	reindexQueue(next)
 	if len(next) == 0 {
 		delete(s.queues, sid)

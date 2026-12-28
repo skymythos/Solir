@@ -155,7 +155,7 @@ func (g *Gateway) evaluateAgentPTYWriteStdin(ctx context.Context, info sandbox.P
 	return sandbox.ErrPTYWriteApprovalRequired
 }
 
-func (g *Gateway) opSessionQueueUpsert(_ context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opSessionQueueUpsert(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.SessionQueueUpsertRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
@@ -170,6 +170,9 @@ func (g *Gateway) opSessionQueueUpsert(_ context.Context, conn *peerConn, req *c
 	unlock := g.lockQueue(in.SessionId)
 	defer unlock()
 	if err := g.checkQueueMutation(conn, sess, &in); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	return g.mutateSessionQueue(&in)
