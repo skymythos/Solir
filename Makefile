@@ -92,7 +92,7 @@ fix:
 	pnpm codegen:i18n
 	@echo "FIX OK: Mechanical formatting, go.mod, depaware, Protobuf, and i18n synced."
 
-.PHONY: check-runner check-workflow check-nightly test-go model-clef model-coordination model-i18n check-tlc check-lean
+.PHONY: check-runner check-workflow check-nightly check-nilaway test-go model-clef model-coordination model-i18n check-tlc check-lean
 check-runner:
 	python3 -B scripts/test-solir-quality.py
 
@@ -156,9 +156,11 @@ check-nightly: check-deep race check-fuzz
 	pnpm quality:history
 	@echo "CHECK-NIGHTLY OK: Deep audit, Race and Fuzz passed."
 
+check-nilaway:
+	go run go.uber.org/nilaway/cmd/nilaway@v0.0.0-20261223161700-00f5cfdb2c05 ./...
+
 check-deep: check-gate check-formal
-	@echo "==> [Deep] Uber NilAway cross-package nilness solver"
-	@if command -v nilaway >/dev/null 2>&1; then nilaway ./...; else go run go.uber.org/nilaway/cmd/nilaway@v0.0.0-20261216182551-63d69da2df3d ./...; fi
+	$(MAKE) check-nilaway
 	@echo "==> [Deep] Hygiene audit (go fix -diff)"
 	@changes="$$(go fix -diff ./...)" && [ -z "$$changes" ] || { printf '%s\n' "$$changes"; exit 1; }
 	@echo "==> [Deep] End-to-end & macOS Solir.app packaging"

@@ -20,6 +20,16 @@ export function actionRuntimes() {
   }
 }
 
+export function nilAwayScope() {
+  const make = readFileSync("Makefile", "utf8");
+  assert.match(
+    make,
+    /^check-nilaway:\s+go run go\.uber\.org\/nilaway\/cmd\/nilaway@v[\w.-]+ \.\/\.\.\.$/m
+  );
+  assert.match(make, /^check-deep: check-gate check-formal\s+\$\(MAKE\) check-nilaway$/m);
+  assert.doesNotMatch(workflowFile("deep-audit"), /go\.uber\.org\/nilaway/);
+}
+
 export function recoverBase(t) {
   const { cwd, git, flow } = project(t);
   const origin = project(t);
