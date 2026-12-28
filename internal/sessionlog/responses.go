@@ -29,8 +29,8 @@ func (s *Store) responseFile(id validatedSessionID, digest string) string {
 	return filepath.Join(s.rootDir, string(id), "responses", digest)
 }
 
-func (s *Store) archiveResponse(id validatedSessionID, tail []EventEnvelope, index int) ([]string, error) {
-	refs := slices.Clone(tail[0].Responses)
+func (ev EventEnvelope) responseSlots(index int) ([]string, error) {
+	refs := slices.Clone(ev.Responses)
 	if len(refs) == 0 {
 		refs = []string{""}
 	}
@@ -40,11 +40,23 @@ func (s *Store) archiveResponse(id validatedSessionID, tail []EventEnvelope, ind
 	if index < 0 || index >= len(refs) || len(refs) > maxResponses {
 		return nil, errors.New("response history limit reached")
 	}
+	return refs, nil
+}
+
+func (s *Store) archiveResponse(id validatedSessionID, tail []EventEnvelope, index int) ([]string, error) {
+	if len(tail) == 0 {
+		return nil, ErrHistoryChanged
+	}
+	refs, err := tail[0].responseSlots(index)
+	if err != nil {
+		return nil, err
+	}
 	current := tail[0].ResponseIndex()
 	if current == index || refs[current] != "" {
 		return nil, ErrHistoryChanged
 	}
-	snapshot := slices.Clone(tail)
+	snapshot := make([]EventEnvelope, len(tail))
+	copy(snapshot, tail)
 	snapshot[0].Responses = nil
 	data, err := encodeResponse(snapshot)
 	if err != nil {

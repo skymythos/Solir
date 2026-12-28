@@ -24,7 +24,11 @@ func TestVersionedPageAndPromptReplacement(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	st.summaries[sid].UpdatedAt = time.Unix(1, 0)
+	summary := st.summaries[sid]
+	if summary == nil {
+		t.Fatal("missing summary after appending prompts")
+	}
+	summary.UpdatedAt = time.Unix(1, 0)
 	if _, err := st.ArchiveColdSessions(time.Hour); err != nil {
 		t.Fatal(err)
 	}

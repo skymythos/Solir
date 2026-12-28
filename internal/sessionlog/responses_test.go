@@ -114,6 +114,9 @@ func TestResponseTreeRestoresAndPrunesNestedVersions(t *testing.T) {
 func TestResponseSelectionFailureDoesNotChangeHistory(t *testing.T) {
 	s := openVersions(t, t.TempDir())
 	defer closeVersions(t, s)
+	if _, err := s.archiveResponse(responseSession, nil, 1); !errors.Is(err, ErrHistoryChanged) {
+		t.Fatalf("archive empty history: %v", err)
+	}
 	a := versionTurn(t, s, "first", nil)
 	b := regenerateVersion(t, s, a, "next")
 	target := responseTarget(s, b, 0)

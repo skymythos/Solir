@@ -35,12 +35,10 @@ func (s *Store) readSessionEventsLocked(sessionID validatedSessionID, sinceSeq i
 	if err := s.rewriteErrors[string(sessionID)]; err != nil {
 		return nil, err
 	}
-	out := make([]EventEnvelope, 0)
-	archivedEvents, err := s.readArchivedShardsLocked(sessionID, sinceSeq)
+	out, err := s.readArchivedShardsLocked(sessionID, sinceSeq)
 	if err != nil {
 		return nil, err
 	}
-	out = append(out, archivedEvents...)
 
 	sessionDir := filepath.Join(s.rootDir, string(sessionID))
 	shards, err := listShardFiles(sessionDir)
@@ -158,7 +156,7 @@ func readShardFile(path string) ([]EventEnvelope, error) {
 }
 
 func scanEvents(reader io.Reader) ([]EventEnvelope, error) {
-	var out []EventEnvelope
+	out := make([]EventEnvelope, 0)
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 0, replayBufferSize), maximumReplayEventBytes)
 	for scanner.Scan() {

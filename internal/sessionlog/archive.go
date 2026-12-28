@@ -61,7 +61,7 @@ func (s *Store) readArchivedShardsLocked(sessionID validatedSessionID, sinceSeq 
 	if err != nil {
 		return nil, err
 	}
-	var out []EventEnvelope
+	out := make([]EventEnvelope, 0)
 	for _, name := range names {
 		evs, err := readZstdShardFile(name)
 		if err != nil {
