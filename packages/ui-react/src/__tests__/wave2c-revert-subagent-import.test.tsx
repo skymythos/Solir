@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, onTestFinished } from "vite-plus/test";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import {
@@ -353,74 +353,59 @@ function makeWave2cUiGraph(opts: Wave2cUiHarnessOptions = {}) {
   return { graph, sentRequests, revertCalls, emitSyncDelta };
 }
 
+async function renderRevertMessage(message: Pick<StreamBlock, "id" | "role" | "content" | "meta">) {
+  const block: StreamBlock = {
+    ...message,
+    sessionId: "sess-1",
+    kind: "text",
+    createdAt: "2026-12-14T10:00:00Z",
+  };
+  const { graph, revertCalls } = makeWave2cUiGraph({
+    seedBlocks: { [block.sessionId]: [block] },
+  });
+  onTestFinished(() => graph.dispose());
+  await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+  const view = render(
+    <StaveProvider graph={graph}>
+      <StreamBlockRow blockId={block.id} />
+    </StaveProvider>
+  );
+  const row = view.container.querySelector(`[data-block-id="${block.id}"]`);
+  expect(row?.getAttribute("data-block-role")).toBe(block.role);
+  return { view, graph, revertCalls };
+}
+
 describe("Wave 2C UI components", () => {
-  it("opens RevertCheckpointDialog with all 3 modes when hasGitCheckpoint is true and restores draft prompt", async () => {
-    const { graph, revertCalls } = makeWave2cUiGraph({
-      seedBlocks: {
-        "sess-1": [
-          {
-            id: "blk-git",
-            sessionId: "sess-1",
-            role: "user",
-            kind: "text",
-            content: "Implement turn revert checkpoint dialog",
-            createdAt: "2026-12-14T10:00:00Z",
-            meta: {
-              checkpointId: "cp-git-1",
-              eventSeq: 2,
-              hasGitCheckpoint: true,
-            },
-          },
-          {
-            id: "blk-chat-only",
-            sessionId: "sess-1",
-            role: "user",
-            kind: "text",
-            content: "Explain the architecture",
-            createdAt: "2026-12-14T10:01:00Z",
-            meta: {
-              eventSeq: 5,
-              hasGitCheckpoint: false,
-            },
-          },
-          {
-            id: "blk-no-cp",
-            sessionId: "sess-1",
-            role: "user",
-            kind: "text",
-            content: "Plain message without checkpoint metadata",
-            createdAt: "2026-12-14T10:02:00Z",
-          },
-        ],
-      },
+  it("hides Revert on a user message without checkpoint metadata", async () => {
+    const { view } = await renderRevertMessage({
+      id: "blk-no-cp",
+      role: "user",
+      content: "Plain message without checkpoint metadata",
     });
-    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    expect(view.queryByTestId("solir-user-revert-btn")).toBeNull();
+  });
 
-    const noCpView = render(
-      <StaveProvider graph={graph}>
-        <StreamBlockRow blockId="blk-no-cp" />
-      </StaveProvider>
-    );
-    expect(noCpView.queryByTestId("solir-user-revert-btn")).toBeNull();
-    noCpView.unmount();
+  it("offers only chat reversion when the message has no Git checkpoint", async () => {
+    const { view } = await renderRevertMessage({
+      id: "blk-chat-only",
+      role: "user",
+      content: "Explain the architecture",
+      meta: { eventSeq: 5, hasGitCheckpoint: false },
+    });
+    fireEvent.click(view.getByTestId("solir-user-revert-btn"));
+    expect(view.getByTestId("solir-revert-checkpoint-dialog")).toBeTruthy();
+    expect(view.queryByTestId("solir-revert-chat-and-code-btn")).toBeNull();
+    expect(view.queryByTestId("solir-revert-code-only-btn")).toBeNull();
+    expect(view.getByTestId("solir-revert-chat-only-btn")).toBeTruthy();
+  });
 
-    const chatOnlyView = render(
-      <StaveProvider graph={graph}>
-        <StreamBlockRow blockId="blk-chat-only" />
-      </StaveProvider>
-    );
-    fireEvent.click(chatOnlyView.getByTestId("solir-user-revert-btn"));
-    expect(chatOnlyView.getByTestId("solir-revert-checkpoint-dialog")).toBeTruthy();
-    expect(chatOnlyView.queryByTestId("solir-revert-chat-and-code-btn")).toBeNull();
-    expect(chatOnlyView.queryByTestId("solir-revert-code-only-btn")).toBeNull();
-    expect(chatOnlyView.getByTestId("solir-revert-chat-only-btn")).toBeTruthy();
-    chatOnlyView.unmount();
-
-    const view = render(
-      <StaveProvider graph={graph}>
-        <StreamBlockRow blockId="blk-git" />
-      </StaveProvider>
-    );
+  it("opens RevertCheckpointDialog with all 3 modes when hasGitCheckpoint is true and restores draft prompt", async () => {
+    const { view, graph, revertCalls } = await renderRevertMessage({
+      id: "blk-git",
+      role: "user",
+      content: "Implement turn revert checkpoint dialog",
+      meta: { checkpointId: "cp-git-1", eventSeq: 2, hasGitCheckpoint: true },
+    });
 
     fireEvent.click(view.getByTestId("solir-user-revert-btn"));
     expect(view.getByTestId("solir-revert-snippet").textContent).toContain(
@@ -430,6 +415,7 @@ describe("Wave 2C UI components", () => {
 
     await waitFor(() => {
       expect(revertCalls).toHaveLength(1);
+      expect(graph.getState().sessionReverting).toBe(false);
     });
     expect(revertCalls[0]?.checkpointId).toBe("cp-git-1");
     expect(revertCalls[0]?.revertGit).toBe(true);
@@ -440,6 +426,7 @@ describe("Wave 2C UI components", () => {
     fireEvent.click(view.getByTestId("solir-revert-code-only-btn"));
     await waitFor(() => {
       expect(revertCalls).toHaveLength(2);
+      expect(graph.getState().sessionReverting).toBe(false);
     });
     expect(revertCalls[1]?.revertGit).toBe(true);
     expect(revertCalls[1]?.revertChat).toBe(false);
@@ -448,46 +435,22 @@ describe("Wave 2C UI components", () => {
     fireEvent.click(view.getByTestId("solir-revert-chat-only-btn"));
     await waitFor(() => {
       expect(revertCalls).toHaveLength(3);
+      expect(graph.getState().sessionReverting).toBe(false);
     });
     expect(revertCalls[2]?.revertGit).toBe(false);
     expect(revertCalls[2]?.revertChat).toBe(true);
-
-    graph.dispose();
   });
 
   it("never renders Revert action on assistant reply blocks even with checkpoint metadata", async () => {
-    const { graph } = makeWave2cUiGraph({
-      seedBlocks: {
-        "sess-1": [
-          {
-            id: "blk-assistant",
-            sessionId: "sess-1",
-            role: "assistant",
-            kind: "text",
-            content: "Assistant response with checkpoint metadata",
-            createdAt: "2026-12-14T10:03:00Z",
-            meta: {
-              checkpointId: "cp-git-1",
-              eventSeq: 3,
-              hasGitCheckpoint: true,
-            },
-          },
-        ],
-      },
+    const { view } = await renderRevertMessage({
+      id: "blk-assistant",
+      role: "assistant",
+      content: "Assistant response with checkpoint metadata",
+      meta: { checkpointId: "cp-git-1", eventSeq: 3, hasGitCheckpoint: true },
     });
-    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
-
-    const assistantView = render(
-      <StaveProvider graph={graph}>
-        <StreamBlockRow blockId="blk-assistant" />
-      </StaveProvider>
-    );
-    expect(assistantView.queryByTestId("solir-assistant-revert-btn")).toBeNull();
-    expect(assistantView.queryByTestId("solir-user-revert-btn")).toBeNull();
-    expect(assistantView.queryByRole("button", { name: /revert/i })).toBeNull();
-    assistantView.unmount();
-
-    graph.dispose();
+    expect(view.queryByTestId("solir-assistant-revert-btn")).toBeNull();
+    expect(view.queryByTestId("solir-user-revert-btn")).toBeNull();
+    expect(view.queryByRole("button", { name: /revert/i })).toBeNull();
   });
 
   it("opens SubagentInspectorDrawer with telemetry, tool trace, child block preview, and jumps to child thread", async () => {
