@@ -31,7 +31,7 @@ func TestCodexThreadMemory(t *testing.T) {
 	}
 	foreign := *result.Thread
 	foreign.Account = "changed"
-	if !r.HasThreadMemory("test", *result.Thread) || r.HasThreadMemory("test", foreign) {
+	if !r.HasThreadMemory("test", *result.Thread) || r.HasThreadMemory("test", foreign) || r.HasThreadMemory("missing", *result.Thread) {
 		t.Fatal("incorrect memory availability")
 	}
 	if ok, err := r.SetMemoryMode(t.Context(), "test", foreign, true); ok || err == nil {
@@ -41,6 +41,9 @@ func TestCodexThreadMemory(t *testing.T) {
 		t.Fatal("cross-account summary")
 	}
 	worker := a.memoryWorker("test", result.Thread.ThreadID)
+	if worker == nil {
+		t.Fatal("missing worker for the original memory thread")
+	}
 	worker.stateMu.Lock()
 	owner := worker.owners["test"]
 	owner.account = foreign.Account

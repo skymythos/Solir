@@ -206,7 +206,7 @@ func (w *acpWorker) configureSessionOptions(ctx context.Context, old *acpSession
 	defer w.routeMu.Unlock()
 	live := w.sessionMeta[p.sessionID]
 	if live != old {
-		if !live.sameSelection(&next) {
+		if live == nil || !live.sameSelection(&next) {
 			return nil, errors.New("agent settings changed during configuration")
 		}
 		restore := next.restoreEffort

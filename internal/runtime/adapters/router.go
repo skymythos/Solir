@@ -272,7 +272,7 @@ func (r *Router) CanCompact(toolID, sessionID string) bool {
 		return false
 	}
 	a, ok := r.adapterForTool(toolID)
-	return ok && a.HasThread(sessionID)
+	return ok && a != nil && a.HasThread(sessionID)
 }
 
 func (c Capabilities) imageFallback(req TurnRequest) bool {
@@ -291,7 +291,7 @@ func (r *Router) memoryProvider(sessionID string) MemoryProvider {
 	}
 	a := r.threadAdapter(sessionID)
 	provider, ok := a.(MemoryProvider)
-	if !ok || a.Capabilities().Memory != Native {
+	if a == nil || !ok || a.Capabilities().Memory != Native {
 		return nil
 	}
 	return provider

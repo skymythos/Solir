@@ -377,6 +377,18 @@ func TestACPProviderRejectsInvalidSettingsBeforePrompt(t *testing.T) {
 	}
 }
 
+func checkLocalACPSettings(t *testing.T, meta *acpSessionMeta, req *parsedTurnRequest) error {
+	t.Helper()
+	fixture := newACPInteraction(meta.toolID)
+	ctx, cancel := acpConfigBudget.bind(t.Context())
+	defer cancel()
+	err := meta.configure(ctx, fixture.worker, req)
+	if fixture.wire.Len() != 0 {
+		t.Fatalf("%s changed provider settings during local validation", meta.toolID)
+	}
+	return err
+}
+
 func TestACPProviderResumeCannotRaisePermissions(t *testing.T) {
 	for _, tc := range []struct {
 		current, requested string
@@ -393,7 +405,7 @@ func TestACPProviderResumeCannotRaisePermissions(t *testing.T) {
 	} {
 		meta := acpSessionMeta{toolID: "qwen", currentMode: tc.current}
 		req := parsedTurnRequest{toolID: "qwen", permissionMode: tc.requested}
-		err := meta.configure(t.Context(), nil, &req)
+		err := checkLocalACPSettings(t, &meta, &req)
 		if (err == nil) != tc.allowed {
 			t.Errorf("resumed %q with %q, got %v", tc.current, tc.requested, err)
 		}
@@ -404,12 +416,12 @@ func TestACPDshRequiresProviderAndModelPair(t *testing.T) {
 	m := acpSessionMeta{toolID: "dsh", dshProvider: "deepseek-official", legacyModel: "pro"}
 	req := parsedTurnRequest{toolID: "dsh", model: "pro"}
 	m.replaceOptions(nil)
-	if err := m.configure(t.Context(), nil, &req); err == nil {
+	if err := checkLocalACPSettings(t, &m, &req); err == nil {
 		t.Fatal("unscoped model string confirmed a managed provider")
 	}
 	for _, value := range []string{`["other","pro"]`, `["deepseek-official",""]`, `["deepseek-official","pro"]`} {
 		m.replaceOptions([]acpConfigOption{{ID: "model", CurrentValue: value}})
-		if err := m.configure(t.Context(), nil, &req); (err == nil) != (value == `["deepseek-official","pro"]`) {
+		if err := checkLocalACPSettings(t, &m, &req); (err == nil) != (value == `["deepseek-official","pro"]`) {
 			t.Errorf("provider confirmation for %s: %v", value, err)
 		}
 	}

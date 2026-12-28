@@ -258,7 +258,7 @@ func (w *codexWorker) invalidateModels() {
 func (a *CodexAppServerAdapter) confirmCodexSelection(turn *codexActiveTurn, p *parsedTurnRequest) {
 	a.mu.Lock()
 	s := a.models[turn.sessionID]
-	if s != p.codex || s.worker != turn.worker || a.active[turn.sessionID] != turn {
+	if s == nil || s != p.codex || s.worker != turn.worker || a.active[turn.sessionID] != turn {
 		a.mu.Unlock()
 		return
 	}

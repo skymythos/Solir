@@ -26,14 +26,20 @@ printf '%s' '{"models":[{"slug":"codex-new","visibility":"list","context_window"
 		t.Fatal(err)
 	}
 	first := CatalogForCLIWithBinary(t.Context(), "codex", path)
-	if first.DefaultModel != "auto" || !slices.Equal(first.Models, []string{"auto", "codex-new", "codex-next"}) || first.ModelContextWindows["codex-new"] != 123456 {
+	wantModels := []string{"auto", "codex-new", "codex-next"}
+	wantLevels := []string{"low", "ultra", "persistent"}
+	if first.DefaultModel != "auto" || !slices.Equal(first.Models, wantModels) || first.ModelContextWindows["codex-new"] != 123456 {
 		t.Fatalf("bad offline catalog: %+v", first)
 	}
+	levels := first.ModelEffortLevels["codex-new"]
+	if len(levels) == 0 || !slices.Equal(levels, wantLevels) {
+		t.Fatalf("bad offline effort levels: %v", levels)
+	}
 	first.Models[1] = "overwritten"
-	first.ModelEffortLevels["codex-new"][0] = "overwritten"
+	levels[0] = "overwritten"
 	first.ModelContextWindows["codex-new"] = 1
 	cached := CatalogForCLIWithBinary(t.Context(), "codex", path)
-	if !slices.Equal(cached.ModelEffortLevels["codex-new"], []string{"low", "ultra", "persistent"}) || cached.Models[1] != "codex-new" || cached.ModelContextWindows["codex-new"] != 123456 {
+	if !slices.Equal(cached.ModelEffortLevels["codex-new"], wantLevels) || !slices.Equal(cached.Models, wantModels) || cached.ModelContextWindows["codex-new"] != 123456 {
 		t.Fatalf("mutable cached models: %v", cached)
 	}
 	if calls, err := os.ReadFile(result); err != nil || string(calls) != "." {
@@ -108,12 +114,20 @@ func TestCanceledCodexCatalogWaiterDoesNotBlockOnProbe(t *testing.T) {
 
 func TestCatalogSnapshotsDoNotShareModelSlices(t *testing.T) {
 	first := CatalogForCLI("codex")
+	levels := first.ModelEffortLevels["gpt-5.4"]
+	if len(first.Models) == 0 || len(first.EffortLevels) == 0 || len(levels) == 0 {
+		t.Fatalf("incomplete initial catalog: %v", first)
+	}
 	first.Models[0] = "changed"
 	first.EffortLevels[0] = "changed"
-	first.ModelEffortLevels["gpt-5.4"][0] = "changed"
+	levels[0] = "changed"
 	delete(first.ModelEffortLevels, "o4-mini")
 	next := CatalogForCLI("codex")
-	if next.Models[0] != "auto" || next.EffortLevels[0] != "low" || next.ModelEffortLevels["gpt-5.4"][0] != "low" || len(next.ModelEffortLevels["o4-mini"]) == 0 {
+	nextLevels := next.ModelEffortLevels["gpt-5.4"]
+	if len(next.Models) == 0 || len(next.EffortLevels) == 0 || len(nextLevels) == 0 {
+		t.Fatalf("incomplete second catalog: %v", next)
+	}
+	if next.Models[0] != "auto" || next.EffortLevels[0] != "low" || nextLevels[0] != "low" || len(next.ModelEffortLevels["o4-mini"]) == 0 {
 		t.Fatalf("one response mutated another profile's catalog: %v", next)
 	}
 }
@@ -124,7 +138,7 @@ func TestCodexCatalogInvalid(t *testing.T) {
 			t.Fatalf("unexpected metadata: %v", got)
 		}
 	}
-	var buf catalogBytes
+	buf := catalogBytes{}
 	if _, err := buf.Write(make([]byte, maxCatalogBytes+1)); !errors.Is(err, errCatalogLimit) || len(buf) != 0 {
 		t.Fatalf("uncapped output: %v", err)
 	}

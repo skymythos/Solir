@@ -262,11 +262,19 @@ func TestAPendingRunCannotBeReplaced(t *testing.T) {
 }
 
 func TestACPDetachedSessionCannotBeRebound(t *testing.T) {
-	w := &acpWorker{sessionMeta: map[string]*acpSessionMeta{"s": {acpSessionID: "new"}}}
-	if w.markPrompted("s", &acpSessionMeta{acpSessionID: "old"}) || w.markPrompted("s", &acpSessionMeta{acpSessionID: "new", generation: 1}) {
+	fixture := newACPInteraction("qwen")
+	w := fixture.worker
+	w.sessionMeta = make(map[string]*acpSessionMeta)
+	old := &acpSessionMeta{toolID: "qwen", acpSessionID: "old"}
+	req := &parsedTurnRequest{toolID: "qwen", sessionID: "s"}
+	if live, err := w.configureSessionOptions(t.Context(), old, req); err == nil || live != nil || len(w.sessionMeta) != 0 || fixture.wire.Len() != 0 {
+		t.Fatalf("configuration rebound a detached session: %v %v", live, err)
+	}
+	w.sessionMeta["s"] = &acpSessionMeta{acpSessionID: "new"}
+	if w.markPrompted("s", old) || w.markPrompted("s", &acpSessionMeta{acpSessionID: "new", generation: 1}) {
 		t.Fatal("late prompt accepted")
 	}
-	if w.sessionMeta["s"].prompted {
+	if live := w.sessionMeta["s"]; live == nil || live.acpSessionID != "new" || live.prompted {
 		t.Fatal("new session lost context")
 	}
 }

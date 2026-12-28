@@ -539,13 +539,19 @@ func TestACPPoolBackpressureCap(t *testing.T) {
 	q.closeWithErr(nil)
 	for {
 		val, ok, err := q.pop(context.Background())
-		if err != nil || !ok {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
 			break
 		}
 		got = append(got, val)
 	}
-	if len(got) != maxPausedEvents || got[len(got)-1] != 9999 {
-		t.Fatalf("expected %d buffered items ending in terminal 9999, got len=%d last=%d", maxPausedEvents, len(got), got[len(got)-1])
+	if len(got) != maxPausedEvents {
+		t.Fatalf("expected %d buffered items, got %d", maxPausedEvents, len(got))
+	}
+	if last := got[len(got)-1]; last != 9999 {
+		t.Fatalf("expected terminal 9999, got %d", last)
 	}
 
 	drv := newFakeDriver("acp_backpressure")

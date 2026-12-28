@@ -277,8 +277,14 @@ func TestCodexModelAccountUpdateAndDisposal(t *testing.T) {
 		t.Fatalf("first turn %v %v", first, err)
 	}
 	runtime, _ := r.adapterForTool(req.ToolID)
-	adapter := runtime.(*CodexAppServerAdapter)
-	worker, _ := adapter.lookupThreadWorker(req.SessionID)
+	adapter, ok := runtime.(*CodexAppServerAdapter)
+	if !ok || adapter == nil {
+		t.Fatalf("unexpected Codex adapter %T", runtime)
+	}
+	worker, threadID := adapter.lookupThreadWorker(req.SessionID)
+	if worker == nil || threadID != first.Thread.ThreadID {
+		t.Fatalf("missing worker for the active thread %q", first.Thread.ThreadID)
+	}
 	worker.dispatchLine([]byte(`{"method":"account/updated","params":{}}`))
 	if _, ok := r.SessionCapabilities(req.ToolID, req.SessionID); ok {
 		t.Fatal("account change retained the previous model catalog")
@@ -327,6 +333,8 @@ func TestCodexModelLateReply(t *testing.T) {
 			if err := <-result; err == nil {
 				t.Fatal("late reply was accepted")
 			}
+			request.sink = func(CanonicalEvent) { t.Fatal("late selection published capabilities") }
+			adapter.confirmCodexSelection(&codexActiveTurn{sessionID: request.sessionID, worker: worker}, request)
 			if _, ok := adapter.SessionCapabilities("codex", request.sessionID); ok {
 				t.Fatal("late reply repopulated expired session")
 			}

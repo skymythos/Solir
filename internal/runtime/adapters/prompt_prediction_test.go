@@ -119,7 +119,10 @@ func TestCodexPredictionUsesSourceScrubber(t *testing.T) {
 	if err != nil || result.Predict == nil {
 		t.Fatalf("missing prediction, err %v", err)
 	}
-	w, _ := a.lookupThreadWorker(req.SessionID)
+	w, threadID := a.lookupThreadWorker(req.SessionID)
+	if w == nil || result.Thread == nil || threadID != result.Thread.ThreadID {
+		t.Fatal("missing worker for the prediction source thread")
+	}
 	w.setScrub(identityScrub)
 	if text, err := result.Predict(t.Context()); err != nil || text != "Run the checks" {
 		t.Fatalf("prediction used a different turn's scrubber: %q, %v", text, err)
