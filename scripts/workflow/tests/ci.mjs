@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { project } from "./fixtures.mjs";
@@ -30,7 +30,23 @@ export function nilAwayScope() {
   assert.doesNotMatch(workflowFile("deep-audit"), /go\.uber\.org\/nilaway/);
 }
 
-export function manualAuditRunner() {
+function leanBootstrap(deep, cwd, arch) {
+  const setup = deep.split("- name: Install Lean 4\n        run: |\n")[1]?.split("\n\n")[0];
+  assert.ok(setup);
+  const script = [
+    'brew() { echo "brew $*"; exit 0; }',
+    'curl() { printf "invalid archive" > "${!#}"; }',
+    'tar() { echo "unexpected extraction"; exit 0; }',
+    setup,
+  ].join("\n");
+  return spawnSync("bash", ["-eo", "pipefail", "-c", script], {
+    cwd,
+    encoding: "utf8",
+    env: { HOME: cwd, RUNNER_ARCH: arch, RUNNER_TEMP: cwd, PATH: "/usr/bin:/bin" },
+  });
+}
+
+export function manualAuditRunner(t) {
   const deep = workflowFile("deep-audit");
   assert.match(
     deep,
@@ -42,6 +58,14 @@ export function manualAuditRunner() {
     "runs-on: ${{ github.event_name == 'workflow_dispatch' && !inputs.release && inputs.intel && 'macos-26-intel' || 'macos-26' }}"
   );
   assert.match(workflowFile("release-macos"), /deep-audit\.yml\s+with:\s+release: true/);
+  const { cwd } = project(t);
+  const arm = leanBootstrap(deep, cwd, "ARM64");
+  assert.equal(arm.status, 0, arm.stderr);
+  assert.equal(arm.stdout.trim(), "brew install elan-init");
+  const intel = leanBootstrap(deep, cwd, "X64");
+  assert.equal(intel.status, 1, intel.stderr);
+  assert.equal(intel.stdout.trim(), "elan-x86_64-apple-darwin.tar.gz: FAILED");
+  assert.ok(deep.includes("timeout-minutes: ${{ inputs.intel && !inputs.release && 120 || 45 }}"));
 }
 
 export function liveBundles() {
