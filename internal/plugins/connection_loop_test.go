@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -17,29 +18,25 @@ func TestConnectionLoopReplacement(t *testing.T) {
 			return true
 		})
 		synctest.Wait()
-		calls := 0
+		started := time.Now()
+		var attempts []time.Duration
 		loop.Start(t.Context(), func(context.Context) bool {
 			select {
 			case <-stopped:
 			default:
 				t.Error("previous connection still active")
 			}
-			calls++
-			return calls == 3
+			attempts = append(attempts, time.Since(started))
+			return len(attempts) == 3
 		})
+		want := []time.Duration{0, time.Second, 3 * time.Second, 4 * time.Second}
+		time.Sleep(want[len(want)-1])
 		synctest.Wait()
-		for i, delay := range []time.Duration{time.Second, 2 * time.Second, time.Second} {
-			time.Sleep(delay)
-			synctest.Wait()
-			if calls != i+2 {
-				t.Fatalf("attempts: %d", calls)
-			}
-		}
 		loop.Stop()
 		loop.Stop()
 		time.Sleep(time.Minute)
-		if calls != 4 {
-			t.Fatal("reconnected after stop")
+		if !slices.Equal(attempts, want) {
+			t.Fatalf("attempt times: got %v, want %v", attempts, want)
 		}
 	})
 }
