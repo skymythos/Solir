@@ -26,10 +26,27 @@ func (d *holdSecondSpawn) Prepare(ctx context.Context, spec ExecSpec) (*Prepared
 		select {
 		case <-d.resume:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return nil, context.Canceled
 		}
 	}
 	return d.Driver.Prepare(ctx, spec)
+}
+
+func TestPTYReplacePromptHidesMissingAndForeignSessions(t *testing.T) {
+	m := &PTYManager{sandboxed: newPTYRegistry()}
+	s := &ptySession{id: "foreign", projectID: "project", source: PtySource{OwnerID: "other"}}
+	if err := m.sandboxed.insertUnique(s.id, s); err != nil {
+		t.Fatal(err)
+	}
+	in := PtySpawnInput{ProjectID: s.projectID, Profile: PtyProfileSandboxed, Source: PtySource{OwnerID: "chat"}}
+	for _, id := range []string{"missing", s.id} {
+		if _, err := m.ReplacePrompt(t.Context(), id, in); !errors.Is(err, ErrPTYNotFound) {
+			t.Fatalf("replace %q: %v", id, err)
+		}
+	}
 }
 
 func TestPTYInputWinsDuringSourceChange(t *testing.T) {

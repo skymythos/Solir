@@ -34,7 +34,7 @@ func (s *ptySession) acceptInput() bool {
 
 func (m *PTYManager) ReplacePrompt(ctx context.Context, id string, in PtySpawnInput) (PtySessionInfo, error) {
 	old := m.sandboxed.get(id)
-	if !samePromptOwner(old, in) {
+	if old == nil || !samePromptOwner(old, in) {
 		return PtySessionInfo{}, ErrPTYNotFound
 	}
 	if !old.running.Load() || old.prompt.Load() != promptReady {
@@ -65,5 +65,5 @@ func (s *ptySession) confirmPrompt(ctx context.Context) (PtySessionInfo, error) 
 }
 
 func samePromptOwner(old *ptySession, in PtySpawnInput) bool {
-	return old != nil && in.Source.OwnerID != "" && old.source.OwnerID == in.Source.OwnerID && old.projectID == in.ProjectID && in.Profile == PtyProfileSandboxed && in.SessionID == ""
+	return in.Source.OwnerID != "" && old.source.OwnerID == in.Source.OwnerID && old.projectID == in.ProjectID && in.Profile == PtyProfileSandboxed && in.SessionID == ""
 }
