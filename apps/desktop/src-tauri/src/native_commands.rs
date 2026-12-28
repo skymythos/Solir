@@ -1,5 +1,6 @@
 mod host;
 
+use super::sidecar::ComputerUseHostStatus;
 use super::{AppDesktopState, ColorSchemePref, ComputerUseSidecar, NonEmptyPath};
 use host::{open_path_in_host, pick_directory_dialog, HostAppId};
 use serde::Deserialize;
@@ -201,6 +202,20 @@ fn parse_native_command(method: &str, args: serde_json::Value) -> Result<NativeC
     }
 }
 
+fn sample_computer_use(
+    state: &AppDesktopState,
+    sample: impl FnOnce(&mut ComputerUseSidecar) -> ComputerUseHostStatus,
+) -> Result<serde_json::Value, String> {
+    let status = state
+        .lock_computer_use()?
+        .sync_status(sample, |active, sock, bin| {
+            state
+                .sidecar
+                .sync_computer_use(active, sock, bin, ComputerUseSidecar::host_bundle_id())
+        })?;
+    serde_json::to_value(status).map_err(|e| e.to_string())
+}
+
 async fn execute_native_command(
     window: &tauri::Window,
     state: &AppDesktopState,
@@ -235,32 +250,12 @@ async fn execute_native_command(
             open_path_in_host(&path, app)?;
             Ok(serde_json::json!({ "ok": true }))
         }
-        NativeCommand::ComputerUseStatus => {
-            let mut guard = state.lock_computer_use()?;
-            serde_json::to_value(guard.status()).map_err(|e| e.to_string())
-        }
+        NativeCommand::ComputerUseStatus => sample_computer_use(state, ComputerUseSidecar::status),
         NativeCommand::ComputerUseSetEnabled { enabled } => {
-            let (status, active, sock, bin) = {
-                let mut guard = state.lock_computer_use()?;
-                let st = guard.set_enabled(enabled);
-                (
-                    st.clone(),
-                    st.running,
-                    guard.socket_path.clone(),
-                    guard.binary_path.clone(),
-                )
-            };
-            state.sidecar.sync_computer_use(
-                active,
-                &sock,
-                &bin,
-                ComputerUseSidecar::host_bundle_id(),
-            )?;
-            serde_json::to_value(status).map_err(|e| e.to_string())
+            sample_computer_use(state, |driver| driver.set_enabled(enabled))
         }
         NativeCommand::ComputerUseRequestPermissions => {
-            let mut guard = state.lock_computer_use()?;
-            serde_json::to_value(guard.request_permissions()).map_err(|e| e.to_string())
+            sample_computer_use(state, ComputerUseSidecar::request_permissions)
         }
         NativeCommand::SecureStorageHasKey { key } => {
             let guard = state.lock_runtime()?;

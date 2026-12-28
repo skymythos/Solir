@@ -5,12 +5,7 @@ import {
   isSidebarReady,
   verifyNewProjectLocalClisOnly,
 } from "./cua-journeys-core.mjs";
-import {
-  checkSocketMode,
-  findChildPid,
-  isProcessAlive,
-  listRunSockets,
-} from "./cua-runtime-checks.mjs";
+import { verifyDesktopControl } from "./cua-desktop-control.mjs";
 
 const SWITCH_ROLES = ["AXCheckBox", "AXSwitch"];
 const DISCOVERY = { role: SWITCH_ROLES, text: /^Local Agent CLI Discovery$/i };
@@ -56,77 +51,11 @@ function exitSettings(ctx) {
   );
 }
 
-export function desktopControl(elements, status) {
-  const title = findElement(elements, { text: /^Desktop Control$/i });
-  if (!title) return null;
-  const section = elements.slice(elements.indexOf(title) + 1);
-  const end = section.findIndex((el) => el.label === "Standard" || el.value === "Standard");
-  if (end < 0) return null;
-  const card = section.slice(0, end);
-  const control = card.find((el) => SWITCH_ROLES.includes(el.role));
-  if (!control?.enabled) return null;
-  const after = card.slice(card.indexOf(control) + 1);
-  if (!after.some((el) => el.label === status || el.value === status)) return null;
-  return control;
-}
-
-export function activeDriverSocket(sockets, sidecar) {
-  if (sockets.length !== 2 || !sockets.some((item) => item.sockPath === sidecar)) return null;
-  return sockets.find((item) => item.sockPath !== sidecar) ?? null;
-}
-
-function driverPid(appPid) {
-  try {
-    const pid = findChildPid(appPid, "cua-driver");
-    if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("Invalid embedded driver PID");
-    return pid;
-  } catch (error) {
-    if (error.status === 1) return null;
-    throw error;
-  }
-}
-
 export async function runComputerUseJourney(ctx, appPid, home) {
   await enterSafety(ctx);
-  const sidecar = checkSocketMode(home).sockPath;
-  const initial = await waitForView(ctx, "Desktop Control initially off", (els) =>
-    desktopControl(els, "Off")
-  );
-  if (driverPid(appPid))
-    throw new Error("Unexpected embedded driver before enabling Desktop Control");
-  ctx.win.press(initial.result.row);
-  const ready = await waitForView(
-    ctx,
-    "Desktop Control Ready with owned driver and socket",
-    (els) => {
-      if (!desktopControl(els, "Ready")) return null;
-      const pid = driverPid(appPid);
-      const socket = activeDriverSocket(listRunSockets(home), sidecar);
-      if (!pid || !socket) return null;
-      return { pid, socket };
-    }
-  );
-  const { pid: cuaPid, socket } = ready.result;
-  const shot = takeShot(ctx, "14-computer-use-ready");
-  const disable = desktopControl(shot.elements, "Ready");
-  if (!disable) throw new MissingView("Desktop Control no longer Ready", shot.elements);
-  ctx.win.press(disable.row);
-  await waitForView(ctx, "Desktop Control Off with only the original sidecar socket", (els) => {
-    if (!desktopControl(els, "Off") || isProcessAlive(cuaPid) || driverPid(appPid)) return false;
-    const remaining = listRunSockets(home);
-    return remaining.length === 1 && remaining[0].sockPath === sidecar;
-  });
-  takeShot(ctx, "15-computer-use-off");
+  const result = await verifyDesktopControl(ctx, appPid, home);
   await exitSettings(ctx);
-  return {
-    status: "PASS",
-    cuaPid,
-    driverSocket: socket.name,
-    socketMode: socket.mode,
-    exitedOnDisable: true,
-    socketsActive: 2,
-    socketsStopped: 1,
-  };
+  return result;
 }
 
 export function discoveryOff(els) {

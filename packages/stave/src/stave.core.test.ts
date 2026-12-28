@@ -18,6 +18,7 @@ import {
   RpcRequestSchema,
   RpcResponseSchema,
   SandboxSettingsSchema,
+  SetComputerUseRequestSchema,
   MoveSandboxRequestSchema,
   SendPromptRequestSchema,
   SendPromptResponseSchema,
@@ -54,7 +55,8 @@ import {
 
 function makeInMemoryClefEnv(
   trustAuthorize?: TrustModule["authorize"],
-  firstCreate?: Promise<void>
+  firstCreate?: Promise<void>,
+  bootstrapPolicy?: Promise<boolean>
 ) {
   const computerUseCalls: string[] = [];
   let hostCuaStatus: ComputerUseHostStatus = {
@@ -95,10 +97,17 @@ function makeInMemoryClefEnv(
         if (f.kind !== FRAME_KIND.RPC_REQ) continue;
         const req = decodeProtoFrame(RpcRequestSchema, f);
         if (req.op === ClefOp.SESSION_BOOTSTRAP) {
+          const sandbox =
+            bootstrapPolicy &&
+            fromBinary(
+              SandboxSettingsSchema,
+              buildComputerUseSandboxPayload(await bootstrapPolicy)
+            );
           const boot = toBinary(
             BootstrapResponseSchema,
             create(BootstrapResponseSchema, {
               daemonEpoch: 10n,
+              sandbox,
               daemonPublicKeyHex: "aabbcc",
               approvals: [
                 {
@@ -120,6 +129,15 @@ function makeInMemoryClefEnv(
               reqId: req.reqId,
               ok: true,
               payload: boot,
+            })
+          );
+        } else if (req.op === ClefOp.SANDBOX_SET_COMPUTER_USE) {
+          const { enabled } = fromBinary(SetComputerUseRequestSchema, req.payload);
+          emitToClient(
+            encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
+              reqId: req.reqId,
+              ok: true,
+              payload: buildComputerUseSandboxPayload(enabled),
             })
           );
         } else if (req.op === ClefOp.SESSION_SEND) {
@@ -862,29 +880,6 @@ describe("Stave x Clef Core Invariants (INV-02, INV-04, INV-05, INV-08, INV-09, 
 
   it("Computer Use: toggles sandbox policy, syncs host daemon, and handles permission grants", async () => {
     const env = makeInMemoryClefEnv();
-    const origSend = env.native.link.send.bind(env.native.link);
-    let persistedEnabled = false;
-    env.native.link.send = async (frame: ArrayBuffer) => {
-      const { frames } = decodeBinaryFramesChunked(new Uint8Array(frame));
-      for (const f of frames) {
-        if (f.kind !== FRAME_KIND.RPC_REQ) continue;
-        const req = decodeProtoFrame(RpcRequestSchema, f);
-        if (req.op === ClefOp.SANDBOX_SET_COMPUTER_USE) {
-          persistedEnabled = !persistedEnabled;
-          const payload = buildComputerUseSandboxPayload(persistedEnabled);
-          env.emitToClient(
-            encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
-              reqId: req.reqId,
-              ok: true,
-              payload,
-            })
-          );
-          return;
-        }
-      }
-      await origSend(frame);
-    };
-
     const graph = createObjectGraph(env);
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     expect(env.computerUseCalls).toEqual(["status"]);
@@ -908,6 +903,200 @@ describe("Stave x Clef Core Invariants (INV-02, INV-04, INV-05, INV-08, INV-09, 
 
     const parsedIntent = parseExternalAppIntent({ kind: "sandbox.setComputerUse", enabled: false });
     expect(parsedIntent).toEqual({ kind: "sandbox.setComputerUse", enabled: false });
+    graph.dispose();
+  });
+});
+
+function pendingReply<T>() {
+  let finish: (value: T) => void;
+  let reject: (error: Error) => void;
+  const promise = new Promise<T>((resolve, fail) => {
+    finish = resolve;
+    reject = fail;
+  });
+  return { promise, resolve: (value: T) => finish(value), reject: (error: Error) => reject(error) };
+}
+
+function desktopControl(bootstrapPolicy?: Promise<boolean>) {
+  const env = makeInMemoryClefEnv(undefined, undefined, bootstrapPolicy);
+  const host = env.native.desktop.computerUse;
+  if (!host) throw new Error("Missing desktop fixture");
+  const graph = createObjectGraph(env);
+  const { dispatch } = graph.dispatcher;
+  const toggle = (enabled: boolean) => dispatch({ kind: "sandbox.setComputerUse", enabled });
+  const check = () => dispatch({ kind: "computerUse.refreshStatus" });
+  const grant = () => dispatch({ kind: "computerUse.requestPermissions" });
+  return { graph, host, toggle, check, grant, calls: env.computerUseCalls, link: env.native.link };
+}
+
+describe("Desktop Control status ordering", () => {
+  it("withdraws readiness only on a current host failure and permits recovery", async () => {
+    const { graph, host, toggle, check, grant } = desktopControl();
+    await toggle(true);
+    await grant();
+    const ready = await host.status();
+    const read = host.status;
+    const delayed = pendingReply<ComputerUseHostStatus>();
+    host.status = () => delayed.promise;
+    const stale = check();
+    host.status = read;
+    await check();
+    delayed.reject(new Error("Stale check"));
+    await stale;
+    expect(graph.getState().computerUseHost).toEqual(ready);
+    host.status = async () => {
+      throw new Error("Disconnected");
+    };
+    await check();
+    expect(graph.getState()).toMatchObject({
+      computerUseBusy: false,
+      computerUseHost: { available: false, running: false, requiresPermissions: true },
+      sandbox: { computerUse: { enabled: true } },
+    });
+    host.status = read;
+    await check();
+    expect(graph.getState().computerUseHost).toEqual(ready);
+    await toggle(false);
+    expect(graph.getState().computerUseHost?.running).toBe(false);
+    graph.dispose();
+  });
+
+  it("retains the current receipt if the daemon rejects a policy update", async () => {
+    const { graph, host, toggle, grant, link, calls } = desktopControl();
+    await toggle(true);
+    await grant();
+    const ready = await host.status();
+    link.send = async () => {
+      throw new Error("Policy denied");
+    };
+    await toggle(false);
+    expect(graph.getState().sandbox?.computerUse.enabled).toBe(true);
+    expect(graph.getState().computerUseHost).toEqual(ready);
+    expect(graph.getState().computerUseBusy).toBe(false);
+    expect(calls).not.toContain("setEnabled:false");
+    graph.dispose();
+  });
+
+  it("keeps a newer denied re-check when a granted sample returns late", async () => {
+    const { graph, host, toggle, check, calls } = desktopControl();
+    await toggle(true);
+    const denied = await host.status();
+    const pending = pendingReply<ComputerUseHostStatus>();
+    const read = host.status;
+    host.status = () => pending.promise;
+    const first = check();
+    host.status = read;
+    await check();
+    pending.resolve({ ...denied, accessibilityGranted: true, screenRecordingGranted: true });
+    await first;
+    expect(graph.getState().computerUseHost).toEqual(denied);
+    expect(calls).toEqual(["setEnabled:true", "status", "status"]);
+    graph.dispose();
+  });
+
+  it("never restarts from an old grant after a newer denied sample or disable", async () => {
+    const { graph, host, toggle, check, grant, calls } = desktopControl();
+    await toggle(true);
+    const denied = await host.status();
+    const allowed = {
+      ...denied,
+      running: false,
+      accessibilityGranted: true,
+      screenRecordingGranted: true,
+    };
+    const stale = pendingReply<ComputerUseHostStatus>();
+    host.requestPermissions = () => stale.promise;
+    const first = grant();
+    await check();
+    stale.resolve(allowed);
+    await first;
+    expect(graph.getState().computerUseHost).toEqual(denied);
+    const late = pendingReply<ComputerUseHostStatus>();
+    host.requestPermissions = () => late.promise;
+    const second = grant();
+    await toggle(false);
+    late.resolve(allowed);
+    await second;
+    expect(graph.getState().computerUseHost).toMatchObject({
+      running: false,
+      accessibilityGranted: false,
+    });
+    expect(calls).toEqual(["setEnabled:true", "status", "status", "setEnabled:false"]);
+    graph.dispose();
+  });
+
+  it("only retries an enabled stopped helper on a current complete permission return", async () => {
+    const { graph, host, toggle, grant, calls } = desktopControl();
+    await toggle(true);
+    const stopped = { ...(await host.status()), running: false, accessibilityGranted: true };
+    host.requestPermissions = async () => stopped;
+    await grant();
+    expect(graph.getState().computerUseHost).toEqual(stopped);
+    host.requestPermissions = async () => ({ ...stopped, screenRecordingGranted: true });
+    await grant();
+    expect(calls).toEqual(["setEnabled:true", "status", "setEnabled:true"]);
+    expect(graph.getState().computerUseHost?.running).toBe(true);
+    await toggle(false);
+    await grant();
+    expect(graph.getState().computerUseHost?.screenRecordingGranted).toBe(true);
+    expect(calls.at(-1)).toBe("setEnabled:false");
+    graph.dispose();
+  });
+
+  it("preserves an explicit disable over a delayed enabled bootstrap policy", async () => {
+    const startup = pendingReply<boolean>();
+    const { graph, toggle, calls } = desktopControl(startup.promise);
+    const boot = graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await toggle(false);
+    startup.resolve(true);
+    await boot;
+    expect(graph.getState().sandbox?.computerUse.enabled).toBe(false);
+    expect(calls).toEqual(["setEnabled:false"]);
+    graph.dispose();
+  });
+
+  it("rejects a delayed enable receipt after a newer disable", async () => {
+    const { graph, host, toggle } = desktopControl();
+    const started = pendingReply<void>();
+    const pending = pendingReply<ComputerUseHostStatus>();
+    const original = host.setEnabled;
+    host.setEnabled = (enabled) => {
+      if (!enabled) return original(false);
+      started.resolve();
+      return pending.promise;
+    };
+    const first = toggle(true);
+    await started.promise;
+    await toggle(false);
+    const disabled = await host.status();
+    pending.resolve({ ...disabled, running: true });
+    await first;
+    expect(graph.getState().computerUseHost).toEqual(disabled);
+    expect(graph.getState().computerUseBusy).toBe(false);
+    graph.dispose();
+  });
+
+  it("keeps a newer disabled host when bootstrap finishes late", async () => {
+    const { graph, host, toggle } = desktopControl();
+    const initial = await host.status();
+    const pending = pendingReply<ComputerUseHostStatus>();
+    const started = pendingReply<void>();
+    host.status = () => {
+      started.resolve();
+      return pending.promise;
+    };
+    const boot = graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await started.promise;
+    await toggle(false);
+    pending.resolve({
+      ...initial,
+      running: true,
+      accessibilityGranted: true,
+      screenRecordingGranted: true,
+    });
+    await boot;
+    expect(graph.getState().computerUseHost).toEqual(initial);
+    expect(graph.getState().computerUseBusy).toBe(false);
     graph.dispose();
   });
 });

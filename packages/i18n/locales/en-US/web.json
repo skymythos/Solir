@@ -94,6 +94,8 @@
   "settings.computerUseDesc": "Allow assistants to inspect and interact with desktop windows when you ask for visual help.",
   "settings.computerUseModeBadge": "Standard",
   "settings.computerUseStatusRunning": "Ready",
+  "settings.computerUseStatusChecking": "Checking…",
+  "settings.computerUseStatusPermissions": "Permissions required",
   "settings.computerUseStatusStopped": "Off",
   "settings.computerUseStatusUnavailable": "Unavailable",
   "settings.computerUseStatusDesktopOnly": "Desktop app required",

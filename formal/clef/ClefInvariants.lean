@@ -408,17 +408,33 @@ theorem discovery_false_never_scans_host
 structure ComputerUseState where
   policyEnabled : Bool
   hostEndpointActive : Bool
-  mcpSessionActive : Bool
   deriving DecidableEq, Repr
+
+structure ComputerUseObservation where
+  available : Bool
+  running : Bool
+  hasError : Bool
+  requiresPermissions : Bool
+  accessibilityGranted : Bool
+  screenRecordingGranted : Bool
+
+def computerUseHostReady (sample : ComputerUseObservation) : Bool :=
+  sample.available && sample.running && (!sample.hasError) &&
+    ((!sample.requiresPermissions) || (sample.accessibilityGranted && sample.screenRecordingGranted))
+
+def syncComputerUseEndpoint (st : ComputerUseState) (sample : ComputerUseObservation)
+    (pathsValid : Bool) : ComputerUseState :=
+  { st with hostEndpointActive := computerUseHostReady sample && pathsValid }
 
 def seatbeltAllowsComputerUse (st : ComputerUseState) : Bool :=
   st.policyEnabled && st.hostEndpointActive
 
+def canAttachComputerUse (st : ComputerUseState) (hasWorkspaceMode : Bool) : Bool :=
+  (!hasWorkspaceMode) && seatbeltAllowsComputerUse st
+
 def setComputerUse (peer : PeerTransport) (st : ComputerUseState) (enable : Bool) : ComputerUseState :=
   if authorizeOp peer .sandboxSetComputerUse then
-    { st with
-      policyEnabled := enable
-      mcpSessionActive := if enable then st.mcpSessionActive else false }
+    { st with policyEnabled := enable }
   else
     st
 
@@ -432,8 +448,29 @@ theorem paired_device_cannot_set_computer_use
 theorem computer_use_disabled_blocks_seatbelt
     (st : ComputerUseState) :
     seatbeltAllowsComputerUse (setComputerUse .localIPC st false) = false ∧
-    (setComputerUse .localIPC st false).mcpSessionActive = false := by
-  simp [seatbeltAllowsComputerUse, setComputerUse, authorizeOp, opTrustTier]
+    canAttachComputerUse (setComputerUse .localIPC st false) false = false := by
+  simp [canAttachComputerUse, seatbeltAllowsComputerUse, setComputerUse, authorizeOp, opTrustTier]
+
+theorem computer_use_host_ready_iff (sample : ComputerUseObservation) :
+    computerUseHostReady sample = true ↔
+      sample.available = true ∧ sample.running = true ∧ sample.hasError = false ∧
+      (sample.requiresPermissions = false ∨
+        (sample.accessibilityGranted = true ∧ sample.screenRecordingGranted = true)) := by
+  simp only [computerUseHostReady, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', and_assoc]
+
+theorem computer_use_denial_blocks_new_attachment
+    (st : ComputerUseState) (sample : ComputerUseObservation) (pathsValid : Bool)
+    (denied : computerUseHostReady sample = false) :
+    (syncComputerUseEndpoint st sample pathsValid).hostEndpointActive = false ∧
+    canAttachComputerUse (syncComputerUseEndpoint st sample pathsValid) false = false := by
+  simp [syncComputerUseEndpoint, canAttachComputerUse, seatbeltAllowsComputerUse, denied]
+
+theorem computer_use_admission_after_sync
+    (st : ComputerUseState) (sample : ComputerUseObservation) (pathsValid : Bool) :
+    canAttachComputerUse (syncComputerUseEndpoint st sample pathsValid) true = false ∧
+    canAttachComputerUse (syncComputerUseEndpoint st sample pathsValid) false =
+      (st.policyEnabled && (computerUseHostReady sample && pathsValid)) := by
+  simp [syncComputerUseEndpoint, canAttachComputerUse, seatbeltAllowsComputerUse]
 
 structure ServerTopicState where
   epoch : Nat

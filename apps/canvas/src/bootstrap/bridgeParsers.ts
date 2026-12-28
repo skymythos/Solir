@@ -2,6 +2,7 @@
 // trust decisions, and injected window globals ONCE at the canvas bootstrap boundary.
 import {
   NATIVE_COMPONENT_IDS,
+  unavailableComputerUseHost,
   type ApprovalDecision,
   type ApprovalGrantScope,
   type ComputerUseHostStatus,
@@ -95,37 +96,27 @@ export function parseCachedHostI18nMeta(raw: unknown): ParsedHostI18nMeta | null
   };
 }
 
-function readBoolField(raw: Record<string, unknown>, field: string, fallback: boolean): boolean {
-  if (typeof raw[field] === "boolean") return raw[field];
-  return fallback;
+export function parseComputerUseHostStatus(raw: unknown): ComputerUseHostStatus {
+  if (!isRecord(raw) || typeof raw.requiresPermissions !== "boolean")
+    return unavailableComputerUseHost();
+  const error = parseOptionalStringField(raw, "error") ?? undefined;
+  if (raw.error !== undefined && !error) return unavailableComputerUseHost(raw.requiresPermissions);
+  const binaryPath = parseStringField(raw, "binaryPath").trim();
+  const attribution = parseHostAttribution(raw.attribution);
+  return {
+    available: raw.available === true && attribution === "host" && Boolean(binaryPath),
+    running: raw.running === true,
+    accessibilityGranted: raw.accessibilityGranted === true,
+    screenRecordingGranted: raw.screenRecordingGranted === true,
+    requiresPermissions: raw.requiresPermissions,
+    attribution,
+    binaryPath,
+    permissionMode: "standard",
+    error,
+  };
 }
 
-export function parseComputerUseHostStatus(raw: unknown): ComputerUseHostStatus {
-  if (!isRecord(raw)) {
-    return {
-      available: false,
-      running: false,
-      accessibilityGranted: false,
-      screenRecordingGranted: false,
-      requiresPermissions: false,
-      attribution: "unavailable",
-      binaryPath: "",
-      permissionMode: "standard",
-    };
-  }
-  let attribution: ComputerUseHostStatus["attribution"] = "unavailable";
-  if (raw.attribution === "host") {
-    attribution = "host";
-  }
-  return {
-    available: readBoolField(raw, "available", false),
-    running: readBoolField(raw, "running", false),
-    accessibilityGranted: readBoolField(raw, "accessibilityGranted", false),
-    screenRecordingGranted: readBoolField(raw, "screenRecordingGranted", false),
-    requiresPermissions: readBoolField(raw, "requiresPermissions", false),
-    attribution,
-    binaryPath: parseStringField(raw, "binaryPath"),
-    permissionMode: "standard",
-    error: parseOptionalStringField(raw, "error") ?? undefined,
-  };
+function parseHostAttribution(raw: unknown): ComputerUseHostStatus["attribution"] {
+  if (raw === "host") return raw;
+  return "unavailable";
 }

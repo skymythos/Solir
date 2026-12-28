@@ -42,7 +42,7 @@ VARIABLES
   computerUseEnabled,
   computerUsePeers,
   computerUseHostActive,
-  computerUseSessionActive,
+  computerUseObservedReady,
   runState,
   nonceIssued,
   nonceConsumed,
@@ -92,7 +92,7 @@ secretVars == <<
 >>
 
 computerUseVars == <<
-  computerUseEnabled, computerUsePeers, computerUseHostActive, computerUseSessionActive
+  computerUseEnabled, computerUsePeers, computerUseHostActive, computerUseObservedReady
 >>
 
 approvalVars == <<
@@ -132,7 +132,7 @@ vars == <<
   sessionsCreated, persistedSessions,
   discoveryGranted, discoveryPeers, hostScanned, pathGrants, pathGrantPeers,
   maasConfigured, maasPeers, keychainSecrets, ramSecrets, diskSecrets, clefRpcSecrets,
-  computerUseEnabled, computerUsePeers, computerUseHostActive, computerUseSessionActive,
+  computerUseEnabled, computerUsePeers, computerUseHostActive, computerUseObservedReady,
   runState, nonceIssued, nonceConsumed, deviceSigned, daemonStamped,
   sandboxedPtyActive, hostShellActive, ptyMutationPeers,
   ptyStdinLanes, agentPtyLanes, pairedListedPtyLanes,
@@ -153,7 +153,7 @@ secretDomainActive ==
   maasConfigured \/ keychainSecrets /= {} \/ ramSecrets /= {}
 
 computerUseDomainActive ==
-  computerUseEnabled \/ computerUseHostActive \/ computerUseSessionActive \/ computerUsePeers /= {}
+  computerUseEnabled \/ computerUseHostActive \/ computerUseObservedReady \/ computerUsePeers /= {}
 
 approvalDomainActive ==
   runState /= "idle"
@@ -225,7 +225,7 @@ TypeOK ==
   /\ computerUseEnabled \in BOOLEAN
   /\ computerUsePeers \subseteq PeerTiers
   /\ computerUseHostActive \in BOOLEAN
-  /\ computerUseSessionActive \in BOOLEAN
+  /\ computerUseObservedReady \in BOOLEAN
   /\ runState \in {"idle", "waiting_approval", "resumed", "rejected"}
   /\ nonceIssued \in 0..MaxNonces
   /\ nonceConsumed \in 0..MaxNonces
@@ -283,7 +283,7 @@ Init ==
   /\ computerUseEnabled = FALSE
   /\ computerUsePeers = {}
   /\ computerUseHostActive = FALSE
-  /\ computerUseSessionActive = FALSE
+  /\ computerUseObservedReady = FALSE
   /\ runState = "idle"
   /\ nonceIssued = 0
   /\ nonceConsumed = 0
@@ -336,7 +336,7 @@ DaemonRestart ==
   /\ serverSeq' = [t \in Topics |-> 0]
   /\ ramSecrets' = {}
   /\ computerUseHostActive' = FALSE
-  /\ computerUseSessionActive' = FALSE
+  /\ computerUseObservedReady' = FALSE
   /\ sandboxedPtyActive' = FALSE
   /\ hostShellActive' = FALSE
   /\ browserActionExecuted' = FALSE
@@ -450,24 +450,20 @@ SetComputerUse(peer, enable) ==
   /\ computerUseEnabled /= enable
   /\ computerUseEnabled' = enable
   /\ computerUsePeers' = computerUsePeers \cup {peer}
-  /\ computerUseSessionActive' = IF enable THEN computerUseSessionActive ELSE FALSE
-  /\ UNCHANGED <<computerUseHostActive>>
+  /\ UNCHANGED <<computerUseHostActive, computerUseObservedReady>>
   /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
-SyncComputerUseEndpoint ==
+SyncComputerUseEndpoint(ready) ==
   /\ CanActivateDomain(computerUseDomainActive)
-  /\ computerUseHostActive = FALSE
-  /\ computerUseHostActive' = TRUE
-  /\ UNCHANGED <<computerUseEnabled, computerUsePeers, computerUseSessionActive>>
+  /\ ready \in BOOLEAN
+  /\ computerUseObservedReady /= ready
+  /\ computerUseObservedReady' = ready
+  /\ computerUseHostActive' = ready
+  /\ UNCHANGED <<computerUseEnabled, computerUsePeers>>
   /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
 
-ActivateComputerUseSession ==
-  /\ computerUseEnabled = TRUE
-  /\ computerUseHostActive = TRUE
-  /\ computerUseSessionActive = FALSE
-  /\ computerUseSessionActive' = TRUE
-  /\ UNCHANGED <<computerUseEnabled, computerUsePeers, computerUseHostActive>>
-  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, approvalVars, ptyVars, browserVars, worktreeVars, governanceVars, dagVars, a2uiVars>>
+CanAttachComputerUse(hasWorkspaceMode) ==
+  ~hasWorkspaceMode /\ computerUseEnabled /\ computerUseHostActive
 
 RequestApproval ==
   /\ CanActivateDomain(approvalDomainActive)
@@ -732,8 +728,7 @@ Next ==
   \/ StdinSecretsSync
   \/ \E peer \in PeerTiers : MutateMaaS(peer)
   \/ \E peer \in PeerTiers, en \in BOOLEAN : SetComputerUse(peer, en)
-  \/ SyncComputerUseEndpoint
-  \/ ActivateComputerUseSession
+  \/ \E ready \in BOOLEAN : SyncComputerUseEndpoint(ready)
   \/ RequestApproval
   \/ DeviceSignApproval
   \/ VerifyAndResume
@@ -800,7 +795,12 @@ TrustTierEnforcement ==
   /\ "paired_p2p" \notin maasPeers
   /\ "paired_p2p" \notin discoveryPeers
   /\ "paired_p2p" \notin computerUsePeers
-  /\ (computerUseSessionActive => (computerUseEnabled /\ computerUseHostActive))
+  /\ (CanAttachComputerUse(FALSE) => (computerUseEnabled /\ computerUseHostActive))
+
+ComputerUseAdmissionGated ==
+  /\ computerUseHostActive = computerUseObservedReady
+  /\ ~CanAttachComputerUse(TRUE)
+  /\ (CanAttachComputerUse(FALSE) <=> (computerUseEnabled /\ computerUseObservedReady))
 
 PTYMutationLocalOnly ==
   /\ "paired_p2p" \notin ptyMutationPeers

@@ -94,6 +94,8 @@
   "settings.computerUseDesc": "在你需要界面排查或操作协助时，允许助手查看和协助操作桌面窗口。",
   "settings.computerUseModeBadge": "标准模式",
   "settings.computerUseStatusRunning": "已就绪",
+  "settings.computerUseStatusChecking": "正在检测…",
+  "settings.computerUseStatusPermissions": "需要授权",
   "settings.computerUseStatusStopped": "未开启",
   "settings.computerUseStatusUnavailable": "暂不可用",
   "settings.computerUseStatusDesktopOnly": "需使用桌面应用",

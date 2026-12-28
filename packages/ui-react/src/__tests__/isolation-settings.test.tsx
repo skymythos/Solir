@@ -2,7 +2,12 @@ import { requestOwner } from "../components/portal/ThreadApproval";
 
 import { describe, expect, it } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
+import type {
+  Capabilities,
+  ComputerUseHostStatus,
+  LinkModule,
+  NativeModules,
+} from "@solir/native-spec";
 import {
   BootstrapResponseSchema,
   CheckAuthResponseSchema,
@@ -25,6 +30,7 @@ import { createObjectGraph } from "@solir/stave";
 import { StaveProvider } from "../primitives/StaveContext";
 import { ComposerDock } from "../components/ComposerDock";
 import { StreamBlockRow } from "../components/conversation/StreamBlockRow";
+import { ComputerUseSettingsCard } from "../components/settings/general/ComputerUseSettingsCard";
 import { IsolationSettingsSection } from "../components/settings/general/SettingsGeneralSections";
 
 function emitResponse(
@@ -209,6 +215,71 @@ function makeIsolationGraph(installed = false) {
 
   return { graph: createObjectGraph({ native, capabilities }), ops };
 }
+
+const runningHost: ComputerUseHostStatus = {
+  available: true,
+  running: true,
+  attribution: "host",
+  binaryPath: "/fixture/cua-driver",
+  permissionMode: "standard",
+  requiresPermissions: true,
+  accessibilityGranted: true,
+  screenRecordingGranted: true,
+};
+
+describe("Desktop Control readiness", () => {
+  it.each([
+    ["Permissions required", { accessibilityGranted: false, screenRecordingGranted: false }],
+    ["Permissions required", { accessibilityGranted: false }],
+    ["Permissions required", { screenRecordingGranted: false }],
+    ["Ready", {}],
+    [
+      "Ready",
+      { requiresPermissions: false, accessibilityGranted: false, screenRecordingGranted: false },
+    ],
+    ["Unavailable", { available: false }],
+    ["Unavailable", { available: false, requiresPermissions: false, running: false }],
+    ["Unavailable", { running: false }],
+    ["Unavailable", { error: "Driver failed" }],
+    ["Unavailable", {}, false],
+    ["Off", { running: false }, false],
+    ["Checking…", {}, true, true],
+  ] as const)(
+    "renders %s for %j with the saved policy",
+    async (label, changes, enabled: boolean = true, busy: boolean = false) => {
+      const { graph } = makeIsolationGraph();
+      await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+      const state = graph.getState();
+      const sandbox = state.sandbox;
+      if (!sandbox) throw new Error("missing sandbox policy");
+      const computerUseHost = { ...runningHost, ...changes };
+      const snapshot = {
+        ...state,
+        computerUseHost,
+        computerUseBusy: busy,
+        sandbox: { ...sandbox, computerUse: { ...sandbox.computerUse, enabled } },
+      };
+      const view = render(
+        <StaveProvider graph={{ ...graph, getState: () => snapshot }}>
+          <ComputerUseSettingsCard />
+        </StaveProvider>
+      );
+      const toggle = screen.getByRole("switch", { name: "Desktop Control" });
+      expect(toggle.getAttribute("aria-checked")).toBe(String(enabled));
+      expect(toggle.hasAttribute("disabled")).toBe(busy);
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(Boolean(screen.queryByText("Ready"))).toBe(label === "Ready");
+      expect(Boolean(screen.queryByText("Re-check"))).toBe(
+        computerUseHost.requiresPermissions || !computerUseHost.available
+      );
+      expect(Boolean(screen.queryByText("Open System Settings"))).toBe(
+        label === "Permissions required"
+      );
+      view.unmount();
+      graph.dispose();
+    }
+  );
+});
 
 describe("IsolationSettingsSection host CLI discovery and user attachment bubbles", () => {
   it("checks before handoff and uses official login without sending the draft", async () => {

@@ -47,12 +47,16 @@ import {
   selectSession,
   stopSession,
 } from "./sessionThreadHelpers";
+import { createComputerUseHandlers } from "./sandboxController";
 import { ALL_SYNC_TOPICS } from "./syncController";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 type SessionHandlers = Pick<
   ParsedIntentRegistry,
   | "session.bootstrap"
+  | "sandbox.setComputerUse"
+  | "computerUse.refreshStatus"
+  | "computerUse.requestPermissions"
   | "session.select"
   | "session.create"
   | "session.delete"
@@ -102,8 +106,9 @@ function restoredProjectSession(parsed: ParsedBootstrapState, preferred: string,
   return parsed.sessions.find((s) => s.id === mainId && !s.archived)?.id ?? "";
 }
 
-async function runBootstrap(ctx: ControllerContext): Promise<void> {
+async function runBootstrap(ctx: ControllerContext, restore: () => Promise<void>) {
   await runWithErrorToast(ctx, "Failed to connect to local daemon", async () => {
+    const initialPolicy = ctx.store.getState().sandbox?.computerUse;
     const boot = await ctx.clef.call({
       op: ClefOp.SESSION_BOOTSTRAP,
       reqSchema: BootstrapRequestSchema,
@@ -112,12 +117,16 @@ async function runBootstrap(ctx: ControllerContext): Promise<void> {
     });
     const parsed = parseBootstrapState(boot);
     const current = ctx.store.getState();
+    let sandbox = parsed.sandbox;
+    if (current.sandbox && current.sandbox.computerUse !== initialPolicy)
+      sandbox = { ...(sandbox ?? current.sandbox), computerUse: current.sandbox.computerUse };
     const { nextSessionId, nextProjectId } = bootstrapFocus(ctx, parsed, current);
     const cliPatch = resolveBootstrapCliPatch(parsed, current, nextSessionId, nextProjectId);
     ctx.store.setState({
       connected: true,
       runtimeMode: "live",
       ...parsed,
+      sandbox,
       ...restoreRuns(parsed.sessions, nextSessionId, current.pendingReceipts),
       ...cliPatch,
       ...resolveBootstrapEnvPatch(parsed, current, nextSessionId),
@@ -125,14 +134,7 @@ async function runBootstrap(ctx: ControllerContext): Promise<void> {
       activeProjectId: nextProjectId,
     });
     restorePinnedPanels(ctx);
-    const hostCua = ctx.native.desktop.computerUse;
-    if (hostCua) {
-      let hostStatus = await hostCua.status();
-      if (parsed.sandbox?.computerUse.enabled) {
-        hostStatus = await hostCua.setEnabled(true);
-      }
-      ctx.store.setState({ computerUseHost: hostStatus });
-    }
+    await restore();
     await ctx.sync.beginSyncHello(ALL_SYNC_TOPICS);
     if (nextProjectId) {
       await refreshProjectWorkspace(ctx, nextProjectId, nextSessionId);
@@ -188,8 +190,10 @@ function draftLocation(
 }
 
 export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
+  const { bootstrap, ...handlers } = createComputerUseHandlers(ctx);
   return {
-    "session.bootstrap": () => runBootstrap(ctx),
+    ...handlers,
+    "session.bootstrap": () => runBootstrap(ctx, bootstrap()),
     "session.select": (intent) => selectSession(ctx, intent),
     "session.create": (intent) => runCreateSession(ctx, intent),
     "session.delete": (intent) => deleteSession(ctx, intent),

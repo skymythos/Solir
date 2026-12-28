@@ -1,25 +1,24 @@
 import { cn } from "../../../lib/utils";
 import { MonitorCog, RefreshCw, ShieldAlert } from "lucide-react";
-import type { ComputerUseHostStatus } from "@solir/native-spec";
+import { computerUseAccess, type ComputerUseHostStatus } from "@solir/native-spec";
 import { useI18n, type MessageKey } from "../../../i18n";
 import { useDispatch, useSlice } from "../../../primitives/StaveContext";
 import { Button } from "../../ui/button";
 import { Switch } from "../../ui/primitives";
 
-function resolveStatusKey(host: ComputerUseHostStatus | null): {
-  readonly key: MessageKey;
-  readonly active: boolean;
-} {
-  if (!host) {
-    return { key: "settings.computerUseStatusDesktopOnly", active: false };
-  }
-  if (!host.available) {
-    return { key: "settings.computerUseStatusUnavailable", active: false };
-  }
-  if (host.running) {
-    return { key: "settings.computerUseStatusRunning", active: true };
-  }
-  return { key: "settings.computerUseStatusStopped", active: false };
+function resolveStatusKey(
+  host: ComputerUseHostStatus | null,
+  enabled: boolean,
+  busy: boolean
+): MessageKey {
+  if (busy) return "settings.computerUseStatusChecking";
+  if (!host) return "settings.computerUseStatusDesktopOnly";
+  const access = computerUseAccess(host);
+  if (access === "unavailable" || enabled !== host.running)
+    return "settings.computerUseStatusUnavailable";
+  if (!enabled) return "settings.computerUseStatusStopped";
+  if (access === "permissionsRequired") return "settings.computerUseStatusPermissions";
+  return "settings.computerUseStatusRunning";
 }
 
 function PermissionPill(props: { readonly label: string; readonly granted: boolean }) {
@@ -41,14 +40,60 @@ function PermissionPill(props: { readonly label: string; readonly granted: boole
   );
 }
 
+function PermissionActions({
+  host,
+  busy,
+  status,
+}: {
+  readonly host: ComputerUseHostStatus | null;
+  readonly busy: boolean;
+  readonly status: MessageKey;
+}) {
+  const dispatch = useDispatch();
+  const { t } = useI18n();
+  if (!host || (!host.requiresPermissions && status !== "settings.computerUseStatusUnavailable"))
+    return null;
+  const missing = computerUseAccess(host) === "permissionsRequired";
+  return (
+    <div className="space-y-2 rounded-lg border border-border bg-secondary/40 p-2.5">
+      {missing && (
+        <p className="text-xs text-muted-foreground">{t("settings.computerUsePermNote")}</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {missing && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => void dispatch({ kind: "computerUse.requestPermissions" })}
+          >
+            {t("settings.computerUseGrantButton")}
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={() => void dispatch({ kind: "computerUse.refreshStatus" })}
+        >
+          <RefreshCw className="mr-1.5 size-3.5" />
+          {t("settings.computerUseRefreshButton")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function ComputerUseSettingsCard() {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const enabled = useSlice((s) => s.sandbox?.computerUse.enabled ?? false);
   const host = useSlice((s) => s.computerUseHost);
   const busy = useSlice((s) => s.computerUseBusy);
-  const status = resolveStatusKey(host);
-  const needsPerms = Boolean(host?.requiresPermissions);
+  const status = resolveStatusKey(host, enabled, busy);
+  const ready = status === "settings.computerUseStatusRunning";
 
   return (
     <div className="space-y-3 rounded-xl border border-border bg-card p-4">
@@ -63,8 +108,9 @@ export function ComputerUseSettingsCard() {
           <p className="text-xs text-muted-foreground">{t("settings.computerUseDesc")}</p>
         </div>
         <Switch
+          aria-label={t("settings.computerUseTitle")}
           checked={enabled}
-          disabled={busy || !host}
+          disabled={busy || !host || (!enabled && !host.available)}
           onCheckedChange={(checked) =>
             void dispatch({ kind: "sandbox.setComputerUse", enabled: checked })
           }
@@ -75,16 +121,16 @@ export function ComputerUseSettingsCard() {
         <span
           className={cn(
             "rounded-md border px-2 py-0.5 font-medium",
-            status.active && "border-[var(--ok)]/30 bg-[var(--ok)]/10 text-[var(--ok)]",
-            !status.active && "border-border bg-secondary text-muted-foreground"
+            ready && "border-[var(--ok)]/30 bg-[var(--ok)]/10 text-[var(--ok)]",
+            !ready && "border-border bg-secondary text-muted-foreground"
           )}
         >
-          {t(status.key)}
+          {t(status)}
         </span>
         <span className="rounded-md border border-border bg-secondary/60 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
           {t("settings.computerUseModeBadge")}
         </span>
-        {needsPerms && host && (
+        {host?.requiresPermissions && (
           <>
             <PermissionPill
               label={t("settings.computerUseAxLabel")}
@@ -105,32 +151,7 @@ export function ComputerUseSettingsCard() {
         </div>
       )}
 
-      {needsPerms && (
-        <div className="space-y-2 rounded-lg border border-border bg-secondary/40 p-2.5">
-          <p className="text-xs text-muted-foreground">{t("settings.computerUsePermNote")}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() => void dispatch({ kind: "computerUse.requestPermissions" })}
-            >
-              {t("settings.computerUseGrantButton")}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => void dispatch({ kind: "computerUse.refreshStatus" })}
-            >
-              <RefreshCw className="mr-1.5 size-3.5" />
-              {t("settings.computerUseRefreshButton")}
-            </Button>
-          </div>
-        </div>
-      )}
+      <PermissionActions host={host} busy={busy} status={status} />
     </div>
   );
 }

@@ -22,8 +22,8 @@ pub struct ComputerUseHostStatus {
 #[derive(Default)]
 pub struct ComputerUseSidecar {
     child: Option<Child>,
-    pub socket_path: String,
-    pub binary_path: String,
+    socket_path: String,
+    binary_path: String,
     last_error: Option<String>,
 }
 
@@ -45,7 +45,29 @@ impl ComputerUseSidecar {
         "ai.solir.desktop"
     }
 
-    pub fn is_running(&mut self) -> bool {
+    pub fn sync_status(
+        &mut self,
+        sample: impl FnOnce(&mut Self) -> ComputerUseHostStatus,
+        publish: impl FnOnce(bool, &str, &str) -> Result<(), String>,
+    ) -> Result<ComputerUseHostStatus, String> {
+        let mut status = sample(self);
+        if status.running && (self.socket_path.is_empty() || self.binary_path.is_empty()) {
+            status
+                .error
+                .get_or_insert_with(|| "Desktop Control endpoint missing".into());
+        }
+        let permitted = !status.requires_permissions
+            || (status.accessibility_granted && status.screen_recording_granted);
+        let active = permitted && status.available && status.running && status.error.is_none();
+        if active {
+            publish(true, &self.socket_path, &self.binary_path)?;
+        } else {
+            publish(false, "", "")?;
+        }
+        Ok(status)
+    }
+
+    fn is_running(&mut self) -> bool {
         if let Some(child) = self.child.as_mut() {
             match child.try_wait() {
                 Ok(None) => return true,
@@ -178,6 +200,9 @@ impl ComputerUseSidecar {
         self.last_error = None;
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 impl Drop for ComputerUseSidecar {
     fn drop(&mut self) {

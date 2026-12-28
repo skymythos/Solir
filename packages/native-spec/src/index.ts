@@ -50,6 +50,26 @@ export interface ComputerUseHostStatus {
   readonly error?: string;
 }
 
+export function unavailableComputerUseHost(requiresPermissions = false): ComputerUseHostStatus {
+  return {
+    available: false,
+    running: false,
+    accessibilityGranted: false,
+    screenRecordingGranted: false,
+    requiresPermissions,
+    attribution: "unavailable",
+    binaryPath: "",
+    permissionMode: "standard",
+  };
+}
+
+export function computerUseAccess(host: ComputerUseHostStatus) {
+  if (!host.available || host.error) return "unavailable";
+  if (host.requiresPermissions && (!host.accessibilityGranted || !host.screenRecordingGranted))
+    return "permissionsRequired";
+  return "allowed";
+}
+
 export interface ComputerUseModule {
   status(): Promise<ComputerUseHostStatus>;
   setEnabled(enabled: boolean): Promise<ComputerUseHostStatus>;

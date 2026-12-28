@@ -15,6 +15,7 @@ import {
   type PathAccessName,
 } from "@solir/protocol";
 import { mapSandboxSettings, toPbGrantScope } from "../clef/mappers";
+import { computerUseAccess, unavailableComputerUseHost } from "@solir/native-spec";
 import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import { discoveryPatch, readTools, refreshDiscoveryInventory } from "../clef/discoveryInventory";
 import { runWithErrorToast, type ControllerContext } from "./types";
@@ -29,9 +30,6 @@ type SandboxHandlers = Pick<
   | "sandbox.allowDomain"
   | "sandbox.removeDomain"
   | "sandbox.importAuth"
-  | "sandbox.setComputerUse"
-  | "computerUse.refreshStatus"
-  | "computerUse.requestPermissions"
   | "workspace.openInHost"
 >;
 
@@ -104,65 +102,80 @@ function createPathHandlers(
   };
 }
 
-function createComputerUseHandlers(
-  ctx: ControllerContext
-): Pick<
-  SandboxHandlers,
-  "sandbox.setComputerUse" | "computerUse.refreshStatus" | "computerUse.requestPermissions"
-> {
+type ComputerUseAction = boolean | "restore" | "recheck" | "permissions";
+
+async function setComputerUse(ctx: ControllerContext, enabled: boolean) {
+  const res = await ctx.clef.call({
+    op: ClefOp.SANDBOX_SET_COMPUTER_USE,
+    reqSchema: SetComputerUseRequestSchema,
+    reqInit: { enabled },
+    resSchema: SandboxSettingsSchema,
+  });
+  return mapSandboxSettings(res);
+}
+
+export function createComputerUseHandlers(ctx: ControllerContext) {
+  const policyEnabled = () => ctx.store.getState().sandbox?.computerUse.enabled;
+  let generation = 0;
+  let setting = false;
+
+  async function sample(action: ComputerUseAction, current: () => boolean) {
+    const host = ctx.native.desktop.computerUse;
+    if (!host) return;
+    if (typeof action === "boolean") return host.setEnabled(Boolean(policyEnabled()));
+    if (action === "restore" && policyEnabled()) return host.setEnabled(true);
+    if (action !== "permissions") return host.status();
+    const status = await host.requestPermissions();
+    if (status.running || computerUseAccess(status) !== "allowed") return status;
+    if (current() && policyEnabled()) return host.setEnabled(true);
+    return status;
+  }
+
+  async function run(action: ComputerUseAction) {
+    if (setting && typeof action !== "boolean") return;
+    setting = typeof action === "boolean";
+    const ticket = ++generation;
+    ctx.store.setState({ computerUseBusy: true });
+    await runWithErrorToast(ctx, "Failed to update Computer Use setting", async () => {
+      if (typeof action === "boolean") {
+        const sandbox = await setComputerUse(ctx, action);
+        if (ticket !== generation) return;
+        ctx.store.setState({ sandbox });
+      }
+      const policy = policyEnabled();
+      const current = () => ticket === generation && policyEnabled() === policy;
+      const computerUseHost = await sample(action, current).catch((error: unknown) => {
+        if (!current()) return;
+        const required = ctx.store.getState().computerUseHost?.requiresPermissions;
+        ctx.store.setState({ computerUseHost: unavailableComputerUseHost(required) });
+        throw error;
+      });
+      if (!computerUseHost || !current()) return;
+      ctx.store.setState({ computerUseHost });
+      if (action === true && !computerUseHost.running && computerUseHost.error)
+        ctx.showToast(computerUseHost.error);
+    });
+    if (ticket !== generation) return;
+    setting = false;
+    ctx.store.setState({ computerUseBusy: false });
+  }
+
   return {
-    "sandbox.setComputerUse": async (intent) => {
-      ctx.store.setState({ computerUseBusy: true });
-      try {
-        await runWithErrorToast(ctx, "Failed to update Computer Use setting", async () => {
-          const res = await ctx.clef.call({
-            op: ClefOp.SANDBOX_SET_COMPUTER_USE,
-            reqSchema: SetComputerUseRequestSchema,
-            reqInit: { enabled: intent.enabled },
-            resSchema: SandboxSettingsSchema,
-          });
-          ctx.store.setState({ sandbox: mapSandboxSettings(res) });
-          const hostCua = ctx.native.desktop.computerUse;
-          if (!hostCua) return;
-          const hostStatus = await hostCua.setEnabled(intent.enabled);
-          ctx.store.setState({ computerUseHost: hostStatus });
-          if (intent.enabled && !hostStatus.running && hostStatus.error) {
-            ctx.showToast(hostStatus.error);
-          }
-        });
-      } finally {
-        ctx.store.setState({ computerUseBusy: false });
-      }
+    bootstrap() {
+      const ticket = generation;
+      return async () => {
+        if (ticket === generation && !ctx.store.getState().computerUseBusy) await run("restore");
+      };
     },
-    "computerUse.refreshStatus": async () => {
-      const hostCua = ctx.native.desktop.computerUse;
-      if (!hostCua) return;
-      const hostStatus = await hostCua.status();
-      ctx.store.setState({ computerUseHost: hostStatus });
-    },
-    "computerUse.requestPermissions": async () => {
-      const hostCua = ctx.native.desktop.computerUse;
-      if (!hostCua) return;
-      ctx.store.setState({ computerUseBusy: true });
-      try {
-        let hostStatus = await hostCua.requestPermissions();
-        const policyEnabled = ctx.store.getState().sandbox?.computerUse.enabled ?? false;
-        const permsReady = hostStatus.accessibilityGranted && hostStatus.screenRecordingGranted;
-        if (policyEnabled && permsReady && !hostStatus.running) {
-          hostStatus = await hostCua.setEnabled(true);
-        }
-        ctx.store.setState({ computerUseHost: hostStatus });
-      } finally {
-        ctx.store.setState({ computerUseBusy: false });
-      }
-    },
+    "sandbox.setComputerUse": ({ enabled }: { enabled: boolean }) => run(enabled),
+    "computerUse.refreshStatus": () => run("recheck"),
+    "computerUse.requestPermissions": () => run("permissions"),
   };
 }
 
 export function createSandboxHandlers(ctx: ControllerContext): SandboxHandlers {
   return {
     ...createPathHandlers(ctx),
-    ...createComputerUseHandlers(ctx),
     "sandbox.moveRoot": (intent) =>
       runWithErrorToast(ctx, "Failed to move sandbox root", async () => {
         const res = await ctx.clef.call({

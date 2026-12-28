@@ -47,6 +47,12 @@ func TestComputerUseRequiresHostEndpointAndLivePolicy(t *testing.T) {
 	if !slices.Equal(args, []string{"mcp", "--embedded", "--host-bundle-id", ep.HostBundleID, "--socket", ep.SocketPath}) || env["CUA_DRIVER_PERMISSION_MODE"] != "standard" {
 		t.Fatalf("invalid embedded MCP config: %v", cfg)
 	}
+	gw.ApplyHostComputerUse(ComputerUseEndpoint{Active: false, SocketPath: ep.SocketPath, BinaryPath: ep.BinaryPath})
+	assertInactive()
+	gw.ApplyHostComputerUse(ep)
+	if active, tools := gw.prepareComputerUseForRun(&clefpb.SendPromptRequest{}); active != ep || tools == nil {
+		t.Fatal("grant recheck did not restore the endpoint for a subsequent eligible run")
+	}
 	setEnabled(false)
 	assertInactive()
 	setEnabled(true)

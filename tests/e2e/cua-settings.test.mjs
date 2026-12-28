@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { activeDriverSocket, desktopControl } from "./cua-desktop-control.mjs";
 import {
-  activeDriverSocket,
   anonymousSubmission,
-  desktopControl,
   discoveryOff,
   enterAnonymousProvider,
   prepareSkillDiscovery,
@@ -21,21 +20,70 @@ function button(label) {
   return element(label, "AXButton");
 }
 
-test("Desktop Control binds a ready or off receipt only to its own enabled switch", () => {
-  const control = element("", "AXCheckBox");
-  const section = [
+function desktopSection(status, ax = "Not allowed", screen = "Not allowed") {
+  return [
     element("Ready"),
     element("Desktop Control"),
-    control,
-    element("Off"),
+    element("Desktop Control", "AXCheckBox"),
+    element(status),
     element("Standard"),
+    element("Accessibility:"),
+    element(ax),
+    element("Screen Recording:"),
+    element(screen),
+    element("Other settings", "AXHeading"),
     element("Ready"),
     element("Other setting", "AXSwitch"),
   ];
-  assert.equal(desktopControl(section, "Ready"), null);
-  assert.equal(desktopControl(section, "Off"), control);
-  control.enabled = false;
-  assert.equal(desktopControl(section, "Off"), null);
+}
+
+test("Desktop Control requires both grants before reporting a usable driver", () => {
+  for (const [ax, screen] of [
+    ["Not allowed", "Not allowed"],
+    ["Allowed", "Not allowed"],
+    ["Not allowed", "Allowed"],
+  ]) {
+    assert.equal(desktopControl(desktopSection("Ready", ax, screen), true), null);
+    const card = desktopSection("Permissions required", ax, screen);
+    assert.equal(desktopControl(card, true)?.control, card[2]);
+    assert.equal(desktopControl(card, false), null);
+  }
+  assert.equal(
+    desktopControl(desktopSection("Ready", "Allowed", "Allowed"), true)?.readiness,
+    "Ready"
+  );
+  assert.equal(
+    desktopControl(desktopSection("Permissions required", "Allowed", "Allowed"), true),
+    null
+  );
+  assert.equal(desktopControl(desktopSection("Off"), false)?.readiness, "Off");
+});
+
+test("Desktop Control fails closed on ambiguous or incomplete in-card evidence", () => {
+  for (const change of [
+    (card) => {
+      card[2].enabled = false;
+    },
+    (card) => {
+      card[2].label = "Other";
+    },
+    (card) => {
+      card[2].value = "1";
+    },
+    (card) => {
+      card[7].label = "Accessibility:";
+    },
+    (card) => {
+      card[8].role = "AXButton";
+    },
+    (card) => card.splice(8, 1),
+    (card) => card.splice(9, 0, element("Ready")),
+    (card) => card.splice(9, 0, element("Desktop Control", "AXSwitch")),
+  ]) {
+    const card = desktopSection("Off");
+    change(card);
+    assert.equal(desktopControl(card, false), null);
+  }
 });
 
 test("an embedded driver must add a distinct socket while preserving the sidecar", () => {

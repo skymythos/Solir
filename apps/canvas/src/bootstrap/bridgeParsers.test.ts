@@ -10,6 +10,44 @@ import {
 } from "./bridgeParsers";
 
 describe("Canvas Bootstrap L0 Host Bridge Parsers", () => {
+  it("does not infer a permission exemption from incomplete desktop metadata", () => {
+    const host = {
+      available: true,
+      running: true,
+      attribution: "host",
+      binaryPath: "/fixture/driver",
+      accessibilityGranted: true,
+      screenRecordingGranted: true,
+    };
+    for (const requiresPermissions of [undefined, null, 0, "false"]) {
+      expect(parseComputerUseHostStatus({ ...host, requiresPermissions })).toEqual(
+        parseComputerUseHostStatus(null)
+      );
+    }
+    expect(parseComputerUseHostStatus({ ...host, requiresPermissions: false })).toMatchObject({
+      available: true,
+      running: true,
+      requiresPermissions: false,
+    });
+    expect(
+      parseComputerUseHostStatus({
+        ...host,
+        requiresPermissions: true,
+        accessibilityGranted: "true",
+      }).accessibilityGranted
+    ).toBe(false);
+    for (const invalid of [
+      { attribution: "unavailable" },
+      { binaryPath: "  " },
+      { error: false },
+      { error: "" },
+    ]) {
+      expect(
+        parseComputerUseHostStatus({ ...host, requiresPermissions: false, ...invalid }).available
+      ).toBe(false);
+    }
+  });
+
   it("enforces fail-closed ApprovalDecision parsing at L0 trust bridge boundary", () => {
     expect(() => parseApprovalDecision(null)).toThrow(/L0 bridge error/);
     expect(() =>
