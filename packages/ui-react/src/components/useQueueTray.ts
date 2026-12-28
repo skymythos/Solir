@@ -4,7 +4,6 @@ import type { QueueMutationKindName, QueuedMessageItem } from "@solir/protocol";
 import { supportsAgentFeature } from "@solir/stave";
 import type { IntentDispatcher } from "@solir/stave";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
-const EMPTY_QUEUE: readonly QueuedMessageItem[] = Object.freeze([]);
 function upsertQueue(
   dispatch: IntentDispatcher["dispatch"],
   sessionId: string,
@@ -24,7 +23,7 @@ function buildSwappedIds(items: readonly QueuedMessageItem[], index: number, del
   return ids;
 }
 
-export function useQueueTray() {
+export function useQueueTray(items: readonly QueuedMessageItem[]) {
   const dispatch = useDispatch();
   const sessionId = useSlice((s) => s.activeSessionId);
   const canOpenSide = useSlice(
@@ -38,7 +37,6 @@ export function useQueueTray() {
           item.executionEnv !== "remote"
       )
   );
-  const items = useSlice((s) => s.queuedBySession[s.activeSessionId] ?? EMPTY_QUEUE);
   const steer = useSlice((s) => supportsAgentFeature(s, "steer"));
   const isStreaming = useSlice((s) => s.isStreaming);
   const run = useSlice((s) => s.sessions.find((item) => item.id === sessionId)?.latestRun);

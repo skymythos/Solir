@@ -1,5 +1,6 @@
-import { canReceiveFollowUp } from "@solir/stave";
 import {
+  canReceiveFollowUp,
+  localProjectMain,
   MAX_REFERENCES,
   PASTE_THRESHOLD,
   MAX_REFERENCE_LENGTH,
@@ -8,7 +9,7 @@ import {
 import { extractTrailingMention } from "./composerMentionItems";
 import { useState, type ClipboardEvent, type DragEvent } from "react";
 import type { IntentDispatcher } from "@solir/stave";
-import { useSlice, useDispatch } from "../primitives/StaveContext";
+import { useComposerSelection, useSlice, useDispatch } from "../primitives/StaveContext";
 import { extractClipboardFiles, uploadComposerFiles } from "./composerPaste";
 import { hasFileTransfer } from "./composerDraftHelpers";
 
@@ -16,11 +17,8 @@ const EMPTY_BLOCK_IDS: readonly string[] = Object.freeze([]);
 
 export function useComposerSlices() {
   return {
-    activeSessionId: useSlice((s) => s.activeSessionId),
+    ...useComposerSelection(),
     activeProjectId: useSlice((s) => s.activeProjectId),
-    selectedCli: useSlice((s) => s.selectedCli),
-    selectedModel: useSlice((s) => s.selectedModel),
-    selectedEffort: useSlice((s) => s.selectedEffort),
     attachments: useSlice((s) => s.composerAttachments),
     mountedSkills: useSlice((s) => s.composerMountedSkills),
     mountedMcps: useSlice((s) => s.composerMountedMcps),
@@ -28,8 +26,8 @@ export function useComposerSlices() {
     mcps: useSlice((s) => s.mcpServers),
     files: useSlice((s) => s.files),
     followUpRunId: useSlice((s) => {
-      if (!s.isStreaming || s.composerMode === "coordinate" || s.composerMode === "propose")
-        return "";
+      if (!s.isStreaming || s.composerMode === "coordinate") return "";
+      if (s.composerMode === "propose" && !localProjectMain(s)) return "";
       const run = s.sessions.find((session) => session.id === s.activeSessionId)?.latestRun;
       if (!run || !canReceiveFollowUp(run.status) || run.toolId !== s.selectedCli) return "";
       return run.runId;

@@ -8,6 +8,7 @@ import { durablePanel } from "./state/panelStorage";
 import { parseReviewTarget, detachedReviewTarget } from "./state/turnReview";
 import { parent, sessionId, packPage, branch, setup } from "./testSupport/continuity";
 import {
+  BootstrapResponseSchema,
   ClefOp,
   create,
   encodeProtoFrame,
@@ -220,6 +221,80 @@ function side(graph: StaveObjectGraph, id: string) {
   return view;
 }
 describe("Side chats", () => {
+  it("sends a slash prompt with the chosen next pair without changing a plain branch", async ({
+    onTestFinished,
+  }) => {
+    const { graph, dispatch, requests, state } = await setup({
+      [ClefOp.SESSION_BOOTSTRAP]: () =>
+        toBinary(
+          BootstrapResponseSchema,
+          create(BootstrapResponseSchema, {
+            sessions: [{ ...parent, model: "previous", effort: "low" }],
+            projects: [{ id: "project", dir: "/tmp/host" }],
+            clis: [
+              {
+                id: "codex",
+                enabled: true,
+                found: true,
+                models: ["previous", "next"],
+                effortLevels: ["low", "high"],
+              },
+            ],
+          })
+        ),
+    });
+    onTestFinished(() => graph.dispose());
+    await dispatch({ kind: "nav.setModel", model: "next" });
+    await dispatch({ kind: "nav.setEffort", effort: "high" });
+    await dispatch({ kind: "composer.seedDraft", text: "/side question" });
+    await dispatch({ kind: "sidechat.open", prompt: "question" });
+    const selection = { selectedCli: "codex", selectedModel: "next", selectedEffort: "high" };
+    expect(state()).toMatchObject({ ...selection, composerDraft: "" });
+    expect(side(graph, "child-1").getState()).toMatchObject(selection);
+    await dispatch({ kind: "sidechat.open" });
+    expect(side(graph, "child-2").getState().selectedModel).toBe("");
+    expect(
+      requests(ClefOp.SESSION_SEND).map((r) => fromBinary(SendPromptRequestSchema, r.payload))
+    ).toMatchObject([
+      { sessionId: "child-1", prompt: "question", toolId: "codex", model: "next", effort: "high" },
+    ]);
+  });
+
+  it("keeps a slash draft local when the selected tool differs from the source", async ({
+    onTestFinished,
+  }) => {
+    const { graph, dispatch, requests, forks, state } = await setup();
+    onTestFinished(() => graph.dispose());
+    await dispatch({ kind: "nav.setCli", cli: "claude" });
+    await dispatch({ kind: "composer.seedDraft", text: "/side question" });
+    await dispatch({ kind: "sidechat.open", prompt: "question" });
+    expect(forks()).toHaveLength(0);
+    expect(requests(ClefOp.SESSION_SEND)).toHaveLength(0);
+    expect(state()).toMatchObject({ composerDraft: "/side question", composerSending: false });
+  });
+
+  it("checks the returned branch before moving the slash draft or sending", async ({
+    onTestFinished,
+  }) => {
+    const { graph, dispatch, requests, state } = await setup({
+      [ClefOp.SESSION_FORK]: () =>
+        toBinary(
+          SessionSchema,
+          create(SessionSchema, {
+            id: "different",
+            toolId: "claude",
+            parentSessionId: sessionId,
+            sideChat: true,
+          })
+        ),
+    });
+    onTestFinished(() => graph.dispose());
+    await dispatch({ kind: "composer.seedDraft", text: "/side question" });
+    await dispatch({ kind: "sidechat.open", prompt: "question" });
+    expect(requests(ClefOp.SESSION_SEND)).toHaveLength(0);
+    expect(state()).toMatchObject({ composerDraft: "/side question", composerSending: false });
+  });
+
   it("marks a side response completed after focus moved, once, until the child is read", async ({
     onTestFinished,
   }) => {

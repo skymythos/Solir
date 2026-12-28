@@ -1,7 +1,16 @@
 import { assertTargetModel, revisionRequest } from "./sendDraft";
 import type { SessionSummary, StreamBlock } from "@solir/protocol";
 import type { ParsedIntentByKind } from "../intents/parseTypes";
-import type { HistoryAction } from "../state/historyAction";
+import {
+  editablePrompt,
+  hasUnsavedEdit,
+  historySource,
+  matchesPrompt,
+  previousPromptId,
+  submissionTarget,
+  type HistoryAction,
+} from "../state/historySelectors";
+import { modelAvailable, revisionSelection } from "../types/runtimeModels";
 import type { StaveState } from "../state/types";
 import { isClefRpcError } from "../clef/errors";
 import { loadSessionBlocks } from "./sessionBlockLoader";
@@ -28,33 +37,15 @@ export function replaceHistoryAction(
 
 export function historyAction(ctx: ControllerContext, intent: Action) {
   const state = ctx.store.getState();
-  const sid = state.activeSessionId;
-  const item = state.historyActions[sid];
+  const item = state.historyActions[state.activeSessionId];
   if (item?.pending) return;
   const { action } = intent;
-  if (isStart(action)) return begin(ctx, state, intent, action);
+  if (action === "edit" || action === "retry" || action === "fork") {
+    if (hasUnsavedEdit(state, item)) return ctx.showToast(ctx.i18n.t("web:history.finishEdit"));
+    return openHistoryAction(ctx, state, action, intent.blockId);
+  }
   if (!item || item.id !== intent.id) return;
   return continueAction(ctx, state, item, intent);
-}
-
-function isStart(action: Action["action"]): action is Mode {
-  return action === "edit" || action === "retry" || action === "fork";
-}
-
-function begin(ctx: ControllerContext, state: StaveState, intent: Action, mode: Mode) {
-  const item = state.historyActions[state.activeSessionId];
-  if (item?.mode === "edit" && state.blocksById[item.blockId]?.content !== item.text)
-    return ctx.showToast(ctx.i18n.t("web:history.finishEdit"));
-  return openHistoryAction(ctx, state, mode, intent.blockId);
-}
-
-function matchesPrompt(state: StaveState, item: HistoryAction) {
-  const prompt = state.blocksById[item.blockId];
-  return (
-    prompt?.sessionId === item.sessionId &&
-    editable(prompt) &&
-    prompt.meta?.eventSeq === item.eventSeq
-  );
 }
 
 async function acceptNewer(ctx: ControllerContext, state: StaveState, item: HistoryAction) {
@@ -65,8 +56,13 @@ async function acceptNewer(ctx: ControllerContext, state: StaveState, item: Hist
   )
     await loadSessionBlocks(ctx, sid, true);
   const current = ctx.store.getState();
-  const target = current.sessions.find((s) => s.id === sid);
-  if (validSource(target) && target.revision !== item.revision && matchesPrompt(current, item))
+  const target = historySource(current, sid);
+  if (
+    target &&
+    target.cli === item.toolId &&
+    target.revision !== item.revision &&
+    matchesPrompt(current, item)
+  )
     replaceHistoryAction(ctx, item, {
       revision: target.revision ?? "",
       epoch: target.epoch,
@@ -87,7 +83,10 @@ function continueAction(
     case "cancel":
       return replaceHistoryAction(ctx, item);
     case "change":
+      if (item.mode !== "edit") return;
       return replaceHistoryAction(ctx, item, { text: intent.text ?? "" });
+    case "model":
+      return changeRetryModel(ctx, state, item, { model: intent.model, effort: intent.effort });
     case "followUp":
       return copyToFollowUp(ctx, item);
     case "reload":
@@ -95,6 +94,20 @@ function continueAction(
     case "send":
       return revise(ctx, state, item);
   }
+}
+
+function changeRetryModel(
+  ctx: ControllerContext,
+  state: StaveState,
+  item: HistoryAction,
+  retrySelection: NonNullable<HistoryAction["retrySelection"]>
+) {
+  if (item.mode !== "retry" || item.toolId !== state.selectedCli) return;
+  const target = submissionTarget(state, item);
+  if (!target || target.cli !== item.toolId || target.revision !== item.revision) return;
+  if (!modelAvailable(state, item.sessionId, item.toolId, retrySelection))
+    return ctx.showToast(ctx.i18n.t("web:composer.modelUnavailable"));
+  replaceHistoryAction(ctx, item, { retrySelection });
 }
 
 async function checkReceipt(ctx: ControllerContext, state: StaveState, item: HistoryAction) {
@@ -111,17 +124,6 @@ async function checkReceipt(ctx: ControllerContext, state: StaveState, item: His
   }
 }
 
-function validSource(session: SessionSummary | undefined): session is SessionSummary {
-  return Boolean(
-    session?.revision &&
-    !session.archived &&
-    !session.sshHostId &&
-    session.executionEnv !== "remote"
-  );
-}
-function editable(target: StreamBlock | undefined) {
-  return target?.role === "user" && target.meta?.eventSeq && !target.id.startsWith("blk-steer-");
-}
 function openHistoryAction(
   ctx: ControllerContext,
   state: StaveState,
@@ -129,12 +131,14 @@ function openHistoryAction(
   blockId?: string
 ) {
   const sid = state.activeSessionId;
-  const session = state.sessions.find((s) => s.id === sid);
+  const session = historySource(state, sid);
+  if (!session) return;
   const target = state.blocksById[blockId ?? ""];
-  if (!validSource(session)) return;
   if (blockId && target?.sessionId !== sid) return;
-  if (mode === "retry" && !editable(target)) return findPrompt(ctx, state, target);
-  if (mode !== "fork" && !editable(target)) return;
+  if (mode !== "fork" && !editablePrompt(target)) {
+    if (mode === "retry") return findPrompt(ctx, state, target);
+    return;
+  }
   return recordAction(ctx, session, mode, target);
 }
 
@@ -146,8 +150,12 @@ function recordAction(
 ) {
   const state = ctx.store.getState();
   const sid = session.id;
+  let retrySelection;
+  if (mode === "retry") retrySelection = revisionSelection(state, session);
   const item: HistoryAction = {
     mode,
+    toolId: session.cli,
+    retrySelection,
     sessionId: sid,
     id: crypto.randomUUID(),
     blockId: target?.id ?? "",
@@ -161,16 +169,6 @@ function recordAction(
 
 function stateAction(state: StaveState, sid: string) {
   return state.historyActions[sid]?.id;
-}
-function matchingPrompt(state: StaveState, sid: string, answer?: StreamBlock) {
-  const turn = answer?.meta?.turnId;
-  const ids = state.blockIdsBySession[sid] ?? [];
-  const index = answer && ids.indexOf(answer.id);
-  if (index === -1) return;
-  return ids.slice(0, index).findLast((id) => {
-    const b = state.blocksById[id];
-    return editable(b) && (!turn || b?.meta?.turnId === turn);
-  });
 }
 function nextPromptPage(s: StaveState, sid: string) {
   if (s.loadingSessionIds[sid]) return;
@@ -186,7 +184,7 @@ async function findPrompt(ctx: ControllerContext, initial: StaveState, answer?: 
   let state = initial;
   while (state.activeSessionId === sid && stateAction(state, sid) === previous) {
     if (promptEpoch(state, sid) !== expected) return;
-    const prompt = matchingPrompt(state, sid, answer);
+    const prompt = previousPromptId(state, sid, answer);
     if (prompt) {
       openHistoryAction(ctx, state, "retry", prompt);
       return;
@@ -211,28 +209,16 @@ function copyToFollowUp(ctx: ControllerContext, item: HistoryAction) {
   replaceHistoryAction(ctx, item);
 }
 
-function canSubmit(s: StaveState, item: HistoryAction) {
-  const sid = item.sessionId;
-  return (
-    item.mode !== "fork" &&
-    item.error !== "changed" &&
-    !s.streamingBySession[sid] &&
-    !s.pendingReceipts[sid] &&
-    !s.queuedBySession[sid]?.length &&
-    Boolean(item.text.trim())
-  );
-}
-
 async function revise(ctx: ControllerContext, s: StaveState, item: HistoryAction) {
   const sid = item.sessionId;
-  const target = s.sessions.find((x) => x.id === sid);
-  if (!validSource(target) || !canSubmit(s, item)) return;
-  if (target.revision !== item.revision || !matchesPrompt(s, item))
+  const target = submissionTarget(s, item);
+  if (!target) return;
+  if (target.cli !== item.toolId || target.revision !== item.revision || !matchesPrompt(s, item))
     return replaceHistoryAction(ctx, item, { error: "changed" });
   replaceHistoryAction(ctx, item, { pending: true, error: undefined });
   try {
     const request = revisionRequest(s, item, target);
-    assertTargetModel(ctx, sid, request, item.mode === "retry");
+    assertTargetModel(ctx, sid, request, true);
     await sendWithReceipt(ctx, sid, item.id, request);
     await confirmHistoryReceipt(ctx, item);
   } catch (err) {

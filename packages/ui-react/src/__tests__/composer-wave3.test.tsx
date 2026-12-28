@@ -848,6 +848,94 @@ it("keeps unsupported typed commands in the draft and never submits them to an o
   ).toBeNull();
 });
 
+const proposalMcpHint = "Project suggestions can use skills. MCP references are text only.";
+
+async function renderProposalComposer() {
+  const boot = fromBinary(BootstrapResponseSchema, encodeBootstrapReply());
+  const project = boot.projects[0];
+  if (!project) throw new Error("Missing project");
+  project.mainSessionId = SESSION_ID;
+  const { graph, sentOps } = makeWave3Graph(undefined, false, {}, async (op) => {
+    if (op === ClefOp.SESSION_BOOTSTRAP) return toBinary(BootstrapResponseSchema, boot);
+  });
+  afterTest(() => graph.dispose());
+  const { dispatch } = graph.dispatcher;
+  await dispatch({ kind: "session.bootstrap" });
+  expect(graph.getState().composerMode).toBe("propose");
+  const view = render(
+    <StaveProvider graph={graph}>
+      <ComposerDock />
+    </StaveProvider>
+  );
+  const input = view.getByRole("textbox");
+  const edit = (value: string) => fireEvent.change(input, { target: { value } });
+  return { view, input, edit, dispatch, state: graph.getState, sentOps };
+}
+
+it("keeps project suggestions limited to commands and skills in the slash picker", async () => {
+  const { view, input, edit, dispatch, state, sentOps } = await renderProposalComposer();
+  edit("/catalog");
+  expect(view.getByText("Commands and skills")).toBeTruthy();
+  expect(view.getByText("No matching commands or skills")).toBeTruthy();
+  expect(view.getByText(proposalMcpHint)).toBeTruthy();
+  expect(view.queryByText("Catalog")).toBeNull();
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(state().composerDraft).toBe("/catalog");
+  expect(state().composerMountedMcps).toEqual([]);
+  edit("/verify-solir");
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(state().composerMountedSkills).toEqual(["verify-solir"]);
+  expect(view.getByRole("button", { name: "Remove verify-solir" })).toBeTruthy();
+  await act(() => dispatch({ kind: "composer.toggleMcp", name: "Catalog" }));
+  expect(state().toastMessage).toBe(proposalMcpHint);
+  expect(state().composerMountedMcps).toEqual([]);
+  expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
+});
+
+it("keeps MCP mentions as insertable text in project suggestions", async () => {
+  const { view, edit, state, sentOps } = await renderProposalComposer();
+  edit("Review @");
+  fireEvent.click(view.getByText("MCP servers"));
+  fireEvent.click(view.getByText("Catalog"));
+  fireEvent.click(view.getByRole("button", { name: "Preview Catalog" }));
+  expect(view.getByText(proposalMcpHint)).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Mount MCP server" })).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Insert as text" }));
+  expect(state().composerDraft).toContain("MCP server: Catalog");
+  expect(state().composerDraft).not.toContain("private-config");
+  expect(state().composerMountedMcps).toEqual([]);
+  expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
+});
+
+it("supports ordinary mounts and never presents inactive MCPs as running in suggestions", async () => {
+  const { view, input, edit, dispatch, state, sentOps } = await renderProposalComposer();
+  const mode = (value: "read" | "propose") =>
+    act(() => dispatch({ kind: "composer.setMode", mode: value }));
+  await mode("read");
+  edit("/catalog");
+  expect(view.getByText("Mount Skill or MCP")).toBeTruthy();
+  expect(view.getByText("Catalog")).toBeTruthy();
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(state().composerMountedMcps).toEqual(["Catalog"]);
+  const pill = () => view.queryByRole("button", { name: "Remove Catalog" });
+  expect(pill()).toBeTruthy();
+  await mode("propose");
+  expect(pill()).toBeNull();
+  await mode("read");
+  expect(pill()).toBeTruthy();
+  await mode("propose");
+  await act(() => dispatch({ kind: "composer.toggleMcp", name: "Catalog" }));
+  expect(state().composerMountedMcps).toEqual([]);
+  await mode("read");
+  edit("Check @");
+  fireEvent.click(view.getByText("MCP servers"));
+  fireEvent.click(view.getByText("Catalog"));
+  fireEvent.click(view.getByRole("button", { name: "Preview Catalog" }));
+  fireEvent.click(view.getByRole("button", { name: "Mount MCP server" }));
+  expect(state().composerMountedMcps).toEqual(["Catalog"]);
+  expect(sentOps).not.toContain(ClefOp.SESSION_SEND);
+});
+
 async function renderEmbeddedThread(pendingFork = false) {
   const id = "project-worker";
   const boot = fromBinary(BootstrapResponseSchema, encodeBootstrapReply());

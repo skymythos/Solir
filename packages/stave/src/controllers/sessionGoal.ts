@@ -12,7 +12,13 @@ import { updateSessionView } from "../state/sessionView";
 import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { resolveComposerSession } from "./connectorSendHelper";
 import { uploadForSend } from "./composerController";
-import { clearSentDraft, attachmentNames, formatPromptWithQuote } from "./sendDraft";
+import {
+  assertTargetModel,
+  composerMcps,
+  clearSentDraft,
+  attachmentNames,
+  formatPromptWithQuote,
+} from "./sendDraft";
 import { showErrorToast, type ControllerContext } from "./types";
 
 type GoalIntent = ParsedIntentByKind<"session.goal">;
@@ -75,7 +81,7 @@ function goalTarget(s: StaveState, attachments: string[]) {
     agentProfileId: s.composerRoleId,
     collaborationMode: s.collaborationMode,
     mountedSkills: [...s.composerMountedSkills],
-    mountedMcps: [...s.composerMountedMcps],
+    mountedMcps: composerMcps(s),
     attachments,
     attachmentNames: attachmentNames(s, s.composerAttachments),
   };
@@ -95,6 +101,8 @@ async function submitGoal(
   const current = ctx.store.getState();
   const session = current.sessions.find((x) => x.id === sessionId);
   if (!session || current.sessionViewKey !== key || current.goalSheet !== state.goalSheet) return;
+  const target = goalTarget(state, attachments);
+  if (start) assertTargetModel(ctx, sessionId, target, true);
   const result = mapSession(
     await ctx.clef.call({
       op: ClefOp.SESSION_GOAL,
@@ -107,7 +115,7 @@ async function submitGoal(
         expectedEpoch: BigInt(session.epoch),
         budgetTokens: BigInt(intent.budget ?? 0),
         objective,
-        target: goalTarget(state, attachments),
+        target,
       },
     })
   );

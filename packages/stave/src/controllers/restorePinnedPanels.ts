@@ -13,7 +13,10 @@ export function restorePinnedPanels(ctx: ControllerContext) {
     if (!key || key === state.sessionViewKey || backgroundViews.has(key)) continue;
     const panel = loadPanel(ctx.viewStorage, key);
     if (!panel.workspaceTabs.some((t) => t.pinned)) continue;
-    backgroundViews.set(key, initialSessionView(state, panel, session));
+    backgroundViews.set(
+      key,
+      initialSessionView(state, panel, session, { storage: ctx.viewStorage, key })
+    );
   }
   if (state.backgroundViews.size !== backgroundViews.size) ctx.store.setState({ backgroundViews });
 }

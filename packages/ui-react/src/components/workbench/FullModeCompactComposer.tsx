@@ -3,7 +3,7 @@ import { StopButton } from "../ComposerDockChrome";
 import type { FormEvent, KeyboardEvent } from "react";
 import { ArrowUp, ChevronDown, ChevronUp } from "lucide-react";
 import { useI18n } from "../../i18n";
-import { useDispatch, useSlice } from "../../primitives/StaveContext";
+import { useComposerSelection, useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { Input } from "../ui/primitives";
 
@@ -39,10 +39,7 @@ export function FullModeCompactComposer() {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const collapsed = useSlice((s) => s.fullComposerCollapsed);
-  const activeSessionId = useSlice((s) => s.activeSessionId);
-  const selectedCli = useSlice((s) => s.selectedCli);
-  const selectedModel = useSlice((s) => s.selectedModel);
-  const selectedEffort = useSlice((s) => s.selectedEffort);
+  const { activeSessionId, selectedCli, selectedModel, selectedEffort } = useComposerSelection();
   const sending = useSlice((s) => s.composerSending || Boolean(s.composerReview));
   const isStreaming = useSlice((s) => s.isStreaming);
   const viewKey = useSlice((s) => s.sessionViewKey);

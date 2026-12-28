@@ -312,6 +312,31 @@ function makeCliEnv(opts?: { readonly includeProjectThreads?: boolean }) {
 }
 
 describe("Stave CLI selection, effort consistency, & session lock", () => {
+  it("starts the first quick draft on a ready runtime and replaces unavailable blank defaults", async ({
+    onTestFinished,
+  }) => {
+    const graph = createObjectGraph(makeCliEnv({ includeProjectThreads: true }));
+    onTestFinished(() => graph.dispose());
+    const { dispatch } = graph.dispatcher;
+    await dispatch({ kind: "session.bootstrap" });
+    const quick = { kind: "session.create" } as const;
+    await dispatch(quick);
+    expect(graph.getState()).toMatchObject({
+      selectedCli: "agy",
+      selectedModel: "gemini-4-neon",
+      selectedEffort: "high",
+    });
+    await dispatch({ kind: "nav.setCli", cli: "qwen" });
+    await dispatch({ kind: "session.select", sessionId: "sess-main-agy" });
+    await dispatch(quick);
+    expect(graph.getState().selectedCli).toBe("agy");
+    await dispatch({ kind: "nav.setCli", cli: "codex" });
+    await dispatch({ kind: "nav.setModel", model: "o4-mini" });
+    await dispatch({ kind: "session.select", sessionId: "sess-main-agy" });
+    await dispatch(quick);
+    expect(graph.getState()).toMatchObject({ selectedCli: "codex", selectedModel: "o4-mini" });
+  });
+
   it("keeps simultaneous project and side thread choices local and ignores stale panel events", async ({
     onTestFinished,
   }) => {

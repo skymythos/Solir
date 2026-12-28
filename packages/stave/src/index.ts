@@ -103,6 +103,8 @@ export { toolSession } from "./state/toolWorkspace";
 export { deriveSessionContextUsage, resolveContextWindowLimit } from "./state/contextUsage";
 export {
   matchesRunningModel,
+  revisionSelection,
+  modelAvailable,
   isModelSelectionAvailable,
   defaultModelEffort,
   resolveEffortForModel,
@@ -160,6 +162,7 @@ export {
   canReceiveFollowUp,
   agentCapability,
   supportsAgentFeature,
+  canSteerDraft,
   imageDelivery,
   type AgentFeature,
   responseState,

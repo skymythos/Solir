@@ -578,6 +578,7 @@ describe("Stage B Orchestration, Governance, Review & Attention", () => {
     const { dispatch } = graph.dispatcher;
     await dispatch({ kind: "session.bootstrap" });
     await dispatch({ kind: "session.select", sessionId: "sess-main" });
+    await dispatch({ kind: "composer.setMode", mode: "read" });
     await dispatch({ kind: "composer.toggleSkill", name: "review" });
     await dispatch({ kind: "composer.toggleMcp", name: "docs" });
     await dispatch({ kind: "composer.setCollaborationMode", mode: "plan" });

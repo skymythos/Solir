@@ -36,16 +36,24 @@ function useReferenceUpdate(item: ComposerReference, value: string, close: () =>
   }
   return update;
 }
+
+function useReferenceMount(item: ComposerReference) {
+  return useSlice((s) => {
+    if (item.kind !== "mcp") return;
+    if (s.composerMode === "propose") return "text";
+    if (s.composerMountedMcps.includes(item.label)) return;
+    if (s.mcpServers.some((x) => x.enabled && "mcp:" + x.id === item.id && x.name === item.label))
+      return "available";
+  });
+}
+
 function ReferenceCard({ item }: { item: ComposerReference }) {
   const { t } = useI18n();
   const dispatch = useDispatch();
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState(() => referenceContent(item));
   const update = useReferenceUpdate(item, value, () => setOpen(false));
-  const mounted = useSlice((s) => s.composerMountedMcps.includes(item.label));
-  const canMount = useSlice((s) =>
-    s.mcpServers.some((x) => x.enabled && "mcp:" + x.id === item.id && x.name === item.label)
-  );
+  const mount = useReferenceMount(item);
   const paste = item.kind === "paste";
   const label = item.label || t("mention.paste");
   const Icon = { ...mentionIcons, paste: Clipboard, review: MessageSquareText, checks: ListChecks }[
@@ -89,6 +97,7 @@ function ReferenceCard({ item }: { item: ComposerReference }) {
           <DialogTitle className="truncate pr-8">{label}</DialogTitle>
           <DialogDescription>
             {t(categoryName[item.kind])} · {t("mention.count", { count: value.length })}
+            {mount === "text" && <span className="block">{t("composer.proposalMcp")}</span>}
           </DialogDescription>
           <Textarea
             className="solir-thin-scroll max-h-[52dvh] min-h-44 resize-y overflow-auto font-mono text-sm"
@@ -99,7 +108,7 @@ function ReferenceCard({ item }: { item: ComposerReference }) {
             onChange={(e) => setValue(e.target.value)}
           />
           <DialogFooter>
-            {canMount && !mounted && (
+            {mount === "available" && (
               <Button
                 variant="outline"
                 onClick={() => void dispatch({ kind: "composer.toggleMcp", name: item.label })}

@@ -1,6 +1,7 @@
 import { ChevronRight, Folder, GitBranch, LoaderCircle } from "lucide-react";
 import type { StaveState } from "@solir/stave";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
+import { useRevisionStatus, type RevisionStatus } from "../../primitives/useRevisionStatus";
 import { useI18n } from "../../i18n";
 import {
   Dialog,
@@ -11,10 +12,10 @@ import {
   DialogFooter,
 } from "../ui/dialog";
 import { Button } from "../ui/button";
-import { RetryModel } from "../ComposerDockChrome";
+import { ModelPicker } from "../ui/ModelPicker";
 import { CopyButton } from "../CopyButton";
 import { messageExcerpt } from "../../lib/quoteFormatting";
-import { CheckHistoryReceipt, useRevisionStatus } from "../SentMessageEditor";
+import { CheckHistoryReceipt } from "../SentMessageEditor";
 
 const searchExcerptLength = 180;
 
@@ -54,11 +55,6 @@ export function HistoryDialog() {
 function BranchOptions({ item }: { readonly item: Action }) {
   const { t } = useI18n();
   const session = useSlice((s) => s.sessions.find((x) => x.id === item.sessionId));
-  const linked = useSlice((s) =>
-    s.sessions.some(
-      (x) => x.id === item.sessionId && (!!x.worktreePath || x.worktreeMode === "linked")
-    )
-  );
   const stale = session?.epoch !== item.epoch;
   return (
     <>
@@ -73,12 +69,7 @@ function BranchOptions({ item }: { readonly item: Action }) {
           </p>
         </div>
       )}
-      <BranchLocations
-        item={item}
-        project={!!session?.projectId}
-        linked={linked}
-        disabled={Boolean(item.pending || stale)}
-      />
+      <BranchLocations item={item} session={session} disabled={Boolean(item.pending || stale)} />
       {item.pending && (
         <output className="flex items-center gap-2 text-xs text-muted-foreground">
           <LoaderCircle size={14} className="motion-safe:animate-spin" />
@@ -101,19 +92,21 @@ function BranchOptions({ item }: { readonly item: Action }) {
 
 function BranchLocations({
   item,
-  linked,
-  project,
+  session,
   disabled,
 }: {
   readonly item: Action;
-  readonly linked: boolean;
-  readonly project: boolean;
+  readonly session?: StaveState["sessions"][number];
   readonly disabled: boolean;
 }) {
   const { t } = useI18n();
   const dispatch = useDispatch();
   let title = t("history.same");
-  if (linked) title = t("history.sameCopy");
+  let mode: "current" | "same_worktree" = "current";
+  if (session?.worktreePath || session?.worktreeMode === "linked") {
+    title = t("history.sameCopy");
+    mode = "same_worktree";
+  }
   const branch = (worktreeMode: "current" | "same_worktree" | "new_worktree") =>
     void dispatch({
       kind: "session.forkAtTurn",
@@ -121,34 +114,24 @@ function BranchLocations({
       sessionId: item.sessionId,
       upToSeq: item.eventSeq,
     });
-  const same = () => {
-    if (linked) {
-      branch("same_worktree");
-      return;
-    }
-    branch("current");
-  };
+  const same = () => branch(mode);
+  if (!session?.projectId)
+    return (
+      <Button type="button" className="rounded-full" onClick={same} disabled={disabled}>
+        {t("history.standalone")}
+      </Button>
+    );
   return (
-    <>
-      {" "}
-      {project && (
-        <div className="-mx-2 space-y-1">
-          <Choice label={title} detail={t("history.sameHelp")} choose={same} disabled={disabled} />
-          <Choice
-            independent
-            label={t("history.independent")}
-            detail={t("history.independentHelp")}
-            choose={() => branch("new_worktree")}
-            disabled={disabled}
-          />
-        </div>
-      )}
-      {!project && (
-        <Button type="button" className="rounded-full" onClick={same} disabled={disabled}>
-          {t("history.standalone")}
-        </Button>
-      )}
-    </>
+    <div className="-mx-2 space-y-1">
+      <Choice label={title} detail={t("history.sameHelp")} choose={same} disabled={disabled} />
+      <Choice
+        independent
+        label={t("history.independent")}
+        detail={t("history.independentHelp")}
+        choose={() => branch("new_worktree")}
+        disabled={disabled}
+      />
+    </div>
   );
 }
 function Choice(p: {
@@ -178,18 +161,48 @@ function Choice(p: {
   );
 }
 
-function useRetryHint(item: Action, missing: boolean) {
+function useRetryHint(item: Action, missing: boolean, status: RevisionStatus) {
   const { t } = useI18n();
-  const { busy, changed, uncertain } = useRevisionStatus(item);
+  const { busy, changed, uncertain, unavailable } = status;
   let hint = t("history.retryDetail");
   if (item.mode === "edit") hint = t("history.consequence");
   if (busy) hint = t("history.busy");
   if (item.error === "failed") hint = t("history.editFailed");
+  if (unavailable) hint = t("composer.modelUnavailable");
   if (changed) hint = t("history.changed");
   if (uncertain) hint = t("history.uncertain");
   if (missing) hint = t("history.stale");
   return hint;
 }
+
+function RetryModel(p: {
+  readonly item: Action;
+  readonly status: RevisionStatus;
+  readonly obsolete: boolean;
+}) {
+  const dispatch = useDispatch();
+  const { item, status } = p;
+  if (p.obsolete || item.mode !== "retry") return null;
+  const { editableRuntime, selection, modelLocked, label } = status;
+  const onChange = (model: string, effort: string) =>
+    void dispatch({ kind: "history.action", action: "model", id: item.id, model, effort });
+  return (
+    <div className="flex min-w-0 items-center justify-between gap-3 text-xs">
+      <span className="truncate text-muted-foreground">{item.toolId}</span>
+      {editableRuntime && (
+        <ModelPicker
+          key={item.id}
+          runtime={editableRuntime}
+          {...selection}
+          disabled={modelLocked}
+          onChange={onChange}
+        />
+      )}
+      {!editableRuntime && <span className="wrap-anywhere">{label}</span>}
+    </div>
+  );
+}
+
 function RetryOptions({
   item,
   missing,
@@ -201,9 +214,19 @@ function RetryOptions({
 }) {
   const { t } = useI18n();
   const dispatch = useDispatch();
-  const { disabled, changed, uncertain } = useRevisionStatus(item);
-  const hint = useRetryHint(item, missing);
+  const status = useRevisionStatus(item);
+  const { disabled, changed, uncertain } = status;
+  const hint = useRetryHint(item, missing, status);
   const obsolete = missing || changed;
+  let command: "send" | "followUp" = "send";
+  let label = t("history.rerun");
+  let locked = disabled;
+  if (obsolete) {
+    command = "followUp";
+    label = t("history.followUp");
+    locked = Boolean(item.pending);
+  }
+  const confirm = () => void dispatch({ kind: "history.action", action: command, id: item.id });
   return (
     <>
       <DialogHeader>
@@ -219,31 +242,16 @@ function RetryOptions({
         </p>
         <CopyButton content={item.text} />
       </div>
-      <RetryModel retry={item.mode === "retry"} disabled={disabled} obsolete={obsolete} />
+      <RetryModel item={item} status={status} obsolete={obsolete} />
       <DialogFooter>
         <Button variant="ghost" type="button" onClick={cancel} disabled={item.pending}>
           {t("history.cancel")}
         </Button>
         {uncertain && <CheckHistoryReceipt item={item} />}
-        {!uncertain && obsolete && (
-          <Button
-            type="button"
-            disabled={item.pending}
-            onClick={() =>
-              void dispatch({ kind: "history.action", action: "followUp", id: item.id })
-            }
-          >
-            {t("history.followUp")}
-          </Button>
-        )}
-        {!uncertain && !obsolete && (
-          <Button
-            type="button"
-            disabled={disabled}
-            onClick={() => void dispatch({ kind: "history.action", action: "send", id: item.id })}
-          >
+        {!uncertain && (
+          <Button type="button" disabled={locked} onClick={confirm}>
             {item.pending && <LoaderCircle className="motion-safe:animate-spin" />}
-            {t("history.rerun")}
+            {label}
           </Button>
         )}
       </DialogFooter>

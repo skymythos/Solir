@@ -13,7 +13,7 @@ import { mapQueuedMessage, toPbQueueMutationKind } from "../clef/orchestrationMa
 import { matchesRunningModel, modelAvailable } from "../types/runtimeModels";
 import { updateSessionView } from "../state/sessionView";
 import { uploadForSend } from "./composerController";
-import { attachmentNames, clearSentDraft, formatPromptWithQuote } from "./sendDraft";
+import { attachmentNames, clearSentDraft, formatPromptWithQuote, composerMcps } from "./sendDraft";
 import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 import type { StaveState } from "../state/types";
@@ -38,6 +38,19 @@ async function followUpRequest(
   }
 }
 
+function proposalFollowUp(s: StaveState, intent: ParsedIntentByKind<"session.steer">) {
+  if (intent.fromComposer && s.composerMode === "propose") return true;
+  return s.queuedBySession[intent.sessionId]?.some(
+    (q) => q.id === intent.queueItemId && q.workspaceMode === "propose"
+  );
+}
+
+function queuedModel(s: StaveState, intent: ParsedIntentByKind<"session.queueUpsert">) {
+  if (intent.fromComposer && !intent.model && !intent.effort)
+    return { model: s.selectedModel, effort: s.selectedEffort };
+  return { model: intent.model ?? "", effort: intent.effort ?? "" };
+}
+
 export async function handleSessionSteer(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"session.steer">
@@ -47,6 +60,7 @@ export async function handleSessionSteer(
   let prompt: string = intent.prompt;
   if (fromComposer) prompt = formatPromptWithQuote(prompt, sent.composerQuote);
   if (intent.fromComposer && !fromComposer) return;
+  if (proposalFollowUp(sent, intent)) return ctx.showToast(ctx.i18n.t("web:threads.queueProposal"));
   if (fromComposer && !matchesRunningModel(sent)) {
     ctx.showToast(ctx.i18n.t("web:threads.queueModel"));
     return;
@@ -86,19 +100,21 @@ export async function handleSessionQueueUpsert(
     intent.fromComposer &&
     intent.mutation === "enqueue" &&
     intent.sessionId === sent.activeSessionId;
+  if (intent.fromComposer && !fromComposer) return;
+  if (fromComposer && sent.composerMode === "propose" && !intent.expectedRunId)
+    return ctx.showToast(ctx.i18n.t("web:thread.waitTurn"));
   let prompt: string = intent.prompt ?? "";
   let attachments: string[] = [];
   if (fromComposer) {
     prompt = formatPromptWithQuote(prompt, sent.composerQuote);
     attachments = [...sent.composerAttachments];
   }
-  if (intent.fromComposer && !fromComposer) return;
   const names = attachmentNames(sent, attachments);
   await followUpRequest(ctx, fromComposer, "Failed to update session queue", async () => {
     if (fromComposer) attachments = await uploadForSend(ctx, sent, intent.sessionId, attachments);
     const followUp = followUpContext(sent, fromComposer && intent.expectedRunId);
     const current = ctx.store.getState();
-    const pair = { model: intent.model ?? "", effort: intent.effort ?? "" };
+    const pair = queuedModel(sent, intent);
     if (fromComposer && !modelAvailable(current, intent.sessionId, sent.selectedCli, pair))
       throw new Error(ctx.i18n.t("web:composer.modelUnavailable"));
     const before = current.queuedBySession[intent.sessionId];
@@ -148,7 +164,7 @@ function followUpContext(sent: StaveState, runId: string | undefined | false) {
     workspaceMode,
     toolId: sent.selectedCli,
     agentProfileId: sent.composerRoleId,
-    mountedMcps: [...sent.composerMountedMcps],
+    mountedMcps: composerMcps(sent),
     mountedSkills: [...sent.composerMountedSkills],
     collaborationMode: sent.collaborationMode,
   };

@@ -10,7 +10,7 @@ import {
   threadNoteLimit,
 } from "../state/projectThreads";
 import { localProjectMain, projectChild } from "../types/threadPanel";
-import { modelAvailable } from "../types/runtimeModels";
+import { modelAvailable, revisionSelection } from "../types/runtimeModels";
 import { isSessionCliLocked } from "../state/cliSelection";
 import { editDraft, updateSessionView } from "../state/sessionView";
 import type { StaveState } from "../state/types";
@@ -125,10 +125,14 @@ async function startThreads(
   const threadStarts = tasks.map((task) => checkedStart(ctx, state, task));
   const titles = tasks.map((t) => t.role).join(" · ");
   const prompt = ctx.i18n.t("web:threads.started", { titles });
+  const selection = revisionSelection(state, main);
+  if (!modelAvailable(state, main.id, main.cli, selection))
+    throw new Error(ctx.i18n.t("web:composer.modelUnavailable"));
   ctx.store.setState({ composerSending: true });
   try {
     await sendWithReceipt(ctx, main.id, crypto.randomUUID(), {
       ...startRequest(main),
+      ...selection,
       prompt,
       threadStarts,
     });
@@ -142,8 +146,6 @@ function startRequest(main: SessionSummary) {
   if (!toolId) throw new Error("Missing project runtime");
   return {
     toolId,
-    model: main.model ?? "",
-    effort: main.effort ?? "",
     expectedRevision: main.revision,
     workspaceMode: "start_threads",
     collaborationMode: "default" as const,

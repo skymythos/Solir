@@ -1,5 +1,5 @@
 import { goalStatus, turnStatus, CapabilityMode, type AgentCapabilities } from "@solir/protocol";
-import { matchesActiveModel } from "../types/runtimeModels";
+import { matchesActiveModel, matchesRunningModel } from "../types/runtimeModels";
 import type { StaveState } from "./types";
 import { resolvedTargetEnv } from "./connectorSelectors";
 
@@ -55,6 +55,15 @@ function knownMode(mode?: CapabilityMode) {
 
 export function supportsAgentFeature(state: StaveState, feature: AgentFeature) {
   return agentCapability(state, feature) === CapabilityMode.NATIVE;
+}
+
+export function canSteerDraft(state: StaveState) {
+  return (
+    state.composerMode !== "propose" &&
+    state.composerMode !== "coordinate" &&
+    supportsAgentFeature(state, "steer") &&
+    matchesRunningModel(state)
+  );
 }
 
 export function supportsChatMemory(state: StaveState) {

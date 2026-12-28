@@ -1,4 +1,5 @@
 import { restoreReferences } from "./composerReferences";
+import type { CliSelectionPatch } from "./cliSelection";
 import type { ViewStorage, ComposerView } from "./viewTypes";
 import type { StaveState } from "./types";
 
@@ -35,13 +36,34 @@ function readQuote(raw: unknown): ComposerView["composerQuote"] {
   return { text, sourceLabel, role, blockId, nonce };
 }
 
-export function restoreDraft(prefs: ViewStorage | undefined, key: string) {
+function isRuntimeOption(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    !value.startsWith("-") &&
+    !/\s/.test(value) &&
+    !value.includes("\0")
+  );
+}
+
+function readSelection(raw: unknown, targetCli?: string): CliSelectionPatch | undefined {
+  if (!raw || typeof raw !== "object") return;
+  const { cli, model, effort } = raw as Record<string, unknown>;
+  if (!isRuntimeOption(cli) || !cli || !isRuntimeOption(model) || !isRuntimeOption(effort)) return;
+  if (targetCli !== undefined && cli !== targetCli) return;
+  return { selectedCli: cli, selectedModel: model, selectedEffort: effort };
+}
+
+export function restoreDraft(prefs: ViewStorage | undefined, key: string, targetCli?: string) {
   if (!prefs) return;
   const obj = decode(prefs.storage.getString(keyOf(prefs, key)));
   if (typeof obj.composerDraft !== "string" || typeof obj.draftCreationKey !== "string") return;
   const composerQuote = readQuote(obj.composerQuote);
+  const composerReferences = restoreReferences(obj.composerReferences);
+  if (!composerReferences.length && !composerQuote && !obj.composerDraft && !obj.draftCreationKey)
+    return;
   return {
-    composerReferences: restoreReferences(obj.composerReferences),
+    ...readSelection(obj.selection, targetCli),
+    composerReferences,
     composerDraft: obj.composerDraft,
     draftCreationKey: obj.draftCreationKey,
     composerQuote,
@@ -56,22 +78,48 @@ export function restoredLocation(prefs?: ViewStorage) {
   return { sessionId: obj.sessionId, projectId: obj.projectId || null };
 }
 
+function hasStoredContent(view: ComposerView) {
+  return Boolean(
+    view.composerReferences.length ||
+    view.composerQuote ||
+    view.composerDraft ||
+    view.draftCreationKey
+  );
+}
+
 function save(prefs: ViewStorage, key: string, view: ComposerView) {
+  if (!hasStoredContent(view)) return removeDraft(prefs, key);
   const { composerDraft, draftCreationKey, composerQuote, composerReferences } = view;
-  if (!composerReferences.length && !composerQuote && !composerDraft && !draftCreationKey)
-    return removeDraft(prefs, key);
+  const selection = {
+    cli: view.selectedCli,
+    model: view.selectedModel,
+    effort: view.selectedEffort,
+  };
   prefs.storage.setString(
     keyOf(prefs, key),
-    JSON.stringify({ composerDraft, draftCreationKey, composerQuote, composerReferences })
+    JSON.stringify({
+      composerDraft,
+      draftCreationKey,
+      composerQuote,
+      composerReferences,
+      selection,
+    })
   );
 }
 
 function changed(a: ComposerView, b: ComposerView) {
-  return (
+  if (
     a.composerReferences !== b.composerReferences ||
     a.composerQuote !== b.composerQuote ||
     a.composerDraft !== b.composerDraft ||
     a.draftCreationKey !== b.draftCreationKey
+  )
+    return true;
+  if (!hasStoredContent(b)) return false;
+  return (
+    a.selectedCli !== b.selectedCli ||
+    a.selectedModel !== b.selectedModel ||
+    a.selectedEffort !== b.selectedEffort
   );
 }
 

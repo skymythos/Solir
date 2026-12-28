@@ -1,4 +1,4 @@
-import { matchesRunningModel, supportsAgentFeature, supportsChatMemory } from "@solir/stave";
+import { canSteerDraft, supportsAgentFeature, supportsChatMemory } from "@solir/stave";
 import { useSlice } from "../primitives/StaveContext";
 import { canUseEditor } from "../primitives/ideContext";
 
@@ -18,7 +18,7 @@ export function useAgentCommands(draft: string) {
     side: canBranch,
     fork: canBranch,
   };
-  const steer = useSlice((s) => supportsAgentFeature(s, "steer") && matchesRunningModel(s));
+  const steer = useSlice(canSteerDraft);
   const planning = useSlice((s) => s.collaborationMode === "plan");
   let command = draft.trim().match(/^\/(\w+)(?:\s|$)/)?.[1];
   if (!canBranch) command = command?.toLowerCase();

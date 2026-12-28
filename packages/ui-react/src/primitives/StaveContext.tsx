@@ -97,6 +97,15 @@ export function useSlice<T>(selector: (state: StaveState) => T): T {
   );
 }
 
+export function useComposerSelection() {
+  return {
+    activeSessionId: useSlice((s) => s.activeSessionId),
+    selectedCli: useSlice((s) => s.selectedCli),
+    selectedModel: useSlice((s) => s.selectedModel),
+    selectedEffort: useSlice((s) => s.selectedEffort),
+  };
+}
+
 /**
  * INV-07 Atomic Block Subscription:
  * Subscribing to one blockId guarantees that streaming tokens on block B

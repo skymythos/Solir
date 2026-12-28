@@ -1,9 +1,17 @@
 import { localProjectMain } from "../types/threadPanel";
 import { resolveCliSelection, newDraftRuntime } from "./cliSelection";
 import { initialDrafts } from "./initialDefaults";
+import { restoreDraft } from "./draftStorage";
 import type { SessionSummary } from "@solir/protocol";
-import type { PanelLayout, SessionView } from "./viewTypes";
+import type { PanelLayout, SessionView, ViewStorage } from "./viewTypes";
 import type { StaveState } from "./types";
+
+export function shouldKeepView(prev: StaveState, next: StaveState, initializing: boolean) {
+  if (!prev.sessionViewKey) return false;
+  if (prev.activeSessionId) return next.sessions.some((s) => s.id === prev.activeSessionId);
+  return !initializing || Boolean(prev.composerDraftNonce || prev.composerAttachments.length);
+}
+
 function initialMode(state: StaveState, session?: SessionSummary) {
   if (!state.activeProjectId) return "discuss";
   if (session && session.id === localProjectMain(state)?.id) return "propose";
@@ -26,7 +34,8 @@ function viewEnvironment(next: StaveState, target?: SessionSummary) {
 export function initialSessionView(
   next: StaveState,
   panel: PanelLayout,
-  target: SessionSummary | undefined
+  target: SessionSummary | undefined,
+  draft: { storage: ViewStorage | undefined; key: string }
 ): SessionView {
   return {
     ...panel,
@@ -52,6 +61,7 @@ export function initialSessionView(
       selectedModel: next.selectedModel,
       selectedEffort: next.selectedEffort,
     }),
+    ...restoreDraft(draft.storage, draft.key, target?.cli),
     collaborationMode: "default",
     annotationDelivery: undefined,
     unifiedAnnotations: [],

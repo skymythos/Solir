@@ -1,7 +1,11 @@
+import type { ThreadModel } from "../types/threadPanel";
 import type { SessionBookmarksMap } from "./sessionBookmarks";
+
 export interface HistoryAction {
   readonly id: string;
   readonly mode: "edit" | "retry" | "fork";
+  readonly toolId: string;
+  readonly retrySelection?: ThreadModel;
   readonly blockId: string;
   readonly eventSeq: number;
   readonly sessionId: string;

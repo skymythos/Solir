@@ -5,12 +5,13 @@ import type { ParsedIntentByKind } from "../intents/parseTypes";
 import { parseNonEmptyTrimmed } from "../types/values";
 import { updateSessionView } from "../state/sessionView";
 import { sideChatStore } from "../state/sideChatView";
+import { acceptsComposerSelection } from "../state/cliSelection";
 import type { StaveState } from "../state/types";
 import type { WorkspaceTabDescriptor } from "../types/workspace";
 import { upsertWorkspaceTabLocal } from "../state/workspaceTabs";
 import { handleSessionSteer } from "./followUpController";
 import { createBranch } from "./sessionBranch";
-import { clearSentDraft } from "./sendDraft";
+import { clearSentDraft, composerMcps } from "./sendDraft";
 import { showErrorToast, type ControllerContext } from "./types";
 
 type Open = ParsedIntentByKind<"sidechat.open">;
@@ -110,20 +111,22 @@ function composerSource(state: StaveState, intent: Open) {
 function seedChatDraft(
   ctx: ControllerContext,
   store: ControllerContext["store"],
-  { initial, intent }: { initial: StaveState; intent: Open },
+  { state: initial, intent, composer }: ChatSource,
   prompt: string
 ) {
   const draft = { composerReferences: [], composerDraft: prompt, composerDraftNonce: 1 };
-  if (composerSource(initial, intent)) {
+  if (composer) {
     store.setState({
       ...draft,
+      selectedModel: initial.selectedModel,
+      selectedEffort: initial.selectedEffort,
       composerQuote: initial.composerQuote,
       composerQuoteNonce: initial.composerQuoteNonce,
       composerAttachments: initial.composerAttachments,
       composerPreviews: initial.composerPreviews,
       pendingAttachments: initial.pendingAttachments,
       composerMountedSkills: initial.composerMountedSkills,
-      composerMountedMcps: initial.composerMountedMcps,
+      composerMountedMcps: composerMcps(initial),
       collaborationMode: initial.collaborationMode,
     });
     clearSentDraft(ctx.store, initial);
@@ -158,9 +161,10 @@ function setQuote(
 async function initializeChat(
   ctx: ControllerContext,
   child: SessionSummary,
-  { initial, intent }: { initial: StaveState; intent: Open },
+  source: ChatSource,
   send?: Send
 ) {
+  const { state: initial, intent, composer } = source;
   const store = sideChatStore(ctx.store, child, ctx.viewStorage);
   const prompt = parseNonEmptyTrimmed(intent.prompt ?? "");
   const cli = parseNonEmptyTrimmed(child.cli);
@@ -168,7 +172,9 @@ async function initializeChat(
   const idempotencyKey = parseNonEmptyTrimmed(crypto.randomUUID());
   setQuote(store, intent, initial, child);
   if (!prompt || !send || !sessionId || !cli || !idempotencyKey) return;
-  seedChatDraft(ctx, store, { initial, intent }, prompt);
+  if (composer && !acceptsComposerSelection(ctx.store.getState(), child, initial))
+    return ctx.showToast(ctx.i18n.t("web:composer.modelUnavailable"));
+  seedChatDraft(ctx, store, source, prompt);
   await send({ ...ctx, store }, { kind: "chat.send", sessionId, prompt, cli, idempotencyKey });
 }
 
@@ -182,7 +188,8 @@ function sourceAnchor(state: StaveState, intent: Open, parent: SessionSummary) {
   const eventSeq = parentSequence(state, parent, intent.blockId);
   if (eventSeq === undefined) return;
   const queued = state.queuedBySession[parent.id]?.find((item) => item.id === intent.queueItemId);
-  if (intent.queueItemId && (!queued || queued.uncertain)) return;
+  if (intent.queueItemId && (!queued || queued.uncertain || queued.workspaceMode === "propose"))
+    return;
   return {
     eventSeq,
     blockId: intent.blockId,
@@ -218,27 +225,27 @@ export async function openSideChat(ctx: ControllerContext, intent: Open, send?: 
   const state = ctx.store.getState();
   const parent = canStartSideChat(state);
   if (!parent) return unavailableChat(ctx, state);
+  const composer = composerSource(state, intent);
+  if (composer && !acceptsComposerSelection(state, parent, state))
+    return ctx.showToast(ctx.i18n.t("web:composer.modelUnavailable"));
   const tab = sideTab(state, intent);
   if (!tab) return;
   if (intent.targetId) return reopenChat(ctx, state, tab, parent);
   const anchor = sourceAnchor(state, intent, parent);
   if (!anchor) return ctx.showToast(ctx.i18n.t("web:sidechat.changed"));
-  return openSource(ctx, { state, intent, tab, anchor }, send);
+  return openSource(ctx, { state, intent, tab, anchor, composer }, send);
 }
 
 interface ChatSource {
   readonly state: StaveState;
+  readonly composer: boolean;
   readonly intent: Open;
   readonly tab: WorkspaceTabDescriptor;
   readonly anchor: NonNullable<ReturnType<typeof sourceAnchor>>;
 }
 
-async function openSource(
-  ctx: ControllerContext,
-  { state, intent, tab, anchor }: ChatSource,
-  send?: Send
-) {
-  const composer = composerSource(state, intent);
+async function openSource(ctx: ControllerContext, source: ChatSource, send?: Send) {
+  const { state, tab, anchor, composer } = source;
   if (composer && (state.composerSending || state.composerReview)) return;
   if (composer) ctx.store.setState({ composerSending: true });
   presentChat(ctx, state, tab);
@@ -247,7 +254,7 @@ async function openSource(
     if (!child.sideChat) throw new Error("Side chat unavailable");
     finishOpening(ctx, state.sessionViewKey, tab.id, child);
     if (anchor.queued) await deliverQueue(ctx, child, anchor.queued);
-    else await initializeChat(ctx, child, { initial: state, intent }, send);
+    else await initializeChat(ctx, child, source, send);
   } catch (error) {
     finishOpening(ctx, state.sessionViewKey, tab.id);
     showErrorToast(ctx, error, ctx.i18n.t("web:sidechat.failed"));

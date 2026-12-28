@@ -81,15 +81,17 @@ const CAPABILITY_ICONS = {
 
 export function MountedCapabilityPills() {
   const mountedSkills = useSlice((s) => s.composerMountedSkills);
-  const mountedMcps = useSlice((s) => s.composerMountedMcps);
-  if (mountedSkills.length === 0 && mountedMcps.length === 0) return null;
+  const mountedMcps = useSlice((s) => {
+    if (s.composerMode !== "propose") return s.composerMountedMcps;
+  });
+  if (!mountedSkills.length && !mountedMcps?.length) return null;
 
   return (
     <div className="flex flex-wrap gap-1.5 pb-1">
       {mountedSkills.map((name) => (
         <CapabilityPill key={`sk-${name}`} name={name} kind="composer.toggleSkill" />
       ))}
-      {mountedMcps.map((name) => (
+      {mountedMcps?.map((name) => (
         <CapabilityPill key={`mcp-${name}`} name={name} kind="composer.toggleMcp" />
       ))}
     </div>
@@ -198,27 +200,17 @@ function SlashItemRow({
   );
 }
 
-function SlashMenuList({
-  items,
-  selectedIndex,
-  onSelect,
-}: {
+interface SlashMenuProps {
+  query: string;
   items: readonly SlashItem[];
   selectedIndex: number;
   onSelect: (entry: SlashItem) => void;
-}) {
-  const { t } = useI18n();
+  onDismiss: () => void;
+}
+
+function SlashMenuList({ items, selectedIndex, onSelect }: SlashMenuProps) {
   const mountedSkills = useSlice((s) => s.composerMountedSkills);
   const mountedMcps = useSlice((s) => s.composerMountedMcps);
-
-  if (items.length === 0) {
-    return (
-      <div className="px-3 py-5 text-center text-xs text-muted-foreground">
-        {t("composer.slashEmpty")}
-      </div>
-    );
-  }
-
   return (
     <div className="max-h-60 space-y-0.5 overflow-y-auto p-1.5">
       {items.map((entry, idx) => (
@@ -234,27 +226,23 @@ function SlashMenuList({
   );
 }
 
-export function ComposerSlashMenu({
-  query,
-  items,
-  selectedIndex,
-  onSelect,
-  onDismiss,
-}: {
-  query: string;
-  items: readonly SlashItem[];
-  selectedIndex: number;
-  onSelect: (entry: SlashItem) => void;
-  onDismiss: () => void;
-}) {
+export function ComposerSlashMenu(props: SlashMenuProps) {
+  const { query, items, onDismiss } = props;
   const { t } = useI18n();
+  const proposal = useSlice((s) => s.composerMode === "propose");
+  let title = t("composer.slashTitle");
+  let empty = t("composer.slashEmpty");
+  if (proposal) {
+    title = t("composer.proposalSlashTitle");
+    empty = t("composer.proposalSlashEmpty");
+  }
 
   return (
     <div className="mb-2 w-full max-w-lg rounded-2xl border border-border bg-card/95 shadow-lg backdrop-blur-md">
       <div className="flex items-center justify-between border-b border-border/80 px-3 py-2 text-xs">
         <div className="flex items-center gap-2 font-semibold text-foreground">
           <Slash className="size-3.5 text-primary" />
-          <span>{t("composer.slashTitle")}</span>
+          <span>{title}</span>
           {Boolean(query) && (
             <span className="rounded-full bg-secondary px-2 py-0.5 font-mono text-[10.5px] font-normal text-muted-foreground">
               /{query}
@@ -272,7 +260,13 @@ export function ComposerSlashMenu({
           </button>
         </div>
       </div>
-      <SlashMenuList items={items} selectedIndex={selectedIndex} onSelect={onSelect} />
+      {proposal && (
+        <p className="px-3 pt-2 text-xs text-muted-foreground">{t("composer.proposalMcp")}</p>
+      )}
+      {!items.length && (
+        <p className="px-3 py-5 text-center text-xs text-muted-foreground">{empty}</p>
+      )}
+      {!!items.length && <SlashMenuList {...props} />}
     </div>
   );
 }

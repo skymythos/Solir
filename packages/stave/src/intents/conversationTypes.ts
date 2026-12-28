@@ -128,6 +128,13 @@ export type ConversationAction =
   | ({ readonly kind: "review.snapshot"; readonly tabId: string } & JsonObject)
   | ({
       readonly kind: "history.action";
+      readonly action: "model";
+      readonly id: string;
+      readonly model: string;
+      readonly effort: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "history.action";
       readonly action:
         | "edit"
         | "retry"

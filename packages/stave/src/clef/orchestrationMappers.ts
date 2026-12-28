@@ -115,7 +115,9 @@ export function mapQueuedMessage(pb: QueuedMessage): QueuedMessageItem {
     effort: pb.effort,
     attachments: [...pb.attachments],
     attachmentNames: optStringList(pb.attachmentNames),
+    toolId: pb.followUp?.toolId,
     runId: pb.followUp?.runId,
+    workspaceMode: pb.followUp?.workspaceMode,
     uncertain: pb.uncertain,
     position: pb.position,
     createdAt: pb.createdAt || new Date().toISOString(),
@@ -123,9 +125,8 @@ export function mapQueuedMessage(pb: QueuedMessage): QueuedMessageItem {
 }
 
 function optPositiveNum(v: bigint): number | undefined {
-  const n = Number(v);
-  if (n > 0) return n;
-  return undefined;
+  if (v <= 0n) return undefined;
+  return Number(v);
 }
 
 function optStringList(items: readonly string[]): readonly string[] | undefined {

@@ -4,6 +4,7 @@ import {
   sessionRuntime,
   isAutomaticModel,
   isModelSelectionAvailable,
+  modelAvailable,
   resolveEffortForModel,
 } from "../types/runtimeModels";
 import {
@@ -18,6 +19,18 @@ export interface CliSelectionPatch {
   readonly selectedCli: string;
   readonly selectedModel: string;
   readonly selectedEffort: string;
+}
+
+export function acceptsComposerSelection(
+  state: StaveState,
+  target: SessionSummary,
+  selection: CliSelectionPatch
+) {
+  if (target.cli !== selection.selectedCli) return false;
+  return modelAvailable(state, target.id, target.cli, {
+    model: selection.selectedModel,
+    effort: selection.selectedEffort,
+  });
 }
 
 function resolveAutoCliId(clis: readonly CLIRuntimeInfo[]): string {
@@ -106,6 +119,40 @@ export function newDraftRuntime(
   if (project && hasTool(project.coordinatorCli)) return project.coordinatorCli;
   if (hasTool(state.selectedCli)) return state.selectedCli;
   return ready[0]?.id ?? state.selectedCli;
+}
+
+function keepDraftRuntime(state: StaveState, clis = state.clis) {
+  return Boolean(
+    state.composerTargetEnv !== "local" ||
+    state.composerDraft ||
+    state.composerQuote ||
+    state.composerReferences.length ||
+    state.composerAttachments.length ||
+    state.draftCreationKey ||
+    isSessionCliLocked(state) ||
+    clis.some((c) => c.id === state.selectedCli && c.enabled && c.found)
+  );
+}
+
+export function resolveBootstrapCliPatch(
+  parsed: Pick<StaveState, "clis" | "sessions" | "projects">,
+  current: StaveState,
+  sessionId: string,
+  projectId: string | null
+): Partial<CliSelectionPatch> {
+  const same = sessionId === current.activeSessionId && projectId === current.activeProjectId;
+  if (same && current.runtimeMode === "live" && keepDraftRuntime(current, parsed.clis)) return {};
+  const session = parsed.sessions.find((s) => s.id === sessionId);
+  if (session?.cli) return resolveCliSelection(parsed.clis, session.cli, session) ?? {};
+  if (parsed.clis.length === 0) return {};
+  const cli = newDraftRuntime({ ...parsed, selectedCli: current.selectedCli }, projectId);
+  return resolveCliSelection(parsed.clis, cli) ?? {};
+}
+
+export function resolveDraftSelection(state: StaveState, requested?: string) {
+  if (requested) return resolveCliSelection(state.clis, requested);
+  if (keepDraftRuntime(state)) return null;
+  return resolveCliSelection(state.clis, newDraftRuntime(state, state.activeProjectId));
 }
 
 type ModelChoice =

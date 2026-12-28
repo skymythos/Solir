@@ -33,6 +33,8 @@ export type QueueMutationKindName = "enqueue" | "update" | "reorder" | "remove" 
 export type TurnForkWorktreeMode = "current" | "same_worktree" | "new_worktree";
 
 export interface QueuedMessageItem {
+  readonly toolId?: string;
+  readonly workspaceMode?: string;
   readonly runId?: string;
   readonly uncertain?: boolean;
   readonly id: string;

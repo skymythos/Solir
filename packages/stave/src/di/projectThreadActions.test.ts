@@ -7,6 +7,7 @@ import {
   PbExecutionEnvironment,
   FRAME_KIND,
   fromBinary,
+  LoadSessionBlocksResponseSchema,
   PbStreamBlockKind,
   PbStreamBlockRole,
   SendPromptRequestSchema,
@@ -140,15 +141,17 @@ describe("local project conversation", () => {
     await dispatch({ kind: "history.action", action: "retry", blockId: "answer" });
     const id = state().historyActions[sessionId]?.id;
     if (!id) throw new Error("Missing retry confirmation");
-    await dispatch({ kind: "nav.setModel", model: "other" });
-    await dispatch({ kind: "nav.setEffort", effort: "high" });
+    await dispatch({ kind: "history.action", action: "model", id, model: "other", effort: "high" });
+    expect(state()).toMatchObject({ selectedModel: "base", selectedEffort: "low" });
     expect(revisions()).toHaveLength(0);
     await dispatch({ kind: "history.action", action: "send", id });
+    expect(state()).toMatchObject({ selectedModel: "base", selectedEffort: "low" });
     expect(revisions()).toMatchObject([
       {
         toolId,
         model: "other",
         effort: "high",
+        workspaceMode: "propose",
         keepResponses: true,
         replaceBlockId: "question",
         prompt: "original question",
@@ -156,6 +159,68 @@ describe("local project conversation", () => {
       },
     ]);
   });
+
+  it.each(["edit", "retry"] as const)(
+    "uses the embedded thread model on %s without touching the parent review",
+    async (action) => {
+      const { state, dispatch, revisions, handlers, graph, pane } = await project();
+      const kind = "history.action";
+      const blockId = "child-question";
+      handlers[ClefOp.SESSION_LOAD_BLOCKS] = () =>
+        toBinary(
+          LoadSessionBlocksResponseSchema,
+          create(LoadSessionBlocksResponseSchema, {
+            sessionId: childId,
+            epoch: child.epoch,
+            revision: child.revision,
+            latestSeq: child.lastSeq,
+            blocks: [
+              {
+                id: blockId,
+                sessionId: childId,
+                role: PbStreamBlockRole.USER,
+                kind: PbStreamBlockKind.TEXT,
+                content: "Child",
+                meta: { eventSeq: 4n },
+              },
+            ],
+          })
+        );
+      await dispatch({ kind: "session.loadBlocks", sessionId: childId });
+      await pane(childId);
+      const target = graph.sideChat?.(childId);
+      if (!target) throw new Error("Missing project thread");
+      await dispatch({ kind, action: "retry", blockId: "current" });
+      const parentReview = state().historyActions[sessionId];
+      if (!parentReview) throw new Error("Missing main review");
+      const send = target.dispatcher.dispatch;
+      await send({ kind: "composer.seedDraft", text: "Child draft" });
+      await send({ kind: "nav.setModel", model: "other" });
+      await send({ kind: "nav.setEffort", effort: "high" });
+      await send({ kind, action, blockId });
+      const id = state().historyActions[childId]?.id;
+      if (!id) throw new Error("Missing thread review");
+      await send({ kind, action: "send", id: parentReview.id });
+      await dispatch({ kind, action: "send", id });
+      expect(revisions()).toEqual([]);
+      await send({ kind, action: "send", id });
+      expect(revisions()).toMatchObject([
+        {
+          sessionId: childId,
+          toolId,
+          model: "other",
+          effort: "high",
+          workspaceMode: "read",
+          threadStarts: [],
+          keepResponses: action === "retry",
+          replaceBlockId: blockId,
+        },
+      ]);
+      expect(state().historyActions[sessionId]).toEqual(parentReview);
+      expect(state()).toMatchObject({ selectedModel: "base", selectedEffort: "low" });
+      expect(target.getState().composerDraft).toBe("Child draft");
+    }
+  );
 
   it("rejects simultaneous reuse and preserves the current assignment when opening an old card", async () => {
     const { state, suggest, start, update, submissions } = await project();
@@ -518,6 +583,117 @@ describe("local project conversation", () => {
     });
     expect(submissions()).toHaveLength(0);
     expect(state().composerDraft).toBe("Stay here");
+  });
+
+  it("captures the main and child model choices independently when starting tasks", async () => {
+    const { dispatch, suggest, start, submissions } = await project();
+    suggest("one");
+    await dispatch({ kind: "nav.setModel", model: "other" });
+    await dispatch({ kind: "nav.setEffort", effort: "high" });
+    await start("one");
+    expect(submissions()).toMatchObject([
+      {
+        toolId,
+        model: "other",
+        effort: "high",
+        workspaceMode: "start_threads",
+        threadStarts: [{ proposalId: "one", model: "base", effort: "low" }],
+      },
+    ]);
+  });
+
+  it("queues suggestions with the selected model and never steers, copies tools or transfers them", async () => {
+    const { dispatch, requests, state, update, forks } = await project();
+    const runId = "suggestion";
+    const prompt = "Review the results";
+    await dispatch({ kind: "composer.setMode", mode: "read" });
+    await dispatch({ kind: "composer.toggleMcp", name: "docs" });
+    await dispatch({ kind: "composer.toggleSkill", name: "review" });
+    await dispatch({ kind: "composer.setMode", mode: "propose" });
+    update(
+      SyncDeltaOp.TURN_STARTED,
+      toBinary(
+        TurnEventSchema,
+        create(TurnEventSchema, {
+          runId,
+          toolId,
+          sessionId,
+          status: "running",
+          model: "base",
+          effort: "low",
+          acceptedSeq: 8n,
+        })
+      )
+    );
+    const follow = { sessionId, prompt, fromComposer: true, expectedRunId: runId };
+    await dispatch({ kind: "composer.seedDraft", text: prompt });
+    await dispatch({ kind: "session.steer", ...follow, idempotencyKey: "steer" });
+    await dispatch({
+      kind: "session.queueUpsert",
+      sessionId,
+      prompt,
+      fromComposer: true,
+      mutation: "enqueue",
+      itemId: "unbound",
+    });
+    expect(requests(ClefOp.SESSION_QUEUE_UPSERT)).toHaveLength(0);
+    expect(state().composerDraft).toBe(prompt);
+    await dispatch({ kind: "nav.setModel", model: "other" });
+    await dispatch({ kind: "nav.setEffort", effort: "high" });
+    await dispatch({
+      kind: "session.queueUpsert",
+      ...follow,
+      mutation: "enqueue",
+      itemId: "suggest",
+    });
+    const [queued] = requests(ClefOp.SESSION_QUEUE_UPSERT);
+    if (!queued) throw new Error("Missing queued suggestion");
+    const request = fromBinary(SessionQueueUpsertRequestSchema, queued.payload);
+    expect(request).toMatchObject({
+      model: "other",
+      effort: "high",
+      followUp: {
+        toolId,
+        runId,
+        workspaceMode: "propose",
+        mountedSkills: ["review"],
+        mountedMcps: [],
+      },
+    });
+    expect(state().composerDraft).toBe("");
+    expect(state().sessions.find((s) => s.id === sessionId)?.latestRun?.model).toBe("base");
+    const item = {
+      id: "suggest",
+      sessionId,
+      prompt,
+      model: "other",
+      effort: "high",
+      followUp: request.followUp,
+    };
+    update(
+      SyncDeltaOp.QUEUE_UPDATED,
+      toBinary(
+        SessionQueueListResponseSchema,
+        create(SessionQueueListResponseSchema, { sessionId, items: [item] })
+      )
+    );
+    await dispatch({ kind: "composer.setMode", mode: "read" });
+    expect(state().queuedBySession[sessionId]?.[0]).toMatchObject({
+      toolId,
+      workspaceMode: "propose",
+      model: "other",
+      effort: "high",
+    });
+    await dispatch({
+      kind: "session.steer",
+      sessionId,
+      prompt,
+      queueItemId: item.id,
+      idempotencyKey: "steer-queued",
+    });
+    await dispatch({ kind: "sidechat.open", queueItemId: item.id });
+    expect(requests(ClefOp.SESSION_STEER)).toHaveLength(0);
+    expect(forks()).toHaveLength(0);
   });
 
   it("queues the next model while the current child keeps its run", async () => {

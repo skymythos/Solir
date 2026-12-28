@@ -16,7 +16,7 @@ import {
   loadPanel,
   savePanel,
 } from "./panelStorage";
-import { initialSessionView } from "./initialSessionView";
+import { initialSessionView, shouldKeepView } from "./initialSessionView";
 import type { SessionView, ViewStorage } from "./viewTypes";
 
 function pruneRemovedViews(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
@@ -107,25 +107,24 @@ function readyProjectView(prev: StaveState, next: StaveState, storage?: ViewStor
 
 function switchView(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
   const key = currentSessionViewKey(next);
+  const initializing =
+    prev.runtimeMode === "demo" && next.runtimeMode === "live" && !prev.activeSessionId;
   if (key === next.sessionViewKey) {
+    if (initializing && !next.activeSessionId) return { ...next, ...restoreDraft(storage, key) };
     if (storage && key !== prev.sessionViewKey) savePanel(storage, key, next);
     return readyProjectView(prev, next, storage);
   }
   const backgroundViews = new Map(next.backgroundViews);
-  if (
-    prev.sessionViewKey &&
-    (!prev.activeSessionId || next.sessions.some((s) => s.id === prev.activeSessionId))
-  )
+  if (shouldKeepView(prev, next, initializing))
     backgroundViews.set(prev.sessionViewKey, captureView(prev));
   const view =
     backgroundViews.get(key) ??
     initialSessionView(
       next,
       loadPanel(storage, key, showProjectList(next)),
-      next.sessions.find((s) => s.id === next.activeSessionId)
+      next.sessions.find((s) => s.id === next.activeSessionId),
+      { storage, key }
     );
-  const restored = restoreDraft(storage, key);
-  if (!backgroundViews.has(key) && restored) Object.assign(view, restored);
   backgroundViews.delete(key);
   return {
     ...next,

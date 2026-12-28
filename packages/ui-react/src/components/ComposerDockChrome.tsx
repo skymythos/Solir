@@ -9,7 +9,7 @@ import { GoalMenuItem } from "./ConversationGoal";
 import { FollowUpMode } from "./QueuePreview";
 import { ModeSelect } from "./ThreadControls";
 import { useI18n } from "../i18n";
-import { useDispatch, useSlice } from "../primitives/StaveContext";
+import { useComposerSelection, useDispatch, useSlice } from "../primitives/StaveContext";
 import { AttachmentUploadButton } from "./ComposerAttachmentControls";
 import { canReceiveFollowUp, isSessionCliLocked, sessionRuntime } from "@solir/stave";
 import { modelChoiceLabel } from "../lib/engineLabels";
@@ -18,38 +18,18 @@ import { ComposerAppshotPopover } from "./ComposerAppshotPopover";
 import { ComposerDictationPopover } from "./ComposerDictationPopover";
 import { cn } from "../lib/utils";
 
-export function RetryModel({
-  retry,
-  disabled,
-  obsolete,
-}: {
-  readonly retry: boolean;
-  readonly disabled: boolean;
-  readonly obsolete: boolean;
-}) {
-  const { t } = useI18n();
-  const session = useSlice((s) => s.sessions.find((row) => row.id === s.activeSessionId));
-  const cli = useSlice((s) => s.selectedCli);
-  if (!retry || disabled || obsolete || !session?.cli) return null;
-  return (
-    <div className="flex min-w-0 items-center justify-between gap-3 text-xs">
-      <span className="truncate text-muted-foreground">{session.cli}</span>
-      {session.cli === cli && <ComposerEngineControls />}
-      {session.cli !== cli && (
-        <span className="truncate">{modelChoiceLabel(session, undefined, t)}</span>
-      )}
-    </div>
-  );
-}
-
 function ComposerEngineControls() {
   const { t } = useI18n();
   const dispatch = useDispatch();
   const viewKey = useSlice((s) => s.sessionViewKey);
-  const session = useSlice((s) => s.sessions.find((item) => item.id === s.activeSessionId));
-  const cli = useSlice((s) => s.clis.find((entry) => entry.id === s.selectedCli));
-  const selected = useSlice((s) => s.selectedModel);
-  const effort = useSlice((s) => s.selectedEffort);
+  const {
+    activeSessionId,
+    selectedCli,
+    selectedModel: selected,
+    selectedEffort: effort,
+  } = useComposerSelection();
+  const session = useSlice((s) => s.sessions.find((item) => item.id === activeSessionId));
+  const cli = useSlice((s) => s.clis.find((entry) => entry.id === selectedCli));
   const locked = useSlice(isSessionCliLocked);
   const runtime = sessionRuntime(cli, session, selected);
   if (!runtime) return null;

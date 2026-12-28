@@ -16,9 +16,8 @@ import {
 import type { QueuedMessageItem } from "@solir/protocol";
 import { useI18n, type TranslateFn } from "../i18n";
 import { cn } from "../lib/utils";
-
-const ICON_BTN =
-  "inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-35";
+import { useSlice } from "../primitives/StaveContext";
+import { Button } from "./ui/button";
 
 function handleEditKey(e: KeyboardEvent, onSave: () => void, onCancel: () => void) {
   if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -44,16 +43,18 @@ function IconAction(p: {
   let tone = "hover:bg-background/80 hover:text-foreground";
   if (p.danger) tone = "hover:bg-destructive/15 hover:text-destructive";
   return (
-    <button
+    <Button
       type="button"
+      size="icon-sm"
+      variant="ghost"
       disabled={p.disabled}
       onClick={p.onClick}
       aria-label={p.label}
       title={p.label}
-      className={cn(ICON_BTN, tone)}
+      className={cn("size-6 [&_svg]:size-3", tone)}
     >
       {p.children}
-    </button>
+    </Button>
   );
 }
 
@@ -90,20 +91,27 @@ function QueueRow(p: { q: QueueTray; item: QueuedMessageItem; idx: number; t: Tr
     );
   }
   return (
-    <div data-queue-item-id={p.item.id} className="flex items-center gap-1.5 py-0.5 text-[13px]">
+    <div
+      data-queue-item-id={p.item.id}
+      className="flex min-w-0 flex-col gap-1 py-0.5 text-[13px] @min-[27rem]/queue:flex-row @min-[27rem]/queue:items-center @min-[27rem]/queue:gap-1.5"
+    >
       <QueuePreview item={p.item} />
       {!p.item.uncertain && (
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            disabled={!p.q.canDeliver(p.item)}
-            onClick={() => p.q.sendNow(p.item)}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-card px-2 py-1 text-xs disabled:cursor-default disabled:opacity-40"
-          >
-            <CornerDownLeft className="size-3" />
-            {p.q.isStreaming && p.t("composer.steer")}
-            {!p.q.isStreaming && p.t("composer.queueSendNow")}
-          </button>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-0.5">
+          {p.item.workspaceMode !== "propose" && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!p.q.canDeliver(p.item)}
+              onClick={() => p.q.sendNow(p.item)}
+              className="h-6 gap-1 rounded-full px-2 [&_svg]:size-3"
+            >
+              <CornerDownLeft className="size-3" />
+              {p.q.isStreaming && p.t("composer.steer")}
+              {!p.q.isStreaming && p.t("composer.queueSendNow")}
+            </Button>
+          )}
           <IconAction
             disabled={p.item.uncertain}
             label={p.t("composer.queueEdit")}
@@ -111,7 +119,7 @@ function QueueRow(p: { q: QueueTray; item: QueuedMessageItem; idx: number; t: Tr
           >
             <Pencil className="size-3" />
           </IconAction>
-          {p.q.canOpenSide && (
+          {p.q.canOpenSide && p.item.workspaceMode !== "propose" && (
             <IconAction
               label={p.t("sidechat.fromQueue")}
               disabled={p.item.uncertain}
@@ -144,23 +152,26 @@ function QueueRow(p: { q: QueueTray; item: QueuedMessageItem; idx: number; t: Tr
 }
 
 export function ComposerQueueTray() {
+  const items = useSlice((s) => s.queuedBySession[s.activeSessionId]);
+  if (!items?.length) return null;
+  return <QueuedFollowUps items={items} />;
+}
+
+function QueuedFollowUps({ items }: { readonly items: readonly QueuedMessageItem[] }) {
   const { t } = useI18n();
-  const q = useQueueTray();
-  if (q.items.length === 0) return null;
+  const q = useQueueTray(items);
   return (
     <div
       data-testid="solir-composer-queue-tray"
-      className="mx-0.5 -mb-4 space-y-1.5 rounded-t-2xl border border-border/80 bg-secondary/60 px-3 pt-2.5 pb-5"
+      className="@container/queue mx-0.5 -mb-4 min-w-0 space-y-1.5 rounded-t-2xl border border-border/80 bg-secondary/60 px-3 pt-2.5 pb-5"
     >
-      <div className="flex items-center justify-between gap-2 text-[11.5px]">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11.5px]">
         <div className="flex items-center gap-1.5 font-medium text-foreground">
           <ListOrdered className="size-3.5 text-primary" />
           <span>{t("composer.queueTitle")}</span>
-          {q.items.length > 0 && (
-            <span className="rounded-full bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-              {q.items.length}
-            </span>
-          )}
+          <span className="rounded-full bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            {items.length}
+          </span>
         </div>
         {!q.isStreaming && q.items[0] && !q.items[0].uncertain && <QueueResume item={q.items[0]} />}
         {q.isStreaming && q.paused && (
@@ -168,13 +179,11 @@ export function ComposerQueueTray() {
         )}
         {!q.paused && <span className="text-muted-foreground">{t("composer.queueAuto")}</span>}
       </div>
-      {q.items.length > 0 && (
-        <div className="solir-thin-scroll max-h-[20dvh] space-y-1 overflow-y-auto">
-          {q.items.map((item, idx) => (
-            <QueueRow key={item.id} q={q} item={item} idx={idx} t={t} />
-          ))}
-        </div>
-      )}
+      <div className="solir-thin-scroll max-h-[20dvh] space-y-1 overflow-y-auto">
+        {items.map((item, idx) => (
+          <QueueRow key={item.id} q={q} item={item} idx={idx} t={t} />
+        ))}
+      </div>
     </div>
   );
 }

@@ -1,12 +1,13 @@
 import { turnStatus } from "@solir/protocol";
-import { matchesRunningModel, supportsAgentFeature } from "@solir/stave";
+import { canSteerDraft, sessionRuntime } from "@solir/stave";
+import { modelChoiceLabel } from "../lib/engineLabels";
 import { useState } from "react";
 import { ArrowRight, ListOrdered, Paperclip, Share, Check, ChevronDown } from "lucide-react";
 import type { QueuedMessageItem } from "@solir/protocol";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { useI18n } from "../i18n";
 import { Button } from "./ui/button";
-import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 type Recovery = "retry" | "dismiss" | "reconcile" | "resume";
@@ -67,25 +68,32 @@ export function QueueResume({ item }: { readonly item: QueuedMessageItem }) {
 export function QueuePreview({ item }: { readonly item: QueuedMessageItem }) {
   const { t } = useI18n();
   const { recover, disabled, running } = useRecovery(item);
+  const choice = useSlice((state) => {
+    const session = state.sessions.find((s) => s.id === item.sessionId);
+    const cli = state.clis.find((c) => c.id === (item.toolId || session?.cli));
+    return modelChoiceLabel(item, sessionRuntime(cli, session, item.model), t);
+  });
   return (
     <Dialog>
       <DialogTrigger asChild>
         <button
           type="button"
           title={item.prompt}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left text-foreground/90 hover:underline"
+          className="flex min-w-0 cursor-pointer flex-wrap items-center gap-x-1.5 gap-y-0.5 text-left text-foreground/90 hover:underline @min-[27rem]/queue:flex-1"
         >
           {item.uncertain && (
-            <span className="shrink-0 text-xs text-[var(--warn)]">
-              {t("composer.queueUnknown")}
-            </span>
+            <span className="w-full text-xs text-[var(--warn)]">{t("composer.queueUnknown")}</span>
           )}
           {item.attachments.length > 0 && <Paperclip className="size-3 shrink-0" />}
-          <span className="min-w-0 truncate">{item.prompt}</span>
+          <span className="min-w-0 flex-1 truncate">{item.prompt}</span>
+          <span className="max-w-[42%] truncate text-xs text-muted-foreground" title={choice}>
+            {choice}
+          </span>
         </button>
       </DialogTrigger>
-      <DialogContent className="max-w-lg gap-3">
+      <DialogContent className="solir-thin-scroll max-h-[calc(100dvh-2rem)] max-w-lg gap-3 overflow-y-auto">
         <DialogTitle>{t("queue.preview")}</DialogTitle>
+        <DialogDescription className="wrap-anywhere text-xs">{choice}</DialogDescription>
         <div className="solir-thin-scroll max-h-[50dvh] min-w-0 space-y-2 overflow-auto">
           <p className="text-sm whitespace-pre-wrap select-text [overflow-wrap:anywhere]">
             {item.prompt}
@@ -101,9 +109,6 @@ export function QueuePreview({ item }: { readonly item: QueuedMessageItem }) {
               </span>
             </div>
           ))}
-        </div>
-        <div className="text-xs text-muted-foreground">
-          {[item.model, item.effort].filter(Boolean).join(" · ")}
         </div>
         {item.uncertain && (
           <>
@@ -140,7 +145,7 @@ export function FollowUpMode() {
   const dispatch = useDispatch();
   const mode = useSlice((s) => s.followUpQueueMode);
   const [open, setOpen] = useState(false);
-  const steer = useSlice((s) => supportsAgentFeature(s, "steer") && matchesRunningModel(s));
+  const steer = useSlice(canSteerDraft);
   if (!steer)
     return (
       <span

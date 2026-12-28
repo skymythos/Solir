@@ -151,6 +151,9 @@ export function modelAvailable(
 ) {
   const tool = state.clis.find((c) => c.id === cli);
   const session = state.sessions.find((s) => s.id === sessionId);
+  if (!session?.sshHostId && session?.executionEnv !== "remote" && state.clis.length) {
+    if (!tool?.enabled || !tool.found) return false;
+  }
   return isModelSelectionAvailable(
     sessionRuntime(tool, session, selection.model),
     selection.model,
@@ -158,12 +161,31 @@ export function modelAvailable(
   );
 }
 
-export function matchesRunningModel(state: {
-  readonly sessions: readonly SessionSummary[];
+interface ActiveModel {
   readonly activeSessionId: string;
   readonly selectedModel: string;
   readonly selectedEffort: string;
-}) {
+}
+
+export function revisionSelection(
+  view: ActiveModel & { readonly selectedCli: string },
+  session: Pick<SessionSummary, "id" | "cli" | "model" | "effort">,
+  item?: {
+    readonly sessionId: string;
+    readonly toolId: string;
+    readonly retrySelection?: ThreadModel;
+  }
+): ThreadModel {
+  if (view.activeSessionId !== session.id || view.selectedCli !== session.cli)
+    return { model: session.model ?? "", effort: session.effort ?? "" };
+  if (item?.retrySelection && item.sessionId === session.id && item.toolId === session.cli)
+    return item.retrySelection;
+  return { model: view.selectedModel, effort: view.selectedEffort };
+}
+
+export function matchesRunningModel(
+  state: ActiveModel & { readonly sessions: readonly SessionSummary[] }
+) {
   const run = state.sessions.find((s) => s.id === state.activeSessionId)?.latestRun;
   if (!run) return true;
   if (run.effort !== state.selectedEffort) return false;

@@ -4,7 +4,8 @@ import { ArrowUp, Info, LoaderCircle } from "lucide-react";
 import type { StaveState } from "@solir/stave";
 import type { StreamBlock } from "@solir/protocol";
 import { useI18n } from "../i18n";
-import { useDispatch, useSlice } from "../primitives/StaveContext";
+import { useDispatch } from "../primitives/StaveContext";
+import { useRevisionStatus, type RevisionStatus } from "../primitives/useRevisionStatus";
 import { CopyButton } from "./CopyButton";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -13,29 +14,19 @@ const doubleClickCount = 2;
 
 type Edit = StaveState["historyActions"][string];
 
-export function useRevisionStatus(action: Edit) {
-  const session = useSlice((s) => s.sessions.find((item) => item.id === action.sessionId));
-  const running = useSlice((s) => s.streamingBySession[action.sessionId]);
-  const queued = useSlice((s) => s.queuedBySession[action.sessionId]?.length);
-  const uncertain = useSlice((s) => s.pendingReceipts[action.sessionId] === action.id);
-  const changed = action.error === "changed" || action.revision !== session?.revision;
-  const busy = Boolean(running || queued);
-  return {
-    busy,
-    changed,
-    uncertain,
-    disabled: busy || !!action.pending || uncertain || !action.text.trim(),
-  };
+interface EditorStatus {
+  readonly item: Edit;
+  readonly status: RevisionStatus;
 }
-
-function EditNotice({ action }: { readonly action: Edit }) {
+function EditNotice({ item, status }: EditorStatus) {
   const { t } = useI18n();
-  const { changed, busy, uncertain } = useRevisionStatus(action);
+  const { changed, busy, uncertain, unavailable } = status;
   if (uncertain) return <span role="alert">{t("history.uncertain")}</span>;
-  if (action.pending) return <output>{t("history.pending")}</output>;
+  if (item.pending) return <output>{t("history.pending")}</output>;
   if (busy) return <output>{t("history.busy")}</output>;
+  if (unavailable) return <span role="alert">{t("composer.modelUnavailable")}</span>;
   if (changed) return <span role="alert">{t("history.changed")}</span>;
-  if (action.error === "failed") return <span role="alert">{t("history.editFailed")}</span>;
+  if (item.error === "failed") return <span role="alert">{t("history.editFailed")}</span>;
   return <span>{t("history.consequence")}</span>;
 }
 
@@ -56,10 +47,10 @@ export function CheckHistoryReceipt({ item }: { readonly item: Edit }) {
   );
 }
 
-function EditorSend({ item }: { readonly item: Edit }) {
+function EditorSend({ item, status }: EditorStatus) {
   const { t } = useI18n();
   const dispatch = useDispatch();
-  const { changed, disabled, uncertain } = useRevisionStatus(item);
+  const { changed, disabled, uncertain } = status;
   if (uncertain) return <CheckHistoryReceipt item={item} />;
   let label = t("history.send");
   if (item.reviewedNewer) label = t("history.newerSend");
@@ -102,7 +93,8 @@ export function SentMessageEditor({
 }) {
   const { t } = useI18n();
   const dispatch = useDispatch();
-  const { disabled, changed, uncertain } = useRevisionStatus(item);
+  const status = useRevisionStatus(item);
+  const { disabled, changed, uncertain } = status;
   const send = (action: "cancel" | "send" | "followUp") =>
     void dispatch({ kind: "history.action", id: item.id, action });
   const keyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -148,8 +140,11 @@ export function SentMessageEditor({
           </TooltipTrigger>
           <TooltipContent className="max-w-60">{t("history.filesStay")}</TooltipContent>
         </Tooltip>
-        <div>
-          <EditNotice action={item} />
+        <div className="min-w-0 wrap-anywhere">
+          <p>
+            {item.toolId} · {status.label}
+          </p>
+          <EditNotice item={item} status={status} />
           <p>{t("history.filesStay")}</p>
         </div>
       </div>
@@ -175,7 +170,7 @@ export function SentMessageEditor({
         >
           {t("history.cancel")}
         </Button>
-        <EditorSend item={item} />
+        <EditorSend item={item} status={status} />
       </div>
     </div>
   );

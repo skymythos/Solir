@@ -1,5 +1,4 @@
 import type { SessionSummary } from "@solir/protocol";
-import { restoreDraft } from "./draftStorage";
 import { loadPanel } from "./panelStorage";
 import { sessionViewKey } from "./projectSessions";
 import { initialSessionView } from "./initialSessionView";
@@ -67,10 +66,7 @@ export function sideChatStore(
   const initial = store.getState();
   const project = initial.projects.find((p) => p.id === session.projectId);
   const key = sessionViewKey(session, project, session.id, session.projectId ?? null);
-  const fallback = {
-    ...initialSessionView(initial, loadPanel(storage, key), session),
-    ...restoreDraft(storage, key),
-  };
+  const fallback = initialSessionView(initial, loadPanel(storage, key), session, { storage, key });
   let last = initial;
   let snapshot = projectChat(last, last.backgroundViews.get(key) ?? fallback, key, session);
   function read(state: StaveState) {

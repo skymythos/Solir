@@ -3,7 +3,6 @@ import { useAgentCommands } from "./useAgentCommands";
 import { useI18n } from "../i18n";
 import { useRuntimeConnection } from "./useRuntimeConnection";
 import { useState, type KeyboardEvent } from "react";
-import type { MCPServerInfo, SkillInfo } from "@solir/protocol";
 import type { IntentDispatcher } from "@solir/stave";
 import { useSlice, useDispatch, useStaveGraph } from "../primitives/StaveContext";
 import { sideChatCommand, draftPrompt } from "@solir/stave";
@@ -29,13 +28,10 @@ import {
   type SessionDraftStore,
 } from "./useComposerHooks";
 
-function resolveSlashItems(
-  slashQuery: string | null,
-  skills: readonly SkillInfo[],
-  mcps: readonly MCPServerInfo[]
-) {
+function resolveSlashItems(slashQuery: string | null, st: ComposerSlices, proposal: boolean) {
   if (slashQuery === null) return [];
-  return filterSlashItems(slashQuery, skills, mcps);
+  if (proposal) return filterSlashItems(slashQuery, st.skills, []);
+  return filterSlashItems(slashQuery, st.skills, st.mcps);
 }
 
 function resolveToggleKind(kind: "skill" | "mcp"): "composer.toggleSkill" | "composer.toggleMcp" {
@@ -56,7 +52,8 @@ function useComposerPopovers(
   const nested = useSlice(
     (s) => s.sessions.find((item) => item.id === s.activeSessionId)?.sideChat
   );
-  const slashItems = resolveSlashItems(slashQuery, st.skills, st.mcps).filter((entry) => {
+  const proposal = useSlice((s) => s.composerMode === "propose");
+  const slashItems = resolveSlashItems(slashQuery, st, proposal).filter((entry) => {
     if (entry.kind !== "command") return true;
     if (!commands.permits(entry.item.id)) return false;
     return !nested || !["fork", "side"].includes(entry.item.id);
@@ -88,6 +85,10 @@ function useComposerPopovers(
   };
 
   const tryPopoverNav = (key: string): boolean => {
+    if (proposal && key === "Enter" && slashQuery && !slashItems.length) {
+      const token = slashQuery.toLowerCase();
+      if (st.mcps.some((m) => m.enabled && m.name.toLowerCase() === token)) return true;
+    }
     if (slashQuery !== null) {
       return handleSlashNavKey({
         key,

@@ -18,11 +18,7 @@ import {
   setProjectArchived,
   setSessionArchived,
 } from "./archiveHelpers";
-import {
-  resolveCliSelection,
-  newDraftRuntime,
-  type CliSelectionPatch,
-} from "../state/cliSelection";
+import { resolveBootstrapCliPatch, resolveDraftSelection } from "../state/cliSelection";
 import { resolveBootstrapEnvPatch } from "./connectorSendHelper";
 import {
   addProjectDraftDir,
@@ -84,32 +80,6 @@ type SessionHandlers = Pick<
   | "project.deleteArtifact"
   | "project.clearSelectedArtifact"
 >;
-
-function resolveBootstrapCliPatch(
-  parsed: ParsedBootstrapState,
-  current: StaveState,
-  nextSessionId: string,
-  nextProjectId: string | null
-): Partial<CliSelectionPatch> {
-  const activeSess = parsed.sessions.find((s) => s.id === nextSessionId);
-  if (
-    activeSess &&
-    nextSessionId === current.activeSessionId &&
-    nextProjectId === current.activeProjectId &&
-    parsed.clis.some((cli) => cli.id === current.selectedCli && cli.found && cli.enabled)
-  )
-    return {};
-  if (activeSess?.cli) {
-    return resolveCliSelection(parsed.clis, activeSess.cli, activeSess) ?? {};
-  }
-  if (parsed.clis.length === 0) return {};
-  return (
-    resolveCliSelection(
-      parsed.clis,
-      newDraftRuntime({ ...parsed, selectedCli: current.selectedCli }, nextProjectId)
-    ) ?? {}
-  );
-}
 
 function activeLocation(session: ParsedBootstrapState["sessions"][number] | undefined) {
   return { nextSessionId: session?.id ?? "", nextProjectId: session?.projectId ?? null };
@@ -198,7 +168,7 @@ function setDraftRuntime(
   const draft = ctx.store.getState();
   if (draft.composerSending || draft.composerReview) return;
   ctx.store.setState({
-    ...resolveCliSelection(draft.clis, intent.cli),
+    ...resolveDraftSelection(draft, intent.cli),
     composerRoleId: intent.agentProfileId ?? draft.composerRoleId,
     ...draftLocation(draft, intent, project),
   });

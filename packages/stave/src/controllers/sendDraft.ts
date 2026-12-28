@@ -1,5 +1,6 @@
 import type { SessionSummary } from "@solir/protocol";
-import { modelAvailable } from "../types/runtimeModels";
+import { modelAvailable, revisionSelection } from "../types/runtimeModels";
+import { localProjectMain, type ThreadModel } from "../types/threadPanel";
 import { parseNonEmptyTrimmed } from "../types/values";
 import type { ControllerContext } from "./types";
 import { allowNativePrediction } from "../state/promptPrediction";
@@ -20,9 +21,9 @@ export function formatPromptWithQuote(
   return `${quotedLines}\n\n${prompt}`;
 }
 
-function sendRuntime(state: StaveState, sessionId: string, useSelection = true) {
+function sendRuntime(state: StaveState, sessionId: string) {
   const target = state.sessions.find((s) => s.id === sessionId);
-  if (!useSelection || sessionId !== state.activeSessionId)
+  if (sessionId !== state.activeSessionId)
     return {
       model: target?.model ?? "",
       effort: target?.effort ?? "",
@@ -39,18 +40,23 @@ export function attachmentNames(state: StaveState, refs: readonly string[]) {
   return refs.map((ref) => state.pendingAttachments.get(ref)?.filename ?? "");
 }
 
+export function composerMcps(state: StaveState, requested = state.composerMountedMcps) {
+  if (state.composerMode === "propose") return [];
+  return [...requested];
+}
+
 export function buildSendRequest(state: StaveState, intent: ParsedIntentByKind<"chat.send">) {
   const useComposer = state.activeSessionId === intent.sessionId && !intent.isolated;
   const { model, effort, collaborationMode } = sendRuntime(state, intent.sessionId);
   let prompt: string = intent.prompt;
   let attachments: readonly string[] = [];
   let skills: readonly string[] = [];
-  let mcps: readonly string[] = [];
+  let mcps = [...(intent.mountedMcps ?? [])];
   if (useComposer) {
     prompt = formatPromptWithQuote(prompt, state.composerQuote);
     attachments = state.composerAttachments;
     skills = state.composerMountedSkills;
-    mcps = state.composerMountedMcps;
+    mcps = composerMcps(state, intent.mountedMcps);
   }
   const request = {
     prompt,
@@ -62,7 +68,7 @@ export function buildSendRequest(state: StaveState, intent: ParsedIntentByKind<"
     attachments: [...(intent.attachments ?? attachments)],
     attachmentNames: attachmentNames(state, intent.attachments ?? attachments),
     mountedSkills: [...(intent.mountedSkills ?? skills)],
-    mountedMcps: [...(intent.mountedMcps ?? mcps)],
+    mountedMcps: mcps,
   };
   return { request, useComposer };
 }
@@ -115,19 +121,22 @@ export function rollbackSend(store: StaveStoreApi, sessionId: string, key: strin
 export function assertTargetModel(
   ctx: ControllerContext,
   sessionId: string,
-  request: Pick<ReturnType<typeof buildSendRequest>["request"], "toolId" | "model" | "effort">,
+  request: ThreadModel & { readonly toolId: string },
   composer: boolean
 ) {
-  if (composer && !modelAvailable(ctx.store.getState(), sessionId, request.toolId, request))
+  if (!composer) return;
+  if (!request.toolId || !modelAvailable(ctx.store.getState(), sessionId, request.toolId, request))
     throw new Error(ctx.i18n.t("web:composer.modelUnavailable"));
 }
 
 function revisionMode(s: StaveState, session: SessionSummary) {
   if (!session.projectId) return "discuss";
   const mode = s.composerMode;
-  if (mode === "coordinate" || mode === "propose") return "read";
-  if (mode === "write" && !session.worktreePath) return "read";
-  return mode;
+  if (mode === "propose" && localProjectMain(s)?.id === session.id) return "propose";
+  if (mode === "discuss") return "discuss";
+  if (mode === "write" && session.worktreePath && session.worktreeMode === "worktree")
+    return "write";
+  return "read";
 }
 export function revisionRequest(
   s: StaveState,
@@ -136,11 +145,9 @@ export function revisionRequest(
 ) {
   const toolId = parseNonEmptyTrimmed(session.cli);
   if (!toolId) throw new Error("Missing session runtime");
-  const { model, effort } = sendRuntime(
-    s,
-    session.id,
-    item.mode === "retry" && s.selectedCli === toolId
-  );
+  const { model, effort } = revisionSelection(s, session, item);
+  let collaborationMode = s.collaborationMode;
+  if (s.selectedCli !== toolId) collaborationMode = "default";
   return {
     prompt: item.text.trim(),
     allowPrediction: allowNativePrediction(s, toolId),
@@ -151,7 +158,7 @@ export function revisionRequest(
     attachmentNames: [...(s.blocksById[item.blockId]?.meta?.attachmentNames ?? [])],
     mountedSkills: [],
     mountedMcps: [],
-    collaborationMode: s.collaborationMode,
+    collaborationMode,
     workspaceMode: revisionMode(s, session),
     agentProfileId: session.agentProfileId,
     expectedRevision: item.revision,

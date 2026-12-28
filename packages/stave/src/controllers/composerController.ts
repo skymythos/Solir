@@ -102,9 +102,11 @@ export function createComposerHandlers(ctx: ControllerContext): ComposerHandlers
       }));
     },
     "composer.toggleMcp": (intent) => {
-      ctx.store.setState((s) => ({
-        composerMountedMcps: toggleItem(s.composerMountedMcps, intent.name),
-      }));
+      const { composerMode, composerMountedMcps } = ctx.store.getState();
+      const next = toggleItem(composerMountedMcps, intent.name);
+      if (composerMode === "propose" && next.length > composerMountedMcps.length)
+        return ctx.showToast(ctx.i18n.t("web:composer.proposalMcp"));
+      if (next !== composerMountedMcps) ctx.store.setState({ composerMountedMcps: next });
     },
     "composer.setQuote": (intent) => {
       const sourceLabel = intent.sourceLabel ?? resolveDefaultQuoteSource(intent.role);
