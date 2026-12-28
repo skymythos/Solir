@@ -8,6 +8,18 @@ function workflowFile(name) {
   return readFileSync(".github/workflows/" + name + ".yml", "utf8");
 }
 
+export function actionRuntimes() {
+  const retired = [
+    /(?:actions\/(?:checkout|setup-node)|pnpm\/action-setup)@v[1-4]\b/,
+    /actions\/(?:setup-go|upload-artifact)@v[1-5]\b/,
+    /actions\/download-artifact@v[1-6]\b/,
+  ];
+  for (const name of ["ci", "integration", "deep-audit", "release-macos"]) {
+    const contents = workflowFile(name);
+    for (const version of retired) assert.doesNotMatch(contents, version, name);
+  }
+}
+
 export function recoverBase(t) {
   const { cwd, git, flow } = project(t);
   const origin = project(t);

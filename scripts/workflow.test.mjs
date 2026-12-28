@@ -42,6 +42,7 @@ test(
   ci.workflowTriggers
 );
 test("integration runs Go tests and only Nightly adds race and timed fuzzing", ci.nightlyChecks);
+test("hosted workflows avoid retired Node 20 actions", ci.actionRuntimes);
 test("the session cap and proactive delegation contract agree", planning.sessionCap);
 test(
   "planning distinguishes solo work, unresolved ownership and potential parallel work",
