@@ -8,6 +8,13 @@ function workflowFile(name) {
   return readFileSync(".github/workflows/" + name + ".yml", "utf8");
 }
 
+function auditStep(workflow, target) {
+  const steps = workflow.split(/^      - name: /m);
+  const matches = steps.filter((step) => step.split("\n").includes("        run: make " + target));
+  assert.equal(matches.length, 1, target);
+  return matches[0];
+}
+
 export function actionRuntimes() {
   const retired = [
     /(?:actions\/(?:checkout|setup-node)|pnpm\/action-setup)@v[1-4]\b/,
@@ -88,6 +95,9 @@ export function manualAuditRunner(t) {
   assert.equal(intel.status, 1, intel.stderr);
   assert.equal(intel.stdout.trim(), "elan-x86_64-apple-darwin.tar.gz: FAILED");
   assert.ok(deep.includes("timeout-minutes: ${{ inputs.intel && !inputs.release && 120 || 45 }}"));
+  const nightly = auditStep(deep, "check-nightly");
+  assert.ok(nightly.includes("VITEST_MAX_WORKERS: ${{ inputs.intel && '1' || '' }}"));
+  assert.equal(deep.match(/VITEST_MAX_WORKERS/g)?.length, 1);
 }
 
 export function liveBundles() {
@@ -173,8 +183,8 @@ export function workflowTriggers() {
   assert.match(integration, /workflow.mjs models --base/);
   assert.match(workflowFile("release-macos"), /uses: \.\/\.github\/workflows\/deep-audit\.yml/);
   assert.match(workflowFile("release-macos"), /build-macos:\s+needs: verify/);
-  assert.match(deep, /if: inputs.release\s+run: make check-deep/);
-  assert.match(deep, /!inputs.release .*\s+run: make check-nightly/);
+  assert.match(auditStep(deep, "check-deep"), /^        if: inputs\.release$/m);
+  assert.match(auditStep(deep, "check-nightly"), /^        if: \$\{\{ !inputs\.release \}\}$/m);
 }
 
 export function nightlyChecks() {

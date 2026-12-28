@@ -101,6 +101,8 @@ jobs:
 
       - name: Run Solir Deep Audit (make check-nightly)
         if: ${{ !inputs.release }}
+        env:
+          VITEST_MAX_WORKERS: ${{ inputs.intel && '1' || '' }}
         run: make check-nightly
 
       - name: Archive architecture report
