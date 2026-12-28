@@ -24,14 +24,35 @@ func TestParseAndCloneIsolateMutableInputs(t *testing.T) {
 	forwarded[0] = "changed"
 	private["KEY"] = "changed"
 	copyServers := Clone(servers)
+	if len(copyServers) != len(servers) || !reflect.DeepEqual(copyServers, servers) {
+		t.Fatalf("incomplete clone %#v", copyServers)
+	}
+	if len(servers[1].Args) != 1 || len(servers[1].EnvVars) != 1 || servers[1].Env == nil {
+		t.Fatalf("missing server settings %#v", servers[1])
+	}
 	servers[1].Args[0] = "changed"
 	servers[1].EnvVars[0] = "changed"
 	servers[1].Env["KEY"] = "changed"
-	if got := copyServers[1]; got.Args[0] != "--stdio" || got.EnvVars[0] != "TOKEN" || got.Env["KEY"] != "original" {
+	if got := copyServers[1]; !slices.Equal(got.Args, []string{"--stdio"}) || !slices.Equal(got.EnvVars, []string{"TOKEN"}) || got.Env["KEY"] != "original" {
 		t.Fatalf("shared mutable config %#v", got)
 	}
-	if Clone(nil) != nil || Parse(nil) != nil || Clone([]Server{{Env: map[string]string{}}})[0].Env != nil {
+}
+
+func TestEmptyServerConfiguration(t *testing.T) {
+	empty := Clone([]Server{{Env: map[string]string{}}})
+	if Clone(nil) != nil || Parse(nil) != nil || len(empty) != 1 || empty[0].Env != nil {
 		t.Fatal("empty config must remain absent")
+	}
+}
+
+func TestUIResourceRequiresValidHost(t *testing.T) {
+	if !ValidUIResourceURI("ui://panel/view") {
+		t.Fatal("valid app resource rejected")
+	}
+	for _, uri := range []string{"ui://[", "ui:///view", "ui://person@panel/view"} {
+		if ValidUIResourceURI(uri) {
+			t.Errorf("unsafe resource accepted: %q", uri)
+		}
 	}
 }
 

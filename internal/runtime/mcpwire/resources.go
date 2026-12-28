@@ -36,7 +36,7 @@ func ValidUIResourceURI(raw string) bool {
 		return false
 	}
 	u, err := url.Parse(raw)
-	return err == nil && u.Host != "" && u.User == nil
+	return err == nil && u != nil && u.Host != "" && u.User == nil
 }
 func EmbeddedResource(out Result, uri string) (Resource, bool) {
 	for _, c := range out.Content {
