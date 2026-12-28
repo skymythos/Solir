@@ -106,7 +106,7 @@ func matchesToolFile(file *os.File, path string, meta projects.SessionFileEntry)
 		return false
 	}
 	resolved, err := os.Lstat(path)
-	return err == nil && resolved.Mode().IsRegular() && os.SameFile(opened, resolved) && opened.Size() == meta.Size && opened.ModTime().Equal(meta.UpdatedAt)
+	return err == nil && resolved != nil && resolved.Mode().IsRegular() && os.SameFile(opened, resolved) && opened.Size() == meta.Size && opened.ModTime().Equal(meta.UpdatedAt)
 }
 
 func (g *Gateway) viewerBinary(file *os.File, size int64, revision string) (*clefpb.ReadFileResponse, error) {

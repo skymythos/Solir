@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -65,8 +64,7 @@ func SafePath(root, path string) bool {
 	if err != nil || resolved != target {
 		return false
 	}
-	info, err := os.Stat(resolved)
-	return err == nil && info.Mode().IsRegular()
+	return regularFile(resolved)
 }
 
 func locationPath(root, uri string) string {

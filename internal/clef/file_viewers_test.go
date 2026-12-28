@@ -32,7 +32,11 @@ func newViewerTest(t *testing.T) (reviewFixture, *viewerRequest) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := &viewerRequest{ProjectId: f.thread.GetProjectId(), SessionId: f.thread.GetId(), Path: "data.json", Action: "inspect", Handler: active.GetViewers()[0].GetKey()}
+	viewers := active.GetViewers()
+	if len(viewers) == 0 || viewers[0].GetKey() == "" {
+		t.Fatal("data explorer installed without a viewer key")
+	}
+	in := &viewerRequest{ProjectId: f.thread.GetProjectId(), SessionId: f.thread.GetId(), Path: "data.json", Action: "inspect", Handler: viewers[0].GetKey()}
 	in.Revision = testToolFile(t, f, in.Path, "[123]")
 	return f, in
 }

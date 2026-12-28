@@ -101,7 +101,10 @@ func (app *launch) runtimePath(path, bin string) {
 
 func regularFile(path string) bool {
 	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
+	if err != nil {
+		return false
+	}
+	return info.Mode().IsRegular()
 }
 
 func localRuntime(home, name string) string {

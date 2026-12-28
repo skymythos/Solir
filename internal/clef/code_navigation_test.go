@@ -20,6 +20,15 @@ func testNavigationSettings(t *testing.T, f reviewFixture, in *clefpb.Navigation
 	return &reply
 }
 
+func testRegisteredServer(t *testing.T, reply *clefpb.NavigationSettingsResponse) *clefpb.LanguageServer {
+	t.Helper()
+	servers := reply.GetServers()
+	if len(servers) == 0 || servers[0] == nil {
+		t.Fatal("registration returned no language server")
+	}
+	return servers[0]
+}
+
 func testNavQuery(t *testing.T, f reviewFixture, in *navRequest, status string) *navResponse {
 	t.Helper()
 	var reply navResponse
@@ -72,7 +81,7 @@ func TestCodeNavigationSettingsAreOfflineAndLocal(t *testing.T) {
 		t.Fatal(err)
 	}
 	registered := testNavigationSettings(t, f, &clefpb.NavigationSettingsRequest{Action: "register", Language: "go", Path: path})
-	server := registered.GetServers()[0]
+	server := testRegisteredServer(t, registered)
 	if server.GetActive() || !server.GetAvailable() {
 		t.Fatal("unexpected launch or missing service")
 	}
@@ -96,7 +105,7 @@ func TestCodeNavigationRealDraftAndPause(t *testing.T) {
 	}
 	f := newReviewFixture(t)
 	req := &clefpb.NavigationSettingsRequest{Action: "register", Language: "cpp", Path: path}
-	server := testNavigationSettings(t, f, req).GetServers()[0]
+	server := testRegisteredServer(t, testNavigationSettings(t, f, req))
 	const disk = "int unrelated = 1;\n"
 	draft := "int target() { return 7; }\nint resolved = target();\n"
 	in := &navRequest{Action: "definition", RequestId: "active", ProjectId: f.thread.GetProjectId(), SessionId: f.thread.GetId(), Path: "edit.cpp", Line: 1, Character: 17, Draft: &draft, Revision: "expired"}
@@ -127,6 +136,10 @@ func TestCodeNavigationGuardsEveryRootAndAlias(t *testing.T) {
 	auxiliary := t.TempDir()
 	g.stateMu.Lock()
 	p := g.projectsMeta[f.thread.GetProjectId()]
+	if p == nil {
+		g.stateMu.Unlock()
+		t.Fatalf("missing fixture project %q", f.thread.GetProjectId())
+	}
 	p.Dirs = append(p.Dirs, auxiliary)
 	g.stateMu.Unlock()
 	outside := filepath.Join(t.TempDir(), "gopls")

@@ -42,7 +42,10 @@ func appleSourceKit(usr string) string {
 
 func appleToolchainReady(usr string) bool {
 	info, err := os.Stat(appleSDK(usr))
-	return err == nil && info.IsDir() && regularFile(appleSourceKit(usr)) && regularFile(filepath.Join(usr, "bin", "swiftc"))
+	if err != nil {
+		return false
+	}
+	return info.IsDir() && regularFile(appleSourceKit(usr)) && regularFile(filepath.Join(usr, "bin", "swiftc"))
 }
 
 func swiftRuntime(path string) string {

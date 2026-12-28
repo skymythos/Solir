@@ -58,7 +58,11 @@ func TestViewerUsesOnlyApprovedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := active.GetViewers()[0].GetKey()
+	viewers := active.GetViewers()
+	if len(viewers) != 3 {
+		t.Fatalf("installed viewer count: %d", len(viewers))
+	}
+	key := viewers[0].GetKey()
 	if reg.SuggestedViewer(".jsonl", "") != key || !reg.HasViewer(key, ".jsonl") || reg.HasViewer(key, ".txt") {
 		t.Fatal("mismatched extensions")
 	}
@@ -72,7 +76,7 @@ func TestViewerUsesOnlyApprovedFile(t *testing.T) {
 	if err != nil || kind != "json" || !json.Valid([]byte(content)) {
 		t.Fatalf("render json lines: %q %v", content, err)
 	}
-	table := active.GetViewers()[1].GetKey()
+	table := viewers[1].GetKey()
 	format, csv, err := reg.ViewFile(t.Context(), table, ".csv", []byte("item,total\n\"tea, iced\",2\n"))
 	if err != nil || format != "table" || csv != `[["item","total"],["tea, iced","2"]]` {
 		t.Fatalf("render csv: %q %v", csv, err)
@@ -84,13 +88,21 @@ func TestViewerUsesOnlyApprovedFile(t *testing.T) {
 		t.Fatal("suggested disabled viewer")
 	}
 	renewed, err := reg.Toggle(entry.GetId(), true)
-	if err != nil || renewed.GetViewers()[0].GetKey() == key || reg.HasViewer(key, ".json") {
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewers = renewed.GetViewers()
+	if len(viewers) != 3 {
+		t.Fatalf("reactivated viewer count: %d", len(viewers))
+	}
+	renewedKey := viewers[0].GetKey()
+	if renewedKey == "" || renewedKey == key || reg.HasViewer(key, ".json") {
 		t.Fatal("reactivated stale grant")
 	}
 	if err := os.WriteFile(filepath.Join(reg.pluginDir(entry.GetId()), builtinWorkerEntrypoint), []byte("changed"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if reg.HasViewer(renewed.GetViewers()[0].GetKey(), ".json") {
+	if reg.HasViewer(renewedKey, ".json") {
 		t.Fatal("accepted replaced worker")
 	}
 }

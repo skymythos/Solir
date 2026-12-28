@@ -159,7 +159,7 @@ func regularWorkspacePath(root *os.Root, rel string) bool {
 	if os.IsNotExist(err) {
 		return true
 	}
-	return err == nil && info.Mode().IsRegular()
+	return err == nil && info != nil && info.Mode().IsRegular()
 }
 
 func (b *structuredStreamBridge) withinAgentScope(action string, prompt adapters.ApprovalPrompt) bool {
