@@ -110,6 +110,16 @@ message SubagentActivity {
   string permission = 17;
   repeated string changed_files = 18;
   string run_id = 19;
+  ThreadProposal proposal = 20;
+}
+
+message ThreadProposal {
+  string request_run_id = 1;
+  string effort = 2;
+  bool use_worktree = 3;
+  string target_session_id = 4;
+  int64 epoch = 5;
+  string child_run_id = 6;
 }
 
 enum PlanStepStatus {

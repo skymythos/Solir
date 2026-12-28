@@ -221,6 +221,14 @@ message SendPromptRequest {
   repeated string attachment_names = 24;
   bool keep_responses = 25;
   bool allow_prediction = 26;
+  repeated ThreadStart thread_starts = 27;
+}
+
+message ThreadStart {
+  string proposal_id = 1;
+  string model = 2;
+  string effort = 3;
+  string note = 4;
 }
 
 message SessionPredictionRequest {
@@ -346,6 +354,7 @@ message TurnEvent {
   string tool_id = 7;
   string model = 8;
   int64 accepted_seq = 9;
+  string effort = 10;
 }
 
 message MergeSessionRequest {
@@ -551,4 +560,12 @@ message AgentCapabilities {
   string current_model = 20;
   string current_effort = 21;
   CapabilityMode prompt_prediction = 22;
+  repeated RuntimeModelOption model_options = 23;
+}
+
+message RuntimeModelOption {
+  string model = 1;
+  repeated string effort_levels = 2;
+  string default_effort = 3;
+  string display_name = 4;
 }

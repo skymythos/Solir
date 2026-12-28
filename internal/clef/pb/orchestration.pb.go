@@ -1055,6 +1055,7 @@ type SubagentActivity struct {
 	Permission      string                 `protobuf:"bytes,17,opt,name=permission,proto3" json:"permission,omitempty"`
 	ChangedFiles    []string               `protobuf:"bytes,18,rep,name=changed_files,json=changedFiles,proto3" json:"changed_files,omitempty"`
 	RunId           string                 `protobuf:"bytes,19,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Proposal        *ThreadProposal        `protobuf:"bytes,20,opt,name=proposal,proto3" json:"proposal,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -1222,6 +1223,97 @@ func (x *SubagentActivity) GetRunId() string {
 	return ""
 }
 
+func (x *SubagentActivity) GetProposal() *ThreadProposal {
+	if x != nil {
+		return x.Proposal
+	}
+	return nil
+}
+
+type ThreadProposal struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	RequestRunId    string                 `protobuf:"bytes,1,opt,name=request_run_id,json=requestRunId,proto3" json:"request_run_id,omitempty"`
+	Effort          string                 `protobuf:"bytes,2,opt,name=effort,proto3" json:"effort,omitempty"`
+	UseWorktree     bool                   `protobuf:"varint,3,opt,name=use_worktree,json=useWorktree,proto3" json:"use_worktree,omitempty"`
+	TargetSessionId string                 `protobuf:"bytes,4,opt,name=target_session_id,json=targetSessionId,proto3" json:"target_session_id,omitempty"`
+	Epoch           int64                  `protobuf:"varint,5,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	ChildRunId      string                 `protobuf:"bytes,6,opt,name=child_run_id,json=childRunId,proto3" json:"child_run_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ThreadProposal) Reset() {
+	*x = ThreadProposal{}
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ThreadProposal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ThreadProposal) ProtoMessage() {}
+
+func (x *ThreadProposal) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ThreadProposal.ProtoReflect.Descriptor instead.
+func (*ThreadProposal) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ThreadProposal) GetRequestRunId() string {
+	if x != nil {
+		return x.RequestRunId
+	}
+	return ""
+}
+
+func (x *ThreadProposal) GetEffort() string {
+	if x != nil {
+		return x.Effort
+	}
+	return ""
+}
+
+func (x *ThreadProposal) GetUseWorktree() bool {
+	if x != nil {
+		return x.UseWorktree
+	}
+	return false
+}
+
+func (x *ThreadProposal) GetTargetSessionId() string {
+	if x != nil {
+		return x.TargetSessionId
+	}
+	return ""
+}
+
+func (x *ThreadProposal) GetEpoch() int64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *ThreadProposal) GetChildRunId() string {
+	if x != nil {
+		return x.ChildRunId
+	}
+	return ""
+}
+
 type PlanStep struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1233,7 +1325,7 @@ type PlanStep struct {
 
 func (x *PlanStep) Reset() {
 	*x = PlanStep{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[9]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1245,7 +1337,7 @@ func (x *PlanStep) String() string {
 func (*PlanStep) ProtoMessage() {}
 
 func (x *PlanStep) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[9]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1258,7 +1350,7 @@ func (x *PlanStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanStep.ProtoReflect.Descriptor instead.
 func (*PlanStep) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{9}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PlanStep) GetId() string {
@@ -1294,7 +1386,7 @@ type PlanGoalState struct {
 
 func (x *PlanGoalState) Reset() {
 	*x = PlanGoalState{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[10]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1306,7 +1398,7 @@ func (x *PlanGoalState) String() string {
 func (*PlanGoalState) ProtoMessage() {}
 
 func (x *PlanGoalState) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[10]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1319,7 +1411,7 @@ func (x *PlanGoalState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanGoalState.ProtoReflect.Descriptor instead.
 func (*PlanGoalState) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{10}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PlanGoalState) GetSessionId() string {
@@ -1362,7 +1454,7 @@ type DurableExitProof struct {
 
 func (x *DurableExitProof) Reset() {
 	*x = DurableExitProof{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[11]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1374,7 +1466,7 @@ func (x *DurableExitProof) String() string {
 func (*DurableExitProof) ProtoMessage() {}
 
 func (x *DurableExitProof) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[11]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1387,7 +1479,7 @@ func (x *DurableExitProof) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DurableExitProof.ProtoReflect.Descriptor instead.
 func (*DurableExitProof) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{11}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DurableExitProof) GetExitCode() int32 {
@@ -1440,7 +1532,7 @@ type DagTask struct {
 
 func (x *DagTask) Reset() {
 	*x = DagTask{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[12]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1452,7 +1544,7 @@ func (x *DagTask) String() string {
 func (*DagTask) ProtoMessage() {}
 
 func (x *DagTask) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[12]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1465,7 +1557,7 @@ func (x *DagTask) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DagTask.ProtoReflect.Descriptor instead.
 func (*DagTask) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{12}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DagTask) GetId() string {
@@ -1582,7 +1674,7 @@ type DecisionGate struct {
 
 func (x *DecisionGate) Reset() {
 	*x = DecisionGate{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[13]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1594,7 +1686,7 @@ func (x *DecisionGate) String() string {
 func (*DecisionGate) ProtoMessage() {}
 
 func (x *DecisionGate) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[13]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1607,7 +1699,7 @@ func (x *DecisionGate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecisionGate.ProtoReflect.Descriptor instead.
 func (*DecisionGate) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{13}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DecisionGate) GetId() string {
@@ -1678,7 +1770,7 @@ type DagSnapshot struct {
 
 func (x *DagSnapshot) Reset() {
 	*x = DagSnapshot{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[14]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1690,7 +1782,7 @@ func (x *DagSnapshot) String() string {
 func (*DagSnapshot) ProtoMessage() {}
 
 func (x *DagSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[14]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1703,7 +1795,7 @@ func (x *DagSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DagSnapshot.ProtoReflect.Descriptor instead.
 func (*DagSnapshot) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{14}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *DagSnapshot) GetProjectId() string {
@@ -1743,7 +1835,7 @@ type DagGetRequest struct {
 
 func (x *DagGetRequest) Reset() {
 	*x = DagGetRequest{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[15]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1755,7 +1847,7 @@ func (x *DagGetRequest) String() string {
 func (*DagGetRequest) ProtoMessage() {}
 
 func (x *DagGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[15]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1768,7 +1860,7 @@ func (x *DagGetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DagGetRequest.ProtoReflect.Descriptor instead.
 func (*DagGetRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{15}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DagGetRequest) GetProjectId() string {
@@ -1795,7 +1887,7 @@ type DagDispatchRequest struct {
 
 func (x *DagDispatchRequest) Reset() {
 	*x = DagDispatchRequest{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[16]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1807,7 +1899,7 @@ func (x *DagDispatchRequest) String() string {
 func (*DagDispatchRequest) ProtoMessage() {}
 
 func (x *DagDispatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[16]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1820,7 +1912,7 @@ func (x *DagDispatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DagDispatchRequest.ProtoReflect.Descriptor instead.
 func (*DagDispatchRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{16}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *DagDispatchRequest) GetProjectId() string {
@@ -1898,7 +1990,7 @@ type DagGateCreateRequest struct {
 
 func (x *DagGateCreateRequest) Reset() {
 	*x = DagGateCreateRequest{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[17]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1910,7 +2002,7 @@ func (x *DagGateCreateRequest) String() string {
 func (*DagGateCreateRequest) ProtoMessage() {}
 
 func (x *DagGateCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[17]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1923,7 +2015,7 @@ func (x *DagGateCreateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DagGateCreateRequest.ProtoReflect.Descriptor instead.
 func (*DagGateCreateRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{17}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *DagGateCreateRequest) GetProjectId() string {
@@ -1965,7 +2057,7 @@ type DagDispatchResponse struct {
 
 func (x *DagDispatchResponse) Reset() {
 	*x = DagDispatchResponse{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[18]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1977,7 +2069,7 @@ func (x *DagDispatchResponse) String() string {
 func (*DagDispatchResponse) ProtoMessage() {}
 
 func (x *DagDispatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[18]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1990,7 +2082,7 @@ func (x *DagDispatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DagDispatchResponse.ProtoReflect.Descriptor instead.
 func (*DagDispatchResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{18}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DagDispatchResponse) GetTask() *DagTask {
@@ -2026,7 +2118,7 @@ type DagGateResolveRequest struct {
 
 func (x *DagGateResolveRequest) Reset() {
 	*x = DagGateResolveRequest{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[19]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2038,7 +2130,7 @@ func (x *DagGateResolveRequest) String() string {
 func (*DagGateResolveRequest) ProtoMessage() {}
 
 func (x *DagGateResolveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[19]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2051,7 +2143,7 @@ func (x *DagGateResolveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DagGateResolveRequest.ProtoReflect.Descriptor instead.
 func (*DagGateResolveRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{19}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *DagGateResolveRequest) GetProjectId() string {
@@ -2098,7 +2190,7 @@ type TrustLedgerEntry struct {
 
 func (x *TrustLedgerEntry) Reset() {
 	*x = TrustLedgerEntry{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[20]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2110,7 +2202,7 @@ func (x *TrustLedgerEntry) String() string {
 func (*TrustLedgerEntry) ProtoMessage() {}
 
 func (x *TrustLedgerEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[20]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2123,7 +2215,7 @@ func (x *TrustLedgerEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrustLedgerEntry.ProtoReflect.Descriptor instead.
 func (*TrustLedgerEntry) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{20}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *TrustLedgerEntry) GetId() string {
@@ -2191,7 +2283,7 @@ type TrustLedgerListResponse struct {
 
 func (x *TrustLedgerListResponse) Reset() {
 	*x = TrustLedgerListResponse{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[21]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2203,7 +2295,7 @@ func (x *TrustLedgerListResponse) String() string {
 func (*TrustLedgerListResponse) ProtoMessage() {}
 
 func (x *TrustLedgerListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[21]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2216,7 +2308,7 @@ func (x *TrustLedgerListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrustLedgerListResponse.ProtoReflect.Descriptor instead.
 func (*TrustLedgerListResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{21}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *TrustLedgerListResponse) GetEntries() []*TrustLedgerEntry {
@@ -2240,7 +2332,7 @@ type TrustLedgerSetRequest struct {
 
 func (x *TrustLedgerSetRequest) Reset() {
 	*x = TrustLedgerSetRequest{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[22]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2252,7 +2344,7 @@ func (x *TrustLedgerSetRequest) String() string {
 func (*TrustLedgerSetRequest) ProtoMessage() {}
 
 func (x *TrustLedgerSetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[22]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2265,7 +2357,7 @@ func (x *TrustLedgerSetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrustLedgerSetRequest.ProtoReflect.Descriptor instead.
 func (*TrustLedgerSetRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{22}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *TrustLedgerSetRequest) GetId() string {
@@ -2323,7 +2415,7 @@ type AgentPermissionChange struct {
 
 func (x *AgentPermissionChange) Reset() {
 	*x = AgentPermissionChange{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[23]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2335,7 +2427,7 @@ func (x *AgentPermissionChange) String() string {
 func (*AgentPermissionChange) ProtoMessage() {}
 
 func (x *AgentPermissionChange) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[23]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2348,7 +2440,7 @@ func (x *AgentPermissionChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentPermissionChange.ProtoReflect.Descriptor instead.
 func (*AgentPermissionChange) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{23}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *AgentPermissionChange) GetToolId() string {
@@ -2400,7 +2492,7 @@ type GuardianPolicy struct {
 
 func (x *GuardianPolicy) Reset() {
 	*x = GuardianPolicy{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[24]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2412,7 +2504,7 @@ func (x *GuardianPolicy) String() string {
 func (*GuardianPolicy) ProtoMessage() {}
 
 func (x *GuardianPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[24]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2425,7 +2517,7 @@ func (x *GuardianPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GuardianPolicy.ProtoReflect.Descriptor instead.
 func (*GuardianPolicy) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{24}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *GuardianPolicy) GetEnabled() bool {
@@ -2489,7 +2581,7 @@ type AuditReceipt struct {
 
 func (x *AuditReceipt) Reset() {
 	*x = AuditReceipt{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[25]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2501,7 +2593,7 @@ func (x *AuditReceipt) String() string {
 func (*AuditReceipt) ProtoMessage() {}
 
 func (x *AuditReceipt) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[25]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2514,7 +2606,7 @@ func (x *AuditReceipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditReceipt.ProtoReflect.Descriptor instead.
 func (*AuditReceipt) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{25}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *AuditReceipt) GetReceiptId() string {
@@ -2604,7 +2696,7 @@ type AuditReceiptsListRequest struct {
 
 func (x *AuditReceiptsListRequest) Reset() {
 	*x = AuditReceiptsListRequest{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[26]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2616,7 +2708,7 @@ func (x *AuditReceiptsListRequest) String() string {
 func (*AuditReceiptsListRequest) ProtoMessage() {}
 
 func (x *AuditReceiptsListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[26]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2629,7 +2721,7 @@ func (x *AuditReceiptsListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditReceiptsListRequest.ProtoReflect.Descriptor instead.
 func (*AuditReceiptsListRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{26}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *AuditReceiptsListRequest) GetLimit() int32 {
@@ -2656,7 +2748,7 @@ type AuditReceiptsListResponse struct {
 
 func (x *AuditReceiptsListResponse) Reset() {
 	*x = AuditReceiptsListResponse{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[27]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2668,7 +2760,7 @@ func (x *AuditReceiptsListResponse) String() string {
 func (*AuditReceiptsListResponse) ProtoMessage() {}
 
 func (x *AuditReceiptsListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[27]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2681,7 +2773,7 @@ func (x *AuditReceiptsListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditReceiptsListResponse.ProtoReflect.Descriptor instead.
 func (*AuditReceiptsListResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{27}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *AuditReceiptsListResponse) GetReceipts() []*AuditReceipt {
@@ -2708,7 +2800,7 @@ type GuardianOverrideRequest struct {
 
 func (x *GuardianOverrideRequest) Reset() {
 	*x = GuardianOverrideRequest{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[28]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2720,7 +2812,7 @@ func (x *GuardianOverrideRequest) String() string {
 func (*GuardianOverrideRequest) ProtoMessage() {}
 
 func (x *GuardianOverrideRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[28]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2733,7 +2825,7 @@ func (x *GuardianOverrideRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GuardianOverrideRequest.ProtoReflect.Descriptor instead.
 func (*GuardianOverrideRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{28}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *GuardianOverrideRequest) GetReceiptId() string {
@@ -2764,7 +2856,7 @@ type SessionQueueRecoverRequest struct {
 
 func (x *SessionQueueRecoverRequest) Reset() {
 	*x = SessionQueueRecoverRequest{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[29]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2776,7 +2868,7 @@ func (x *SessionQueueRecoverRequest) String() string {
 func (*SessionQueueRecoverRequest) ProtoMessage() {}
 
 func (x *SessionQueueRecoverRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[29]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2789,7 +2881,7 @@ func (x *SessionQueueRecoverRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionQueueRecoverRequest.ProtoReflect.Descriptor instead.
 func (*SessionQueueRecoverRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{29}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *SessionQueueRecoverRequest) GetSessionId() string {
@@ -2844,7 +2936,7 @@ type SessionQueueRecoverResponse struct {
 
 func (x *SessionQueueRecoverResponse) Reset() {
 	*x = SessionQueueRecoverResponse{}
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[30]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2856,7 +2948,7 @@ func (x *SessionQueueRecoverResponse) String() string {
 func (*SessionQueueRecoverResponse) ProtoMessage() {}
 
 func (x *SessionQueueRecoverResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[30]
+	mi := &file_solir_clef_v1_orchestration_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2869,7 +2961,7 @@ func (x *SessionQueueRecoverResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionQueueRecoverResponse.ProtoReflect.Descriptor instead.
 func (*SessionQueueRecoverResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{30}
+	return file_solir_clef_v1_orchestration_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *SessionQueueRecoverResponse) GetStatus() string {
@@ -2950,7 +3042,7 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"\x17SetSessionPinnedRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
-	"\x06pinned\x18\x02 \x01(\bR\x06pinned\"\xec\x04\n" +
+	"\x06pinned\x18\x02 \x01(\bR\x06pinned\"\xa7\x05\n" +
 	"\x10SubagentActivity\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x11parent_session_id\x18\x02 \x01(\tR\x0fparentSessionId\x12(\n" +
@@ -2976,7 +3068,16 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"permission\x18\x11 \x01(\tR\n" +
 	"permission\x12#\n" +
 	"\rchanged_files\x18\x12 \x03(\tR\fchangedFiles\x12\x15\n" +
-	"\x06run_id\x18\x13 \x01(\tR\x05runId\"g\n" +
+	"\x06run_id\x18\x13 \x01(\tR\x05runId\x129\n" +
+	"\bproposal\x18\x14 \x01(\v2\x1d.solir.clef.v1.ThreadProposalR\bproposal\"\xd5\x01\n" +
+	"\x0eThreadProposal\x12$\n" +
+	"\x0erequest_run_id\x18\x01 \x01(\tR\frequestRunId\x12\x16\n" +
+	"\x06effort\x18\x02 \x01(\tR\x06effort\x12!\n" +
+	"\fuse_worktree\x18\x03 \x01(\bR\vuseWorktree\x12*\n" +
+	"\x11target_session_id\x18\x04 \x01(\tR\x0ftargetSessionId\x12\x14\n" +
+	"\x05epoch\x18\x05 \x01(\x03R\x05epoch\x12 \n" +
+	"\fchild_run_id\x18\x06 \x01(\tR\n" +
+	"childRunId\"g\n" +
 	"\bPlanStep\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x125\n" +
@@ -3202,7 +3303,7 @@ func file_solir_clef_v1_orchestration_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_orchestration_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_solir_clef_v1_orchestration_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
+var file_solir_clef_v1_orchestration_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_solir_clef_v1_orchestration_proto_goTypes = []any{
 	(QueueMutationKind)(0),              // 0: solir.clef.v1.QueueMutationKind
 	(SubagentStatus)(0),                 // 1: solir.clef.v1.SubagentStatus
@@ -3220,30 +3321,31 @@ var file_solir_clef_v1_orchestration_proto_goTypes = []any{
 	(*SessionQueueListResponse)(nil),    // 13: solir.clef.v1.SessionQueueListResponse
 	(*SetSessionPinnedRequest)(nil),     // 14: solir.clef.v1.SetSessionPinnedRequest
 	(*SubagentActivity)(nil),            // 15: solir.clef.v1.SubagentActivity
-	(*PlanStep)(nil),                    // 16: solir.clef.v1.PlanStep
-	(*PlanGoalState)(nil),               // 17: solir.clef.v1.PlanGoalState
-	(*DurableExitProof)(nil),            // 18: solir.clef.v1.DurableExitProof
-	(*DagTask)(nil),                     // 19: solir.clef.v1.DagTask
-	(*DecisionGate)(nil),                // 20: solir.clef.v1.DecisionGate
-	(*DagSnapshot)(nil),                 // 21: solir.clef.v1.DagSnapshot
-	(*DagGetRequest)(nil),               // 22: solir.clef.v1.DagGetRequest
-	(*DagDispatchRequest)(nil),          // 23: solir.clef.v1.DagDispatchRequest
-	(*DagGateCreateRequest)(nil),        // 24: solir.clef.v1.DagGateCreateRequest
-	(*DagDispatchResponse)(nil),         // 25: solir.clef.v1.DagDispatchResponse
-	(*DagGateResolveRequest)(nil),       // 26: solir.clef.v1.DagGateResolveRequest
-	(*TrustLedgerEntry)(nil),            // 27: solir.clef.v1.TrustLedgerEntry
-	(*TrustLedgerListResponse)(nil),     // 28: solir.clef.v1.TrustLedgerListResponse
-	(*TrustLedgerSetRequest)(nil),       // 29: solir.clef.v1.TrustLedgerSetRequest
-	(*AgentPermissionChange)(nil),       // 30: solir.clef.v1.AgentPermissionChange
-	(*GuardianPolicy)(nil),              // 31: solir.clef.v1.GuardianPolicy
-	(*AuditReceipt)(nil),                // 32: solir.clef.v1.AuditReceipt
-	(*AuditReceiptsListRequest)(nil),    // 33: solir.clef.v1.AuditReceiptsListRequest
-	(*AuditReceiptsListResponse)(nil),   // 34: solir.clef.v1.AuditReceiptsListResponse
-	(*GuardianOverrideRequest)(nil),     // 35: solir.clef.v1.GuardianOverrideRequest
-	(*SessionQueueRecoverRequest)(nil),  // 36: solir.clef.v1.SessionQueueRecoverRequest
-	(*SessionQueueRecoverResponse)(nil), // 37: solir.clef.v1.SessionQueueRecoverResponse
-	nil,                                 // 38: solir.clef.v1.GuardianPolicy.AgentModesEntry
-	(RiskLevel)(0),                      // 39: solir.clef.v1.RiskLevel
+	(*ThreadProposal)(nil),              // 16: solir.clef.v1.ThreadProposal
+	(*PlanStep)(nil),                    // 17: solir.clef.v1.PlanStep
+	(*PlanGoalState)(nil),               // 18: solir.clef.v1.PlanGoalState
+	(*DurableExitProof)(nil),            // 19: solir.clef.v1.DurableExitProof
+	(*DagTask)(nil),                     // 20: solir.clef.v1.DagTask
+	(*DecisionGate)(nil),                // 21: solir.clef.v1.DecisionGate
+	(*DagSnapshot)(nil),                 // 22: solir.clef.v1.DagSnapshot
+	(*DagGetRequest)(nil),               // 23: solir.clef.v1.DagGetRequest
+	(*DagDispatchRequest)(nil),          // 24: solir.clef.v1.DagDispatchRequest
+	(*DagGateCreateRequest)(nil),        // 25: solir.clef.v1.DagGateCreateRequest
+	(*DagDispatchResponse)(nil),         // 26: solir.clef.v1.DagDispatchResponse
+	(*DagGateResolveRequest)(nil),       // 27: solir.clef.v1.DagGateResolveRequest
+	(*TrustLedgerEntry)(nil),            // 28: solir.clef.v1.TrustLedgerEntry
+	(*TrustLedgerListResponse)(nil),     // 29: solir.clef.v1.TrustLedgerListResponse
+	(*TrustLedgerSetRequest)(nil),       // 30: solir.clef.v1.TrustLedgerSetRequest
+	(*AgentPermissionChange)(nil),       // 31: solir.clef.v1.AgentPermissionChange
+	(*GuardianPolicy)(nil),              // 32: solir.clef.v1.GuardianPolicy
+	(*AuditReceipt)(nil),                // 33: solir.clef.v1.AuditReceipt
+	(*AuditReceiptsListRequest)(nil),    // 34: solir.clef.v1.AuditReceiptsListRequest
+	(*AuditReceiptsListResponse)(nil),   // 35: solir.clef.v1.AuditReceiptsListResponse
+	(*GuardianOverrideRequest)(nil),     // 36: solir.clef.v1.GuardianOverrideRequest
+	(*SessionQueueRecoverRequest)(nil),  // 37: solir.clef.v1.SessionQueueRecoverRequest
+	(*SessionQueueRecoverResponse)(nil), // 38: solir.clef.v1.SessionQueueRecoverResponse
+	nil,                                 // 39: solir.clef.v1.GuardianPolicy.AgentModesEntry
+	(RiskLevel)(0),                      // 40: solir.clef.v1.RiskLevel
 }
 var file_solir_clef_v1_orchestration_proto_depIdxs = []int32{
 	7,  // 0: solir.clef.v1.QueuedMessage.follow_up:type_name -> solir.clef.v1.FollowUpContext
@@ -3252,29 +3354,30 @@ var file_solir_clef_v1_orchestration_proto_depIdxs = []int32{
 	7,  // 3: solir.clef.v1.SessionQueueUpsertRequest.follow_up:type_name -> solir.clef.v1.FollowUpContext
 	8,  // 4: solir.clef.v1.SessionQueueListResponse.items:type_name -> solir.clef.v1.QueuedMessage
 	1,  // 5: solir.clef.v1.SubagentActivity.status:type_name -> solir.clef.v1.SubagentStatus
-	2,  // 6: solir.clef.v1.PlanStep.status:type_name -> solir.clef.v1.PlanStepStatus
-	16, // 7: solir.clef.v1.PlanGoalState.steps:type_name -> solir.clef.v1.PlanStep
-	3,  // 8: solir.clef.v1.DagTask.status:type_name -> solir.clef.v1.DagTaskStatus
-	18, // 9: solir.clef.v1.DagTask.exit_proof:type_name -> solir.clef.v1.DurableExitProof
-	19, // 10: solir.clef.v1.DagSnapshot.tasks:type_name -> solir.clef.v1.DagTask
-	20, // 11: solir.clef.v1.DagSnapshot.gates:type_name -> solir.clef.v1.DecisionGate
-	19, // 12: solir.clef.v1.DagDispatchResponse.task:type_name -> solir.clef.v1.DagTask
-	4,  // 13: solir.clef.v1.TrustLedgerEntry.kind:type_name -> solir.clef.v1.TrustEntryKind
-	5,  // 14: solir.clef.v1.TrustLedgerEntry.status:type_name -> solir.clef.v1.TrustEntryStatus
-	27, // 15: solir.clef.v1.TrustLedgerListResponse.entries:type_name -> solir.clef.v1.TrustLedgerEntry
-	4,  // 16: solir.clef.v1.TrustLedgerSetRequest.kind:type_name -> solir.clef.v1.TrustEntryKind
-	38, // 17: solir.clef.v1.GuardianPolicy.agent_modes:type_name -> solir.clef.v1.GuardianPolicy.AgentModesEntry
-	30, // 18: solir.clef.v1.GuardianPolicy.change:type_name -> solir.clef.v1.AgentPermissionChange
-	39, // 19: solir.clef.v1.AuditReceipt.risk_level:type_name -> solir.clef.v1.RiskLevel
-	6,  // 20: solir.clef.v1.AuditReceipt.decision:type_name -> solir.clef.v1.GuardianDecisionKind
-	32, // 21: solir.clef.v1.AuditReceiptsListResponse.receipts:type_name -> solir.clef.v1.AuditReceipt
-	31, // 22: solir.clef.v1.AuditReceiptsListResponse.guardian_policy:type_name -> solir.clef.v1.GuardianPolicy
-	8,  // 23: solir.clef.v1.SessionQueueRecoverResponse.items:type_name -> solir.clef.v1.QueuedMessage
-	24, // [24:24] is the sub-list for method output_type
-	24, // [24:24] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	16, // 6: solir.clef.v1.SubagentActivity.proposal:type_name -> solir.clef.v1.ThreadProposal
+	2,  // 7: solir.clef.v1.PlanStep.status:type_name -> solir.clef.v1.PlanStepStatus
+	17, // 8: solir.clef.v1.PlanGoalState.steps:type_name -> solir.clef.v1.PlanStep
+	3,  // 9: solir.clef.v1.DagTask.status:type_name -> solir.clef.v1.DagTaskStatus
+	19, // 10: solir.clef.v1.DagTask.exit_proof:type_name -> solir.clef.v1.DurableExitProof
+	20, // 11: solir.clef.v1.DagSnapshot.tasks:type_name -> solir.clef.v1.DagTask
+	21, // 12: solir.clef.v1.DagSnapshot.gates:type_name -> solir.clef.v1.DecisionGate
+	20, // 13: solir.clef.v1.DagDispatchResponse.task:type_name -> solir.clef.v1.DagTask
+	4,  // 14: solir.clef.v1.TrustLedgerEntry.kind:type_name -> solir.clef.v1.TrustEntryKind
+	5,  // 15: solir.clef.v1.TrustLedgerEntry.status:type_name -> solir.clef.v1.TrustEntryStatus
+	28, // 16: solir.clef.v1.TrustLedgerListResponse.entries:type_name -> solir.clef.v1.TrustLedgerEntry
+	4,  // 17: solir.clef.v1.TrustLedgerSetRequest.kind:type_name -> solir.clef.v1.TrustEntryKind
+	39, // 18: solir.clef.v1.GuardianPolicy.agent_modes:type_name -> solir.clef.v1.GuardianPolicy.AgentModesEntry
+	31, // 19: solir.clef.v1.GuardianPolicy.change:type_name -> solir.clef.v1.AgentPermissionChange
+	40, // 20: solir.clef.v1.AuditReceipt.risk_level:type_name -> solir.clef.v1.RiskLevel
+	6,  // 21: solir.clef.v1.AuditReceipt.decision:type_name -> solir.clef.v1.GuardianDecisionKind
+	33, // 22: solir.clef.v1.AuditReceiptsListResponse.receipts:type_name -> solir.clef.v1.AuditReceipt
+	32, // 23: solir.clef.v1.AuditReceiptsListResponse.guardian_policy:type_name -> solir.clef.v1.GuardianPolicy
+	8,  // 24: solir.clef.v1.SessionQueueRecoverResponse.items:type_name -> solir.clef.v1.QueuedMessage
+	25, // [25:25] is the sub-list for method output_type
+	25, // [25:25] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_orchestration_proto_init() }
@@ -3290,7 +3393,7 @@ func file_solir_clef_v1_orchestration_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_orchestration_proto_rawDesc), len(file_solir_clef_v1_orchestration_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   32,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
