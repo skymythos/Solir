@@ -24,12 +24,11 @@ func (b *structuredStreamBridge) emitToolStarted(ev adapters.CanonicalEvent) {
 		return
 	}
 	blockID := fmt.Sprintf("blk-tool-%s-%s", b.runID, sanitizeCodexBlockSuffix(ev.BlockID, seq))
-	title := fallbackStr(ev.Title, "tool")
 	initialContent := clampInlineStreamText(ev.Text)
 	entry := &activeToolStream{
 		blockID:   blockID,
 		itemKey:   itemKey,
-		title:     title,
+		title:     ev.Title,
 		toolKind:  ev.ToolKind,
 		command:   ev.Command,
 		cwd:       ev.Cwd,
@@ -42,32 +41,12 @@ func (b *structuredStreamBridge) emitToolStarted(ev adapters.CanonicalEvent) {
 	b.tools[itemKey] = entry
 	b.mu.Unlock()
 
-	blk := &clefpb.StreamBlock{
-		Id:        blockID,
-		SessionId: b.sessionID,
-		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
-		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TOOL_CALL,
-		ToolId:    b.toolID,
-		Title:     title,
-		Content:   initialContent,
-		Streaming: true,
-		Meta: &clefpb.StreamBlockMeta{
-			TurnId:     b.runID,
-			Command:    ev.Command,
-			Cwd:        ev.Cwd,
-			FilePath:   ev.FilePath,
-			ToolKind:   ev.ToolKind,
-			ToolStatus: fallbackStr(ev.ToolStatus, "running"),
-			IsError:    ev.IsError,
-			Model:      fallbackStr(ev.Model, b.fallbackModel),
-		},
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	}
+	blk := b.blockSource(blockID).Tool(ev, initialContent, fallbackStr(ev.Model, b.fallbackModel), true)
 	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_STARTED, b.sessionID, blk)
-	matchTarget := fallbackStr(ev.ToolKind, fallbackStr(title, b.toolID))
+	matchTarget := fallbackStr(ev.ToolKind, fallbackStr(blk.Title, b.toolID))
 	b.gw.dispatchHook(b.ctx, b.projectID, b.sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_PRE_TOOL_USE, matchTarget, map[string]any{
 		"blockId":  blockID,
-		"title":    title,
+		"title":    blk.Title,
 		"toolKind": ev.ToolKind,
 		"command":  ev.Command,
 		"filePath": ev.FilePath,
@@ -126,36 +105,11 @@ func (b *structuredStreamBridge) emitToolCompleted(ev adapters.CanonicalEvent) {
 		content = fallbackContent
 	}
 	content = clampInlineStreamText(content)
-	durationMs := ev.DurationMs
-	if durationMs <= 0 {
-		durationMs = fallbackDuration
+	if ev.DurationMs <= 0 {
+		ev.DurationMs = fallbackDuration
 	}
-	meta := &clefpb.StreamBlockMeta{
-		TurnId:      b.runID,
-		Command:     ev.Command,
-		Cwd:         ev.Cwd,
-		FilePath:    ev.FilePath,
-		ToolKind:    ev.ToolKind,
-		ToolStatus:  fallbackStr(ev.ToolStatus, "completed"),
-		ExitCode:    ev.ExitCode,
-		HasExitCode: ev.HasExitCode,
-		DurationMs:  durationMs,
-		IsError:     ev.IsError,
-		Model:       fallbackStr(ev.Model, b.fallbackModel),
-	}
-	blk := &clefpb.StreamBlock{
-		Id:        blockID,
-		SessionId: b.sessionID,
-		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
-		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TOOL_CALL,
-		ToolId:    b.toolID,
-		Title:     fallbackStr(ev.Title, "tool"),
-		Content:   content,
-		Streaming: false,
-		Meta:      meta,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	}
-	b.attachToolOutput(meta, ev)
+	blk := b.blockSource(blockID).Tool(ev, content, fallbackStr(ev.Model, b.fallbackModel), false)
+	b.attachToolOutput(blk.Meta, ev)
 	b.gw.publishCompletedItem(blk, sessionlog.BlockToolCall, b.toolID, true)
 	matchTarget := fallbackStr(ev.ToolKind, fallbackStr(blk.GetTitle(), b.toolID))
 	b.gw.dispatchHook(context.WithoutCancel(b.ctx), b.projectID, b.sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_TOOL_USE, matchTarget, map[string]any{
@@ -164,10 +118,10 @@ func (b *structuredStreamBridge) emitToolCompleted(ev adapters.CanonicalEvent) {
 		"toolKind":   ev.ToolKind,
 		"command":    ev.Command,
 		"filePath":   ev.FilePath,
-		"toolStatus": meta.GetToolStatus(),
+		"toolStatus": blk.Meta.GetToolStatus(),
 		"exitCode":   ev.ExitCode,
 		"isError":    ev.IsError,
-		"durationMs": durationMs,
+		"durationMs": ev.DurationMs,
 		"toolId":     b.toolID,
 	})
 }
@@ -184,26 +138,11 @@ func (b *structuredStreamBridge) finalizeOpenTools() {
 	b.mu.Unlock()
 
 	for _, entry := range pending {
-		blk := &clefpb.StreamBlock{
-			Id:        entry.blockID,
-			SessionId: b.sessionID,
-			Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
-			Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_TOOL_CALL,
-			ToolId:    b.toolID,
-			Title:     entry.title,
-			Content:   clampInlineStreamText(entry.buf.String()),
-			Streaming: false,
-			Meta: &clefpb.StreamBlockMeta{
-				TurnId:     b.runID,
-				Command:    entry.command,
-				Cwd:        entry.cwd,
-				FilePath:   entry.filePath,
-				ToolKind:   entry.toolKind,
-				ToolStatus: "completed",
-				DurationMs: max(time.Since(entry.startedAt).Milliseconds(), 1),
-			},
-			CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		ev := adapters.CanonicalEvent{
+			Title: entry.title, ToolKind: entry.toolKind, Command: entry.command,
+			Cwd: entry.cwd, FilePath: entry.filePath, DurationMs: max(time.Since(entry.startedAt).Milliseconds(), 1),
 		}
+		blk := b.blockSource(entry.blockID).Tool(ev, clampInlineStreamText(entry.buf.String()), "", false)
 		b.gw.publishCompletedItem(blk, sessionlog.BlockToolCall, b.toolID, true)
 	}
 }

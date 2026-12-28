@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"hash/crc32"
+	"log/slog"
 	"strings"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
@@ -70,7 +71,11 @@ func (g *Gateway) localThread(sess *clefpb.Session) bool {
 }
 
 func (g *Gateway) sameDestination(sess *clefpb.Session, prev sessionlog.RunFact, f *clefpb.FollowUpContext) bool {
-	return g.localThread(sess) && prev.Mode != "coordinate" && prev.Mode == f.WorkspaceMode && prev.Tool == f.ToolId && prev.Role == f.GetAgentProfileId()
+	switch prev.Mode {
+	case "coordinate", proposeMode, startThreadsMode:
+		return false
+	}
+	return g.localThread(sess) && prev.Mode == f.WorkspaceMode && prev.Tool == f.ToolId && prev.Role == f.GetAgentProfileId()
 }
 
 func (g *Gateway) advanceQueue(ctx context.Context, conn *peerConn, sid, runID string) error {
@@ -205,7 +210,19 @@ func (g *Gateway) sendQueueItem(ctx context.Context, conn *peerConn, sess *clefp
 	if len(item.Attachments) > 0 || item.FollowUp.GetRunId() != in.ExpectedRunId {
 		return nil, errors.New("cannot steer with this message")
 	}
+	if !g.canSteerQueued(sess, item) {
+		return nil, errors.New("queued follow-up requires a new turn")
+	}
 	return g.deliverSteer(sess, item, in)
+}
+
+func (g *Gateway) canSteerQueued(sess *clefpb.Session, item *clefpb.QueuedMessage) bool {
+	if g.cfg.Sessions == nil || item.FollowUp == nil {
+		return false
+	}
+	prev := g.cfg.Sessions.History(sess.Id).Latest
+	return prev.ID == item.FollowUp.RunId && g.sameDestination(sess, prev, item.FollowUp) &&
+		prev.Model == item.Model && prev.Effort == item.Effort
 }
 
 func findQueued(items []*clefpb.QueuedMessage, id string) *clefpb.QueuedMessage {
@@ -334,4 +351,21 @@ func (g *Gateway) legacySteer(sid, prompt string) (*clefpb.SessionSteerResponse,
 		return nil, err
 	}
 	return &clefpb.SessionSteerResponse{QueuedInstead: true, QueueItemId: resp.Items[len(resp.Items)-1].Id}, nil
+}
+
+func (g *Gateway) advanceReviewedThreads(wakeup persistedPendingWakeup) {
+	for _, item := range wakeup.Summaries {
+		g.advanceChildQueue(item, item.followUp)
+	}
+}
+
+func (g *Gateway) advanceChildQueue(summary threadCompletionSummary, conn *peerConn) {
+	if conn == nil || summary.Status != sessionlog.RunDone || g.baseCtx.Err() != nil {
+		return
+	}
+	unlock := g.lockQueue(summary.ThreadID)
+	defer unlock()
+	if err := g.advanceQueue(g.baseCtx, conn, summary.ThreadID, summary.RunID); err != nil {
+		slog.Warn("thread follow-up paused", "runId", summary.RunID, "err", err)
+	}
 }

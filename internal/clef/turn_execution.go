@@ -87,6 +87,9 @@ func (g *Gateway) performAgentTurn(ctx context.Context, conn *peerConn, runID st
 		return parsedCLIOutput{}, err
 	}
 	g.applyTurnScope(sendReq)
+	if len(sendReq.ThreadStarts) != 0 {
+		return parsedCLIOutput{}, g.dispatchApprovedThreads(ctx, runID, sendReq)
+	}
 	blockID := "blk-a-" + runID
 	if !g.shouldUseStructuredAdapter(toolID) {
 		g.emitFallbackTurnStartedBlock(sessionID, runID, blockID, toolID)

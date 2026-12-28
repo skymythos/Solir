@@ -72,7 +72,7 @@ func (g *Gateway) refreshSessionCounters(sess *clefpb.Session) {
 	}
 	sess.LatestRun = g.runSnapshot(sess.GetId())
 	sess.AgentCapabilities = nil
-	if c, ok := g.adapters.SessionCapabilities(sess.ToolId, sess.Id); ok && !sess.Archived && g.localThread(sess) {
+	if c, ok := g.adapters.SessionCapabilities(sess.ToolId, sess.Id); ok && !sess.Archived && g.localThread(sess) && g.sessionCatalogAllowed(sess.ToolId) {
 		sess.AgentCapabilities = projection.AgentCapabilities(c)
 	}
 	sess.CompactReady = !sess.Archived && g.adapters.CanCompact(sess.ToolId, sess.Id) && g.localThread(sess)
@@ -87,6 +87,17 @@ func (g *Gateway) refreshSessionCounters(sess *clefpb.Session) {
 	if stamp := sum.UpdatedAt.UTC().Format(time.RFC3339); stamp > sess.GetUpdatedAt() {
 		sess.UpdatedAt = stamp
 	}
+}
+
+func (g *Gateway) sessionCatalogAllowed(tool string) bool {
+	if tool != "codex" {
+		return true
+	}
+	g.stateMu.RLock()
+	defer g.stateMu.RUnlock()
+	route := g.maasRouting[tool]
+	provider := g.maasProviders[route.ProviderID]
+	return magpieModel(tool) == "" && (route.Mode != "maas" || provider == nil || !provider.Enabled)
 }
 
 func (g *Gateway) projectMainSessionID(projectID string) string {

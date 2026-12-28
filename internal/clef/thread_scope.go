@@ -62,7 +62,7 @@ func (g *Gateway) validateTurnSelection(in *clefpb.SendPromptRequest, sess *clef
 
 func (g *Gateway) validateWorkspaceMode(in *clefpb.SendPromptRequest, sess *clefpb.Session) error {
 	switch in.GetWorkspaceMode() {
-	case "coordinate":
+	case "coordinate", proposeMode, startThreadsMode:
 		if !g.isProjectMainChatSession(sess) {
 			return errors.New("dispatch requires the project coordinator")
 		}
@@ -109,7 +109,7 @@ func (g *Gateway) prepareLocalTurn(ctx context.Context, sess *clefpb.Session, re
 	if err := g.validateTurnSelection(req, sess); err != nil {
 		return err
 	}
-	if req.GetToolId() == "agy" && g.toolExecHook == nil {
+	if req.GetToolId() == "agy" && g.toolExecHook == nil && req.GetWorkspaceMode() != startThreadsMode {
 		if err := g.preflightAntigravity(ctx, req.GetSessionId()); err != nil {
 			return err
 		}
@@ -323,7 +323,12 @@ func threadOperationEnabled(peer PeerContext, op clefpb.ClefOp) bool {
 }
 
 func (g *Gateway) ensureNativeScope(req *clefpb.SendPromptRequest, turn *adapters.TurnRequest) {
-	scope := sha256.Sum256(fmt.Appendf(nil, "%q/%q/%q/%q", []string{turn.ToolID, turn.Model, turn.WorkDir, turn.BinaryPath, turn.PermissionMode, turn.ExecSpecBase.ProfileID, turn.SystemPrompt, req.WorkspaceMode}, req.MountedSkills, req.MountedMcps, req.Attachments))
+	model := turn.Model
+	nativeCodex := turn.NativeCodexModels()
+	if nativeCodex {
+		model = ""
+	}
+	scope := sha256.Sum256(fmt.Appendf(nil, "%t/%q/%q/%q/%q", nativeCodex, []string{turn.ToolID, model, turn.WorkDir, turn.BinaryPath, turn.PermissionMode, turn.ExecSpecBase.ProfileID, turn.SystemPrompt, req.WorkspaceMode}, req.MountedSkills, req.MountedMcps, req.Attachments))
 	g.runStateMu.Lock()
 	a := g.sessionActivity[turn.SessionID]
 	old := a.nativeScope

@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"google.golang.org/protobuf/proto"
-	"math"
 	"strings"
 	"time"
 )
@@ -178,103 +178,19 @@ func unwrapPersistedAssistantContent(role clefpb.StreamBlockRole, kind sessionlo
 		return content
 	}
 	cli := fallbackStr(toolID, "agy")
-	if parsed, ok := parseClaudeStyleJSON(cli, "", trimmed); ok && parsed.Text != "" {
-		return parsed.Text
+	if text, _, ok := projection.ClaudeOutput(cli, "", trimmed); ok && text != "" {
+		return text
 	}
 	return content
 }
 
-func payloadString(payload map[string]any, key string) string {
-	val, _ := payload[key].(string)
-	return val
-}
-
-func payloadInt64(payload map[string]any, key string) int64 {
-	raw, ok := payload[key]
-	if !ok {
-		return 0
-	}
-	switch v := raw.(type) {
-	case float64:
-		return int64(v)
-	case int64:
-		return v
-	case int:
-		return int64(v)
-	default:
-		return 0
-	}
-}
-
-func payloadInt32(payload map[string]any, key string) int32 {
-	v := payloadInt64(payload, key)
-	if v > math.MaxInt32 {
-		return math.MaxInt32
-	}
-	if v < math.MinInt32 {
-		return math.MinInt32
-	}
-	return int32(v)
-}
-
-func payloadBool(payload map[string]any, key string) bool {
-	if b, ok := payload[key].(bool); ok {
-		return b
-	}
-	if s, ok := payload[key].(string); ok {
-		return strings.EqualFold(s, "true")
-	}
-	return false
-}
-
-func payloadFiles(payload map[string]any, key string) []string {
-	raw, _ := payload[key].([]any)
-	var refs []string
-	for _, value := range raw {
-		if ref, ok := value.(string); ok {
-			refs = append(refs, ref)
-		}
-	}
-	return refs
-}
-
-func buildEnvelopeBlockMeta(ev sessionlog.EventEnvelope, payload map[string]any) *clefpb.StreamBlockMeta {
-	attachmentURI := ev.AttachmentURI
-	if attachmentURI == "" {
-		attachmentURI = payloadString(payload, "attachmentUri")
-	}
-	eventSeq := payloadInt64(payload, "eventSeq")
-	if eventSeq <= 0 {
-		eventSeq = ev.Seq
-	}
-	meta := &clefpb.StreamBlockMeta{
-		PayloadOffloaded: ev.AttachmentURI != "" && payloadBool(payload, "offloaded"),
-		ResponseCount:    clampInt32(len(ev.Responses)),
-		ResponseIndex:    clampInt32(ev.ResponseIndex()),
-		AttachmentUri:    attachmentURI,
-		Attachments:      payloadFiles(payload, "attachments"),
-		AttachmentNames:  payloadFiles(payload, "attachmentNames"),
-		FilePath:         payloadString(payload, "filePath"),
-		Command:          payloadString(payload, "command"),
-		Cwd:              payloadString(payload, "cwd"),
-		TurnId:           payloadString(payload, "turnId"),
-		Phase:            payloadString(payload, "phase"),
-		ToolKind:         payloadString(payload, "toolKind"),
-		ToolStatus:       payloadString(payload, "toolStatus"),
-		Model:            payloadString(payload, "model"),
-		DurationMs:       payloadInt64(payload, "durationMs"),
-		Added:            payloadInt32(payload, "added"),
-		Deleted:          payloadInt32(payload, "deleted"),
-		ExitCode:         payloadInt32(payload, "exitCode"),
-		HasExitCode:      payloadBool(payload, "hasExitCode"),
-		IsError:          payloadBool(payload, "isError"),
-		SurfaceId:        payloadString(payload, "surfaceId"),
-		CatalogId:        payloadString(payload, "catalogId"),
-		ProtocolVersion:  payloadString(payload, "protocolVersion"),
-		CheckpointId:     payloadString(payload, "checkpointId"),
-		EventSeq:         eventSeq,
-		HasGitCheckpoint: payloadBool(payload, "hasGitCheckpoint"),
-		IdempotencyKey:   ev.IdempotencyKey,
+func buildEnvelopeBlockMeta(ev sessionlog.EventEnvelope, payload projection.BlockPayload) *clefpb.StreamBlockMeta {
+	meta := payload.Metadata(ev.AttachmentURI)
+	meta.ResponseCount = clampInt32(len(ev.Responses))
+	meta.ResponseIndex = clampInt32(ev.ResponseIndex())
+	meta.IdempotencyKey = ev.IdempotencyKey
+	if meta.EventSeq <= 0 {
+		meta.EventSeq = ev.Seq
 	}
 	if ev.Restored {
 		meta.CheckpointId = ""
@@ -284,16 +200,16 @@ func buildEnvelopeBlockMeta(ev sessionlog.EventEnvelope, payload map[string]any)
 }
 
 func envelopeToStreamBlock(ev sessionlog.EventEnvelope, fallbackToolID string) *clefpb.StreamBlock {
-	var payload map[string]any
+	var payload projection.BlockPayload
 	if len(ev.Payload) > 0 {
 		if err := json.Unmarshal(ev.Payload, &payload); err != nil {
 			payload = nil
 		}
 	}
-	content, _ := payload["content"].(string)
-	roleStr, _ := payload["role"].(string)
-	title, _ := payload["title"].(string)
-	toolID, _ := payload["cli"].(string)
+	content := payload.Text("content")
+	roleStr := payload.Text("role")
+	title := payload.Text("title")
+	toolID := payload.Text("cli")
 	if toolID == "" {
 		toolID = fallbackToolID
 	}

@@ -24,6 +24,8 @@ func scopeClaudeTools(ctx context.Context, req *clefpb.SendPromptRequest, args [
 		return args
 	}
 	switch req.GetWorkspaceMode() {
+	case proposeMode:
+		return append(args, "--tools", "Read,Glob,Grep")
 	case "discuss":
 		return append(args, "--tools", "")
 	case "write":
@@ -156,7 +158,9 @@ func (g *Gateway) finishTurnRequest(ctx context.Context, sendReq *clefpb.SendPro
 	g.configureAgentTurn(ctx, sendReq, &turn)
 	scopeAntigravityWorker(&turn, prep, sendReq.GetWorkspaceMode(), snap)
 	g.ensureNativeScope(sendReq, &turn)
-	g.configureContinuation(sendReq, &turn, snap)
+	if sendReq.GetWorkspaceMode() != proposeMode {
+		g.configureContinuation(sendReq, &turn, snap)
+	}
 	turn.Prompt = g.promptForTurn(sendReq, &turn)
 	return turn, nil
 }
@@ -291,6 +295,12 @@ func writeHashParts(h interface{ Write([]byte) (int, error) }, k, v string) {
 
 func (g *Gateway) turnContext(req *clefpb.SendPromptRequest) (ComputerUseEndpoint, string, map[string]any, map[string]string, coordRunConfig, []sandbox.PathGrant, error) {
 	sid := req.GetSessionId()
+	if req.GetWorkspaceMode() == proposeMode {
+		skills, _, _, _ := g.resolveMountedRunContext(req.GetMountedSkills(), nil, nil)
+		prompt := combinePromptSections(g.resolveSessionAgentProfilePrompt(sid), skills)
+		cfg, merged, tools, err := g.mergeCoordinatorForRun(sid, req.GetToolId(), prompt, nil)
+		return ComputerUseEndpoint{}, merged, tools, nil, cfg, nil, err
+	}
 	ep, servers := g.prepareComputerUseForRun(req)
 	prompt, mcps, env, grants := g.resolveMountedRunContext(req.GetMountedSkills(), req.GetMountedMcps(), servers)
 	prompt = combinePromptSections(g.resolveSessionAgentProfilePrompt(sid), prompt)
@@ -317,8 +327,13 @@ func (g *Gateway) turnContext(req *clefpb.SendPromptRequest) (ComputerUseEndpoin
 	return ep, prompt, mcps, env, cfg, grants, err
 }
 
+func (g *Gateway) reviewedChild(session *clefpb.Session) bool {
+	parent := session.GetParentSessionId()
+	return parent != "" && g.cfg.Sessions != nil && (!g.proposalKnowledgeEnabled(session.Id) || !g.proposalKnowledgeEnabled(parent))
+}
+
 func (g *Gateway) turnDecisions(req *clefpb.SendPromptRequest, session *clefpb.Session) (string, error) {
-	if session.GetProjectId() == "" || req.GetHandoffConfirmed() || (g.cfg.Sessions != nil && g.cfg.Sessions.History(session.GetId()).Reviewed != "") {
+	if session.GetProjectId() == "" || req.GetHandoffConfirmed() || g.reviewedChild(session) || (g.cfg.Sessions != nil && g.cfg.Sessions.History(session.GetId()).Reviewed != "") {
 		return "", nil
 	}
 	memory, err := g.projects.ReadProjectMemory(session.GetProjectId())

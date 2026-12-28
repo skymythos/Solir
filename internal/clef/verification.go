@@ -30,6 +30,7 @@ var errBranchTests = errors.New("branch tests failed")
 
 type verificationRun struct {
 	gate              bool
+	readOnlyReports   string
 	sourceThread      string
 	workspaceRevision string
 	parent            *clefpb.Session
@@ -64,7 +65,8 @@ func (g *Gateway) verificationFor(parent *clefpb.Session, w persistedPendingWake
 		g.publishSystemNotice(parent.GetId(), "no-check-"+w.WaveID, "Configure scripts.verify in solir.yaml to run integration tests.", false)
 		return nil, nil
 	}
-	events, err := g.cfg.Sessions.Replay(parent.GetId(), 0)
+	first := g.cfg.Sessions.History(parent.Id).First.Seq
+	events, err := g.cfg.Sessions.Replay(parent.Id, max(0, first-1))
 	if err != nil {
 		return nil, err
 	}
@@ -76,22 +78,50 @@ func (g *Gateway) verificationFor(parent *clefpb.Session, w persistedPendingWake
 		if request.GetRole() != clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER {
 			continue
 		}
-		var submission struct{ VerifyScriptSHA256 string }
-		if err := json.Unmarshal(event.Payload, &submission); err != nil {
+		submission, err := g.verificationSubmission(parent, w.WaveID, event)
+		if err != nil {
 			return nil, err
 		}
-		return &verificationRun{parent: parent, wave: w, gate: cfg.RequireQualityGate, consent: submission.VerifyScriptSHA256, repo: repo, request: request.GetContent(), script: script, branch: newVerificationBranch()}, nil
+		return &verificationRun{parent: parent, wave: w, gate: cfg.RequireQualityGate, consent: submission.VerifyScriptSHA256, repo: repo, request: fallbackStr(submission.ThreadRequest, request.GetContent()), script: script, branch: newVerificationBranch()}, nil
 	}
 	return nil, nil
+}
+
+type verificationRequest struct{ VerifyScriptSHA256, ThreadRequest string }
+
+func (g *Gateway) verificationSubmission(parent *clefpb.Session, run string, event sessionlog.EventEnvelope) (verificationRequest, error) {
+	var submission verificationRequest
+	if err := json.Unmarshal(event.Payload, &submission); err != nil {
+		return verificationRequest{}, err
+	}
+	if submission.ThreadRequest == "" {
+		return submission, nil
+	}
+	history := g.cfg.Sessions.History(parent.Id)
+	receiver := g.receiver(&clefpb.SendPromptRequest{SessionId: parent.Id, ToolId: parent.ToolId})
+	if !reviewedReceiver(history, event, receiver) || event.Run.ID != run || event.Run.Mode != startThreadsMode {
+		return verificationRequest{}, errors.New("approved request changed")
+	}
+	return submission, nil
 }
 
 func newVerificationBranch() projects.VerificationBranch {
 	return projects.VerificationBranch{Name: fmt.Sprintf("feature/solir-verify-%d", time.Now().UnixNano())}
 }
 
+func (g *Gateway) checkEditRun(s threadCompletionSummary) error {
+	if s.RunID != "" && g.runSnapshot(s.ThreadID).GetRunId() != s.RunID {
+		return errors.New("another run replaced the approved edit")
+	}
+	return nil
+}
+
 func (g *Gateway) verificationThread(v *verificationRun, s threadCompletionSummary) (*clefpb.Session, error) {
 	if s.Status != sessionlog.RunDone || s.Error != "" {
 		return nil, fmt.Errorf("thread %s not ready: %s", s.Title, s.Error)
+	}
+	if err := g.checkEditRun(s); err != nil {
+		return nil, err
 	}
 	return g.reviewableThread(v, s.ThreadID, v.parent.GetId())
 }
@@ -135,6 +165,7 @@ func (g *Gateway) collectReview(ctx context.Context, v *verificationRun) (review
 	}
 	b := reviewBundle{owners: map[string]string{}}
 	var evidence strings.Builder
+	evidence.WriteString(v.readOnlyReports)
 	for _, s := range v.wave.Summaries {
 		child, err := g.verificationThread(v, s)
 		if err != nil {
@@ -202,6 +233,15 @@ func (g *Gateway) verifyDispatchedWave(ctx context.Context, v *verificationRun) 
 		return errors.New("another turn is being prepared")
 	}
 	defer g.admissions.Delete(id)
+	targets, err := g.reviewedWaveTargets(v.parent, v.wave)
+	if err != nil {
+		return err
+	}
+	if len(targets) != 0 {
+		if _, _, err := g.proposalReports(v.wave, targets); err != nil {
+			return err
+		}
+	}
 	return g.verifyWave(ctx, v)
 }
 

@@ -42,6 +42,7 @@ type coordinatorToolCallReq struct {
 type coordinatorTokenClaims struct {
 	ProjectID string
 	SessionID string
+	RunID     string
 }
 
 func (g *Gateway) coordinatorToken() string {
@@ -276,6 +277,7 @@ func (g *Gateway) authenticateCoordinatorRequest(r *http.Request) (coordinatorTo
 		return coordinatorTokenClaims{}, http.StatusForbidden, "inactive dispatch"
 	}
 	claims.SessionID = sid
+	claims.RunID = run
 	hdrPID := strings.TrimSpace(r.Header.Get("X-Solir-Project-Id"))
 	if hdrPID != "" && hdrPID != claims.ProjectID {
 		return coordinatorTokenClaims{}, http.StatusForbidden, "project scope mismatch"
@@ -304,6 +306,10 @@ func (g *Gateway) handleCoordinatorToolsHTTP() http.HandlerFunc {
 		var baseTools []mcp.ToolDef
 		switch {
 		case g.isProjectMainChatSession(sess):
+			if g.proposing(claims.SessionID) {
+				writeCoordinatorJSON(w, http.StatusOK, g.proposalTools(claims.SessionID))
+				return
+			}
 			if mode, _ := g.turnModes.Load(claims.SessionID); mode == "coordinate" {
 				writeCoordinatorJSON(w, http.StatusOK, dispatchTools())
 				return
@@ -329,7 +335,12 @@ func (g *Gateway) handleCoordinatorToolCallHTTP() http.HandlerFunc {
 			http.Error(w, "invalid tool payload", http.StatusBadRequest)
 			return
 		}
-		res, err := g.executeCoordinatorTool(r.Context(), claims.ProjectID, claims.SessionID, call.Name, call.Input)
+		if claims.RunID != g.dispatchRun(claims.SessionID) {
+			http.Error(w, "inactive dispatch", http.StatusForbidden)
+			return
+		}
+		ctx := context.WithValue(r.Context(), coordinatorRequestKey{}, claims.RunID)
+		res, err := g.executeCoordinatorTool(ctx, claims.ProjectID, claims.SessionID, call.Name, call.Input)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

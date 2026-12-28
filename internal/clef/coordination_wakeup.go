@@ -3,6 +3,7 @@ package clef
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -141,7 +142,7 @@ func (g *Gateway) submitCoordinatorWakeupTurn(parentSessionID, waveID string) {
 	if g.startVerification(parent, wakeup) {
 		return
 	}
-	prompt = g.scrubber.ScrubString(prompt) + g.reviewEvidence(wakeup)
+	prompt = g.scrubber.ScrubString(prompt)
 	cli := fallbackStr(parent.GetToolId(), "claude")
 	model, effort := parent.GetModel(), parent.GetEffort()
 	runID := fmt.Sprintf("run-wave-%d", time.Now().UTC().UnixNano())
@@ -149,10 +150,36 @@ func (g *Gateway) submitCoordinatorWakeupTurn(parentSessionID, waveID string) {
 		WorkspaceMode: "read", SessionId: parentSessionID, ToolId: cli, Prompt: prompt, Model: model, Effort: effort,
 	}
 	if submitErr := g.cfg.Loop.Submit(g.baseCtx, parentSessionID, func(runCtx context.Context) error {
-		return g.executeAgentTurnInternal(runCtx, nil, runID, sendReq, true)
+		return g.runWakeup(runCtx, parent, wakeup, runID, sendReq)
 	}); submitErr != nil {
+		if wakeup.approvedLaunch() {
+			g.publishSystemNotice(parentSessionID, "review-"+waveID, "Automatic report stopped. Review the completed threads directly.", true)
+		}
 		slog.Debug("submit coordinator wakeup ended", "sessionId", parentSessionID, "err", submitErr)
 	}
+}
+
+func (g *Gateway) runWakeup(ctx context.Context, parent *clefpb.Session, w persistedPendingWakeup, runID string, req *clefpb.SendPromptRequest) error {
+	if w.approvedLaunch() {
+		if _, busy := g.admissions.LoadOrStore(parent.Id, struct{}{}); busy {
+			return errors.New("another turn is being prepared")
+		}
+		defer g.admissions.Delete(parent.Id)
+	}
+	targets, err := g.reviewedWaveTargets(parent, w)
+	if err != nil {
+		return err
+	}
+	evidence := w
+	if len(targets) > 0 {
+		evidence.Summaries, _, err = g.proposalReports(w, targets)
+		if err != nil {
+			return err
+		}
+	}
+	req.Prompt += g.reviewEvidence(evidence)
+	g.advanceReviewedThreads(w)
+	return g.executeAgentTurnInternal(ctx, nil, runID, req, true)
 }
 
 func (g *Gateway) publishSystemNotice(sessionID, idSuffix, text string, isError bool) {

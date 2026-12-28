@@ -11,45 +11,19 @@ import (
 	"unicode/utf8"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/mcp"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
 )
 
 const maxCoordinatorOutputTail = 4000
 
-func threadParameters() map[string]any {
-	return map[string]any{
-		"type":     "object",
-		"required": []string{"thread_id"},
-		"properties": map[string]any{
-			"thread_id": map[string]any{"type": "string", "description": "Target thread session ID"},
-		},
+func threadTools(task mcp.ToolDef, properties map[string]any) []mcp.ToolDef {
+	task.Parameters = map[string]any{
+		"type": "object", "required": []string{"prompt"}, "properties": properties,
 	}
-}
-
-func dispatchTools() []mcp.ToolDef {
 	return []mcp.ToolDef{
-		{
-			Name:        "project_dispatch_thread",
-			Label:       "Dispatch Thread Session",
-			Description: "Create a child thread session (or continue an existing thread when thread_id is provided) under this project and launch a task asynchronously (non-blocking by default). Proactively dispatch without waiting for the user to mention \"thread\" whenever a task needs multi-file/repo-wide analysis, architecture explanation, code review, or deep investigation (use_worktree=false), as well as ALL code edits, refactors, or file-mutating tests/builds (use_worktree=true, since Main Chat is a read-only router). When a follow-up request shares the same topic, goal, or worktree as an existing compatible thread, pass its thread_id to continue in the same thread instead of spawning a duplicate. Child threads do NOT need to use the main chat's CLI or model: adaptively choose cli, model, and effort based on task complexity and capabilities across installed CLIs (claude, codex, qwen, agy, gemini, etc.). Keep use_worktree=false (default) for read-only analysis, code review, investigation, research, or Q&A; set use_worktree=true ONLY when the thread will modify repository files, run file-mutating commands/tests, or needs isolated Git branch changes. When dispatched thread(s) complete, Solir automatically wakes the Main Coordinator with their status, diff summary, artifacts, and output summary. Do not sleep or poll.",
-			Parameters: map[string]any{
-				"type":     "object",
-				"required": []string{"prompt"},
-				"properties": map[string]any{
-					"thread_id":    map[string]any{"type": "string", "description": "Optional existing child thread session ID to route a follow-up prompt back into the same thread/worktree instead of creating a new thread. Pass this whenever a request continues, refines, debugs, or builds on an existing thread with the same goal."},
-					"title":        map[string]any{"type": "string", "description": "Short descriptive title for the thread"},
-					"prompt":       map[string]any{"type": "string", "description": "Task prompt to execute inside the thread"},
-					"cli":          map[string]any{"type": "string", "description": "Optional target CLI id (claude, codex, qwen, agy, gemini, opencode, grok, pi, dsh, or auto/omit to infer from model or inherit main chat)"},
-					"model":        map[string]any{"type": "string", "description": "Optional model id for the target CLI (omit or auto to use the target CLI default model, or inherit when using the same CLI as main chat)"},
-					"effort":       map[string]any{"type": "string", "description": "Optional reasoning effort level supported by the target CLI/model (e.g. low, medium, high, xhigh, max)"},
-					"use_worktree": map[string]any{"type": "boolean", "description": "Create an isolated Git worktree branch (default false). Keep false for read-only analysis/review/research; set true ONLY when the task edits code or mutates repository files."},
-					"wait":         map[string]any{"type": "boolean", "description": "Wait synchronously for thread completion before returning (default false; keep false so the coordinator responds immediately and is woken asynchronously on completion)"},
-					"wake_policy":  map[string]any{"type": "string", "enum": []string{"all_done", "failure_or_all_done", "each_done"}, "description": "Async wakeup policy when wait=false (default all_done; use each_done to wake per thread or failure_or_all_done for fast failure escalation)"},
-					"wave_id":      map[string]any{"type": "string", "description": "Optional wave identifier to group parallel async threads"},
-				},
-			},
-		},
+		task,
 		{
 			Name:        "project_list_threads",
 			Label:       "List Project Threads",
@@ -60,15 +34,56 @@ func dispatchTools() []mcp.ToolDef {
 			Name:        "project_inspect_thread",
 			Label:       "Inspect Thread Session",
 			Description: "Inspect a thread session's live status, latest output, and worktree diff patch.",
-			Parameters:  threadParameters(),
-		},
-		{
-			Name:        "project_stop_thread",
-			Label:       "Stop Thread Session",
-			Description: "Stop a running thread session cleanly.",
-			Parameters:  threadParameters(),
+			Parameters:  projection.ThreadParameters(),
 		},
 	}
+}
+
+func dispatchTools() []mcp.ToolDef {
+	properties := projection.ThreadAssignmentProperties()
+	properties["wait"] = map[string]any{"type": "boolean", "description": "Wait synchronously for thread completion before returning (default false; keep false so the coordinator responds immediately and is woken asynchronously on completion)"}
+	properties["wake_policy"] = map[string]any{"type": "string", "enum": []string{"all_done", "failure_or_all_done", "each_done"}, "description": "Async wakeup policy when wait=false (default all_done; use each_done to wake per thread or failure_or_all_done for fast failure escalation)"}
+	properties["wave_id"] = map[string]any{"type": "string", "description": "Optional wave identifier to group parallel async threads"}
+	tools := threadTools(mcp.ToolDef{
+		Name:        dispatchThreadTool,
+		Label:       "Dispatch Thread Session",
+		Description: "Create a child thread session (or continue an existing thread when thread_id is provided) under this project and launch a task asynchronously (non-blocking by default). Proactively dispatch without waiting for the user to mention \"thread\" whenever a task needs multi-file/repo-wide analysis, architecture explanation, code review, or deep investigation (use_worktree=false), as well as ALL code edits, refactors, or file-mutating tests/builds (use_worktree=true, since Main Chat is a read-only router). When a follow-up request shares the same topic, goal, or worktree as an existing compatible thread, pass its thread_id to continue in the same thread instead of spawning a duplicate. Child threads do NOT need to use the main chat's CLI or model: adaptively choose cli, model, and effort based on task complexity and capabilities across installed CLIs (claude, codex, qwen, agy, gemini, etc.). Keep use_worktree=false (default) for read-only analysis, code review, investigation, research, or Q&A; set use_worktree=true ONLY when the thread will modify repository files, run file-mutating commands/tests, or needs isolated Git branch changes. When dispatched thread(s) complete, Solir automatically wakes the Main Coordinator with their status, diff summary, artifacts, and output summary. Do not sleep or poll.",
+	}, properties)
+	return append(tools, mcp.ToolDef{
+		Name:        "project_stop_thread",
+		Label:       "Stop Thread Session",
+		Description: "Stop a running thread session cleanly.",
+		Parameters:  projection.ThreadParameters(),
+	})
+}
+
+func proposalKnowledgeRead(name string) bool {
+	switch name {
+	case "project_memory_read", "project_artifact_list", "project_artifact_read":
+		return true
+	}
+	return false
+}
+
+func (g *Gateway) proposalTools(session string) []mcp.ToolDef {
+	properties := projection.ThreadAssignmentProperties()
+	properties["prompt"] = map[string]any{"type": "string", "description": "The complete user-visible assignment for the suggested thread"}
+	properties["use_worktree"] = map[string]any{"type": "boolean", "description": "Whether the assignment will need an isolated writable Git worktree after confirmation"}
+	tools := threadTools(mcp.ToolDef{
+		Name:        proposalTool,
+		Label:       "Suggest a project thread",
+		Description: "Suggest one concrete task for the user to review. This does not start a thread or change any file. Use thread_id only for a compatible existing child.",
+	}, properties)
+	if !g.proposalKnowledgeEnabled(session) {
+		delete(properties, "thread_id")
+		return slices.DeleteFunc(tools, func(tool mcp.ToolDef) bool { return tool.Name != proposalTool })
+	}
+	for _, definition := range projectKnowledgeToolsList() {
+		if proposalKnowledgeRead(definition.Name) {
+			tools = append(tools, definition)
+		}
+	}
+	return tools
 }
 
 func coordinatorToolsList() []mcp.ToolDef {
@@ -90,31 +105,13 @@ func projectSecurityToolsList() []mcp.ToolDef {
 			Name:        "project_pty_write_stdin",
 			Label:       "Write Stdin to Sandboxed PTY",
 			Description: "Write input bytes into a project-scoped sandboxed PTY session after passing policy checks and interactive critical approval.",
-			Parameters: map[string]any{
-				"type":     "object",
-				"required": []string{"pty_session_id", "input"},
-				"properties": map[string]any{
-					"pty_session_id": map[string]any{"type": "string", "description": "Target sandboxed PTY session ID belonging to this project"},
-					"input":          map[string]any{"type": "string", "description": "UTF-8 stdin text to write into the sandboxed PTY"},
-				},
-			},
+			Parameters:  projection.PTYInputParameters(),
 		},
 		{
 			Name:        "tool_relay_request_grant",
 			Label:       "Request Ephemeral ToolRelay Grant",
 			Description: "Issue a short-lived ToolRelay grant for an upstream HTTPS target so solird injects the referenced secret server-side without exposing raw credentials to the agent.",
-			Parameters: map[string]any{
-				"type":     "object",
-				"required": []string{"target_url", "secret_key_ref"},
-				"properties": map[string]any{
-					"target_url":          map[string]any{"type": "string", "description": "Upstream public http/https base URL"},
-					"secret_key_ref":      map[string]any{"type": "string", "description": "Secret key reference name stored in solird runtime secrets"},
-					"header_name":         map[string]any{"type": "string", "description": "HTTP header name to inject server-side (default Authorization)"},
-					"secret_value_prefix": map[string]any{"type": "string", "description": "Optional header value prefix such as 'Bearer '"},
-					"allowed_methods":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional allowlisted HTTP methods"},
-					"ttl_seconds":         map[string]any{"type": "integer", "description": "Optional grant lifetime in seconds (capped at 3600)"},
-				},
-			},
+			Parameters:  projection.RelayGrantParameters(),
 		},
 	}
 }
@@ -186,8 +183,11 @@ func (g *Gateway) requireProjectThread(projectID, threadID string) (*clefpb.Sess
 
 func (g *Gateway) allowDispatchTool(sid, tool string) bool {
 	mode, _ := g.turnModes.Load(sid)
+	if mode == proposeMode {
+		return g.dispatchRun(sid) != "" && g.localProjectThread(g.sessionSnapshot(sid)) && slices.ContainsFunc(g.proposalTools(sid), func(t mcp.ToolDef) bool { return t.Name == tool })
+	}
 	if mode != "coordinate" {
-		return true
+		return tool != proposalTool
 	}
 	return g.dispatchRun(sid) != "" && slices.ContainsFunc(dispatchTools(), func(t mcp.ToolDef) bool { return t.Name == tool })
 }
@@ -201,7 +201,7 @@ func (g *Gateway) authorizeCoordinatorSessionScope(projectID, sessionID, toolNam
 	if sess == nil {
 		return fmt.Errorf("unknown session %q", trimmedSID)
 	}
-	if !g.allowDispatchTool(trimmedSID, toolName) {
+	if !g.allowDispatchTool(trimmedSID, toolName) || g.reviewedChild(sess) {
 		return errors.New("tool unavailable outside active dispatch")
 	}
 	if isWorkspaceManagementTool(toolName) {
@@ -217,7 +217,7 @@ func (g *Gateway) authorizeCoordinatorSessionScope(projectID, sessionID, toolNam
 		return fmt.Errorf("unknown or unconfigured project %q", projectID)
 	}
 	switch toolName {
-	case "project_dispatch_thread", "project_list_threads", "project_inspect_thread", "project_stop_thread":
+	case proposalTool, dispatchThreadTool, "project_list_threads", "project_inspect_thread", "project_stop_thread":
 		if !g.isProjectMainChatSession(sess) {
 			return fmt.Errorf("tool %q is restricted to project main coordinator sessions", toolName)
 		}
@@ -273,6 +273,11 @@ func (g *Gateway) executeCoordinatorTool(
 		return mcp.ToolResult{}, hookBlockedError(reason)
 	}
 	res, err := g.dispatchCoordinatorToolBody(ctx, projectID, parentSessionID, name, rawInput)
+	if g.proposing(parentSessionID) {
+		for i, block := range res.Content {
+			res.Content[i].Text = g.scrubber.ScrubString(block.Text)
+		}
+	}
 	errStr := ""
 	if err != nil {
 		errStr = err.Error()
@@ -290,6 +295,12 @@ func (g *Gateway) dispatchCoordinatorToolBody(
 	projectID, parentSessionID, name string,
 	rawInput json.RawMessage,
 ) (mcp.ToolResult, error) {
+	if run, ok := ctx.Value(coordinatorRequestKey{}).(string); ok && run != g.dispatchRun(parentSessionID) {
+		return mcp.ToolResult{}, errors.New("inactive coordinator request")
+	}
+	if g.directThreadTool(parentSessionID, name) {
+		return g.executeThreadCoordinatorTool(ctx, projectID, parentSessionID, name, rawInput)
+	}
 	if res, handled, err := g.executeWorkspaceManagementTool(ctx, projectID, name, rawInput); handled {
 		return res, err
 	}
@@ -312,6 +323,10 @@ func (g *Gateway) dispatchCoordinatorToolBody(
 		return res, err
 	}
 	return g.executeThreadCoordinatorTool(ctx, projectID, parentSessionID, name, rawInput)
+}
+
+func (g *Gateway) directThreadTool(session, name string) bool {
+	return g.proposing(session) || name == proposalTool || name == dispatchThreadTool
 }
 
 func (g *Gateway) executeKnowledgeCoordinatorTool(
@@ -347,13 +362,23 @@ func (g *Gateway) executeThreadCoordinatorTool(
 	projectID, parentSessionID, name string,
 	rawInput json.RawMessage,
 ) (mcp.ToolResult, error) {
+	scope := ""
+	if g.proposing(parentSessionID) {
+		scope = parentSessionID
+	}
+	if proposalKnowledgeRead(name) && scope != "" && g.proposalKnowledgeEnabled(parentSessionID) {
+		result, _, err := g.executeKnowledgeCoordinatorTool(projectID, parentSessionID, name, rawInput)
+		return result, err
+	}
 	switch name {
-	case "project_dispatch_thread":
+	case proposalTool:
+		return g.coordProposeThread(ctx, projectID, parentSessionID, rawInput)
+	case dispatchThreadTool:
 		return g.coordDispatchThread(ctx, projectID, parentSessionID, rawInput)
 	case "project_list_threads":
-		return g.coordListThreads(ctx, projectID)
+		return g.coordListThreads(ctx, projectID, scope)
 	case "project_inspect_thread":
-		return g.coordInspectThread(ctx, projectID, rawInput)
+		return g.coordInspectThread(ctx, projectID, scope, rawInput)
 	case "project_stop_thread":
 		return g.coordStopThread(projectID, rawInput)
 	default:

@@ -113,7 +113,7 @@ func (b *structuredStreamBridge) delegatedDispatch(prompt adapters.ApprovalPromp
 	if b.runID == "" || b.gw.dispatchRun(b.sessionID) != b.runID || b.gw.currentPermissionMode() == clefpb.PermissionMode_PERMISSION_MODE_STRICT {
 		return false
 	}
-	return b.gw.authorizeCoordinatorSessionScope(b.projectID, b.sessionID, "project_dispatch_thread") == nil
+	return b.gw.authorizeCoordinatorSessionScope(b.projectID, b.sessionID, dispatchThreadTool) == nil
 }
 
 func (b *structuredStreamBridge) evaluateCodexGuardian(prompt adapters.ApprovalPrompt, destructive bool) (string, bool) {

@@ -25,6 +25,7 @@ type dispatchThreadInput struct {
 }
 
 type parsedDispatchThread struct {
+	approved             bool
 	threadID             string
 	title                string
 	prompt               string
@@ -219,6 +220,9 @@ func (g *Gateway) resolveDispatchTarget(
 	default:
 		cli = parentCLI
 	}
+	if parsed.approved {
+		return cli, parsed.model, parsed.effort, proj, nil
+	}
 
 	targetInfo := findCLIRuntimeInfo(clis, cli)
 	sameCLI := strings.EqualFold(cli, parentCLI)
@@ -263,6 +267,9 @@ func (g *Gateway) resolveContinueThreadTarget(
 	if cli != child.GetToolId() && g.dispatchRun(parentSessionID) != "" {
 		return "", "", "", errors.New("switch runtime in the child thread before continuing")
 	}
+	if parsed.approved {
+		return cli, parsed.model, parsed.effort, nil
+	}
 	targetInfo := findCLIRuntimeInfo(clis, cli)
 	sameCLI := strings.EqualFold(cli, baseCLI)
 	model, effort = resolveChildModelAndEffort(targetInfo, sameCLI, baseModel, baseEffort, parsed.model, parsed.effort)
@@ -297,18 +304,7 @@ func (g *Gateway) resolveOrCreateDispatchThread(
 	parsed parsedDispatchThread,
 ) (child *clefpb.Session, cli, model, effort string, reused bool, err error) {
 	if parsed.threadID != "" {
-		child, err = g.requireProjectThread(projectID, parsed.threadID)
-		if err != nil {
-			return nil, "", "", "", false, err
-		}
-		if err = g.validateReuseThreadEligibility(parentSessionID, child, parsed); err != nil {
-			return nil, "", "", "", false, err
-		}
-		cli, model, effort, err = g.resolveContinueThreadTarget(child, projectID, parentSessionID, parsed)
-		if err != nil {
-			return nil, "", "", "", false, err
-		}
-		return child, cli, model, effort, true, nil
+		return g.reuseDispatchThread(projectID, parentSessionID, parsed)
 	}
 
 	var proj *clefpb.Project
@@ -327,4 +323,22 @@ func (g *Gateway) resolveOrCreateDispatchThread(
 		return nil, "", "", "", false, err
 	}
 	return child, cli, model, effort, false, nil
+}
+
+func (g *Gateway) reuseDispatchThread(projectID, parentSessionID string, parsed parsedDispatchThread) (*clefpb.Session, string, string, string, bool, error) {
+	child, err := g.requireProjectThread(projectID, parsed.threadID)
+	if err != nil {
+		return nil, "", "", "", false, err
+	}
+	if err = g.validateReuseThreadEligibility(parentSessionID, child, parsed); err != nil {
+		return nil, "", "", "", false, err
+	}
+	cli, model, effort, err := g.resolveContinueThreadTarget(child, projectID, parentSessionID, parsed)
+	if err != nil {
+		return nil, "", "", "", false, err
+	}
+	if parsed.approved {
+		child.Model, child.Effort = model, effort
+	}
+	return child, cli, model, effort, true, nil
 }

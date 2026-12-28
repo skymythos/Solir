@@ -76,7 +76,13 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 	if in.ReplaceEventSeq != 0 || in.ReplaceBlockId != "" {
 		return nil, errors.New("use the local edit action to revise history")
 	}
-	if in.GetWorkspaceMode() == "write" || in.GetWorkspaceMode() == "coordinate" || in.GetHandoffConfirmed() {
+	if projectAction(&in) {
+		if err := g.validateProjectAction(conn, &in, req.GetIdempotencyKey()); err != nil {
+			return nil, err
+		}
+		ctx = context.WithValue(ctx, projectActionKey{}, &in)
+	}
+	if requiresLocalSubmission(&in) {
 		if err := requireLocalIPCPeer(conn, "editing and handoff require the local host"); err != nil {
 			return nil, err
 		}
@@ -85,6 +91,9 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 		in.WorkspaceMode = "read"
 	}
 	if hostID := g.sshHostForSession(in.GetSessionId()); hostID != "" {
+		if projectAction(&in) {
+			return nil, errors.New("suggestions require a local project")
+		}
 		in.AllowPrediction = false
 		var out clefpb.SendPromptResponse
 		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &in, &out); err != nil {
@@ -93,6 +102,10 @@ func (g *Gateway) opSessionSend(ctx context.Context, conn *peerConn, req *clefpb
 		return &out, nil
 	}
 	return g.sendSessionPrompt(ctx, conn, &in, req.GetIdempotencyKey())
+}
+
+func requiresLocalSubmission(in *clefpb.SendPromptRequest) bool {
+	return in.WorkspaceMode == "write" || in.WorkspaceMode == "coordinate" || in.HandoffConfirmed
 }
 
 func (g *Gateway) sendSessionPrompt(ctx context.Context, conn *peerConn, in *clefpb.SendPromptRequest, key string) (*clefpb.SendPromptResponse, error) {
@@ -105,7 +118,7 @@ func (g *Gateway) sendRoutedPrompt(ctx context.Context, conn *peerConn, in *clef
 		return nil, err
 	}
 	if sess.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE {
-		if in.GetWorkspaceMode() == "coordinate" {
+		if in.GetWorkspaceMode() == "coordinate" || projectAction(in) {
 			return nil, errors.New("dispatch requires a local project")
 		}
 		if err := g.bindPromptRoute(sess.Id, route); err != nil {
@@ -125,6 +138,9 @@ func (g *Gateway) sendRoutedPrompt(ctx context.Context, conn *peerConn, in *clef
 }
 
 func (g *Gateway) sendLocalPrompt(ctx context.Context, conn *peerConn, in *clefpb.SendPromptRequest, key string, route *bridgeindex.IMRoute) (*clefpb.SendPromptResponse, error) {
+	if !explicitProjectAction(ctx, in) {
+		return nil, errors.New("project actions require explicit local submission")
+	}
 	sid, prompt, toolID := in.SessionId, in.Prompt, in.ToolId
 	sess, err := g.activeSession(sid)
 	if err != nil {
@@ -164,19 +180,30 @@ func (g *Gateway) sendLocalPrompt(ctx context.Context, conn *peerConn, in *clefp
 func (g *Gateway) acceptLocalPrompt(ctx context.Context, conn *peerConn, in *clefpb.SendPromptRequest, key string, sess *clefpb.Session) (*clefpb.SendPromptResponse, error) {
 	sid, prompt, toolID, hookProjectID := in.SessionId, in.Prompt, in.ToolId, sess.ProjectId
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
+	payload := make(map[string]any)
+	if in.GetWorkspaceMode() == startThreadsMode {
+		review, err := g.claimThreadBatch(sess, in, runID)
+		if err != nil {
+			return nil, err
+		}
+		payload["threadRequest"] = review
+	}
 	treeSHA, workDir, hasGit := g.captureInitialTurnCheckpoint(ctx, sid, runID)
 	scrubbed := g.scrubber.ScrubString(prompt)
 	goal := turnGoal(ctx)
+	payload["role"], payload["phase"], payload["content"] = "user", goal.phase, scrubbed
+	payload["turnId"], payload["cli"] = runID, toolID
+	payload["attachments"], payload["attachmentNames"] = in.GetAttachments(), in.AttachmentNames
+	payload["checkpointId"], payload["hasGitCheckpoint"] = runID, hasGit
+	payload["verifyScriptSHA256"] = in.GetVerifyScriptSha256()
 	response, duplicate, err := g.recordUserEvent(sessionlog.AppendInput{
 		Replace: replacementFor(in), Run: g.acceptedFact(runID, in), SessionID: sid, Title: sess.GetTitle(), ProjectID: hookProjectID, CLI: toolID,
 		Type: "chat.prompt", BlockID: "blk-u-" + runID, BlockKind: sessionlog.BlockText,
 		IdempotencyKey: key,
-		Payload: map[string]any{
-			"role": "user", "phase": goal.phase, "content": scrubbed, "turnId": runID, "cli": toolID, "attachments": in.GetAttachments(), "attachmentNames": in.AttachmentNames,
-			"checkpointId": runID, "hasGitCheckpoint": hasGit, "verifyScriptSHA256": in.GetVerifyScriptSha256(),
-		},
+		Payload:        payload,
 	})
 	if err != nil || duplicate {
+		g.finishThreadBatch(in, runID, err)
 		return response, err
 	}
 	g.maybeAutoNameSession(sid, scrubbed)
@@ -185,13 +212,14 @@ func (g *Gateway) acceptLocalPrompt(ctx context.Context, conn *peerConn, in *cle
 		TreeSHA: treeSHA, WorkDir: workDir, Prompt: scrubbed,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	})
-	if in.GetWorkspaceMode() == "coordinate" {
+	if in.GetWorkspaceMode() == "coordinate" || in.GetWorkspaceMode() == startThreadsMode {
 		g.asyncMu.Lock()
 		delete(g.waveDepthByParent, sid)
 		g.asyncMu.Unlock()
 	}
 	in.Prompt = prompt
 	if submitErr := g.submitAcceptedTurn(conn, runID, in, goal); submitErr != nil {
+		g.finishThreadBatch(in, runID, submitErr)
 		response.Run = g.runSnapshot(sid)
 		slog.Warn("accepted turn could not be scheduled", "runId", runID, "err", submitErr)
 	}
@@ -261,7 +289,9 @@ func (g *Gateway) submitAcceptedTurn(conn *peerConn, runID string, in *clefpb.Se
 		out.text = response.Text
 		out.prompt = in.Prompt
 		out.elapsed = max(time.Since(start).Milliseconds(), 1)
-		return g.finishLocalRun(in, runID, execErr, response.Usage, out.elapsed)
+		err := g.finishLocalRun(in, runID, execErr, response.Usage, out.elapsed)
+		g.finishThreadBatch(in, runID, err)
+		return err
 	})
 	if err != nil {
 		out.err = g.finishLocalRun(in, runID, err, nil, 0)
@@ -271,6 +301,7 @@ func (g *Gateway) submitAcceptedTurn(conn *peerConn, runID string, in *clefpb.Se
 	g.asyncWG.Go(func() {
 		out.err = <-result
 		if !started {
+			g.finishThreadBatch(in, runID, out.err)
 			out.err = g.finishLocalRun(in, runID, out.err, nil, 0)
 		}
 		if out.err != nil {

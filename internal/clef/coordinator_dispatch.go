@@ -18,6 +18,8 @@ import (
 const dispatchFileLimit = 40
 
 type threadCompletionSummary struct {
+	RunID             string `json:"run_id,omitempty"`
+	followUp          *peerConn
 	ThreadID          string   `json:"thread_id"`
 	WaveID            string   `json:"wave_id,omitempty"`
 	Title             string   `json:"title"`
@@ -35,21 +37,24 @@ type threadCompletionSummary struct {
 }
 
 func (g *Gateway) recordDispatchedUserPrompt(sess *clefpb.Session, runID, cli, prompt string) error {
-	_, _, err := g.recordUserEvent(sessionlog.AppendInput{
-		SessionID: sess.GetId(), Title: sess.GetTitle(), ProjectID: sess.GetProjectId(), CLI: cli, Type: "chat.prompt", BlockID: "blk-u-" + runID, BlockKind: sessionlog.BlockText,
-		Payload: map[string]string{"role": "user", "content": g.scrubber.ScrubString(prompt), "turnId": runID, "cli": cli},
-	})
+	_, _, err := g.recordUserEvent(g.dispatchedPrompt(sess, runID, cli, prompt))
 	return err
 }
 
-func (g *Gateway) coordDispatchThread(
-	ctx context.Context,
-	projectID, parentSessionID string,
-	rawInput json.RawMessage,
-) (mcp.ToolResult, error) {
+func (g *Gateway) dispatchedPrompt(sess *clefpb.Session, runID, cli, prompt string) sessionlog.AppendInput {
+	return sessionlog.AppendInput{
+		SessionID: sess.GetId(), Title: sess.GetTitle(), ProjectID: sess.GetProjectId(), CLI: cli, Type: "chat.prompt", BlockID: "blk-u-" + runID, BlockKind: sessionlog.BlockText,
+		Payload: map[string]string{"role": "user", "content": g.scrubber.ScrubString(prompt), "turnId": runID, "cli": cli},
+	}
+}
+
+func (g *Gateway) prepareThreadDispatch(ctx context.Context, parentSessionID string, rawInput json.RawMessage) (parsedDispatchThread, *clefpb.SubagentActivity, error) {
+	if g.proposing(parentSessionID) {
+		return parsedDispatchThread{}, nil, errors.New("a suggestion cannot start a thread")
+	}
 	parsed, err := parseDispatchThreadInput(rawInput)
 	if err != nil {
-		return mcp.ToolResult{}, err
+		return parsedDispatchThread{}, nil, err
 	}
 	if wave := g.dispatchRun(parentSessionID); wave != "" {
 		parsed.wait = false
@@ -58,17 +63,31 @@ func (g *Gateway) coordDispatchThread(
 	}
 	if !parsed.wait {
 		if capErr := g.validateWaveDispatchCapacity(parentSessionID, parsed.waveID, parsed.wakePolicy); capErr != nil {
-			return mcp.ToolResult{}, capErr
+			return parsedDispatchThread{}, nil, capErr
 		}
+	}
+	approved, _ := ctx.Value(approvedThreadKey{}).(*clefpb.SubagentActivity)
+	if approved != nil && (approved.RunId != parsed.waveID || ctx.Err() != nil) {
+		return parsedDispatchThread{}, nil, errors.New("approved thread is no longer active")
+	}
+	parsed.approved = approved != nil
+	return parsed, approved, nil
+}
+
+func (g *Gateway) coordDispatchThread(
+	ctx context.Context,
+	projectID, parentSessionID string,
+	rawInput json.RawMessage,
+) (mcp.ToolResult, error) {
+	parsed, approved, err := g.prepareThreadDispatch(ctx, parentSessionID, rawInput)
+	if err != nil {
+		return mcp.ToolResult{}, err
 	}
 	child, cli, childModel, childEffort, reused, err := g.resolveOrCreateDispatchThread(ctx, projectID, parentSessionID, parsed)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
 	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
-	if err := g.recordDispatchedUserPrompt(child, runID, cli, parsed.prompt); err != nil {
-		return mcp.ToolResult{}, err
-	}
 	mode := "read"
 	if parsed.useWorktreeRequested && child.GetWorktreePath() != "" {
 		mode = "write"
@@ -76,8 +95,12 @@ func (g *Gateway) coordDispatchThread(
 	sendReq := &clefpb.SendPromptRequest{
 		WorkspaceMode: mode, SessionId: child.GetId(), ToolId: cli, Prompt: parsed.prompt, Model: childModel, Effort: childEffort,
 	}
+	if err := g.recordChildDispatch(child, parentSessionID, runID, parsed, sendReq); err != nil {
+		return mcp.ToolResult{}, err
+	}
 	if !parsed.wait {
 		waveID := g.launchAsyncThreadTurn(projectID, parentSessionID, child, runID, sendReq, parsed.waveID, parsed.wakePolicy)
+		g.linkStartedThread(approved, child.Id, runID)
 		nextStep := "Dispatch all remaining independent assignments now. Then link each running thread as [title](solir://thread/<thread_id>) and end your turn. Solir will wake you after completion. Do not poll."
 		return jsonCoordinatorResult(map[string]any{
 			"thread_id": child.GetId(), "wave_id": waveID, "title": child.GetTitle(), "cli": cli, "model": childModel, "effort": childEffort,
@@ -208,7 +231,17 @@ func (g *Gateway) launchAsyncThreadTurn(
 		if runCtx.Err() == nil && parentSessionID != "" {
 			g.publishThreadCompletionNotice(parentSessionID, runID, cli, summary)
 		}
+		claimed := g.admissions.CompareAndDelete(child.Id, runID)
+		if claimed {
+			summary.RunID = runID
+			if expectChanges {
+				summary.followUp = permission.peer
+			}
+		}
 		g.completeAsyncThreadInWave(projectID, parentSessionID, waveID, summary)
+		if claimed && !expectChanges {
+			g.advanceChildQueue(summary, permission.peer)
+		}
 	})
 	return waveID
 }
@@ -315,4 +348,38 @@ func mapThreadSubagentStatus(rawStatus string, execErr error) clefpb.SubagentSta
 		}
 		return clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED
 	}
+}
+
+func (g *Gateway) recordChildDispatch(child *clefpb.Session, parent, run string, parsed parsedDispatchThread, req *clefpb.SendPromptRequest) error {
+	if !parsed.approved {
+		return g.recordDispatchedUserPrompt(child, run, req.ToolId, req.Prompt)
+	}
+	if _, busy := g.admissions.LoadOrStore(child.Id, run); busy {
+		return errors.New("thread is being prepared")
+	}
+	err := g.acceptApprovedChild(child, parent, run, parsed, req)
+	if err != nil {
+		g.admissions.CompareAndDelete(child.Id, run)
+	}
+	return err
+}
+
+func (g *Gateway) acceptApprovedChild(child *clefpb.Session, parent, run string, parsed parsedDispatchThread, req *clefpb.SendPromptRequest) error {
+	current, err := g.requireProjectThread(child.ProjectId, child.Id)
+	if err != nil {
+		return err
+	}
+	if err := g.validateProposalChild(current, parent, parsed); err != nil {
+		return err
+	}
+	if err := g.checkPreviousDestination(current, req); err != nil {
+		return err
+	}
+	event := g.dispatchedPrompt(current, run, req.ToolId, req.Prompt)
+	event.Run = g.acceptedFact(run, req)
+	if g.cfg.Sessions != nil && g.cfg.Sessions.History(parent).Reviewed != "" {
+		event.Run.Reviewed = "Use only the assignment and this thread after a reviewed handoff."
+	}
+	_, _, err = g.recordUserEvent(event)
+	return err
 }

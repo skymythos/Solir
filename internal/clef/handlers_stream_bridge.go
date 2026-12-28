@@ -9,17 +9,15 @@ import (
 	"time"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
-	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
 
 const (
 	maxInlineStreamBytes    = 48 * 1024
 	inlineTruncationNotice  = "\n... [output truncated for inline display]"
 	defaultFinalAnswerPhase = "final_answer"
-	defaultReasoningTitle   = "Reasoning"
-	compactionToolKind      = "compaction"
 )
 
 type activeTextStream struct {
@@ -191,25 +189,22 @@ func (b *structuredStreamBridge) publishDelta(blockID, delta string) {
 	})
 }
 
+func (b *structuredStreamBridge) blockSource(id string) projection.BlockSource {
+	return projection.BlockSource{
+		ID:        id,
+		SessionID: b.sessionID,
+		RunID:     b.runID,
+		ToolID:    b.toolID,
+		CreatedAt: time.Now(),
+	}
+}
+
 func (b *structuredStreamBridge) emitCompaction(ev adapters.CanonicalEvent) {
 	b.mu.Lock()
 	seq := b.nextSeqLocked()
 	b.mu.Unlock()
-	blk := &clefpb.StreamBlock{
-		Id:        fmt.Sprintf("blk-compact-%s-%s", b.runID, sanitizeCodexBlockSuffix(ev.BlockID, seq)),
-		SessionId: b.sessionID,
-		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_SYSTEM,
-		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_NOTICE,
-		ToolId:    b.toolID,
-		Title:     fallbackStr(ev.Title, "Context compacted"),
-		Content:   fallbackStr(ev.Text, "Earlier conversation context was compacted."),
-		Streaming: false,
-		Meta: &clefpb.StreamBlockMeta{
-			TurnId:   b.runID,
-			ToolKind: compactionToolKind,
-		},
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	}
+	id := fmt.Sprintf("blk-compact-%s-%s", b.runID, sanitizeCodexBlockSuffix(ev.BlockID, seq))
+	blk := b.blockSource(id).Compaction(ev)
 	b.gw.publishCompletedItem(blk, sessionlog.BlockNotice, b.toolID, true)
 	b.gw.dispatchHook(context.WithoutCancel(b.ctx), b.projectID, b.sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_COMPACT, b.toolID, map[string]any{
 		"blockId": blk.GetId(),
@@ -220,26 +215,9 @@ func (b *structuredStreamBridge) emitCompaction(ev adapters.CanonicalEvent) {
 }
 
 func (b *structuredStreamBridge) emitUsage(ev adapters.CanonicalEvent) {
-	total := ev.InputTokens + ev.OutputTokens
-	if total <= 0 {
+	usage := projection.StreamUsage(b.toolID, ev, b.fallbackModel)
+	if usage == nil {
 		return
-	}
-	model := fallbackStr(ev.Model, b.fallbackModel)
-	window := ev.ContextWindow
-	if window <= 0 {
-		window = tools.ContextWindowForModel(b.toolID, model)
-	}
-	usage := &clefpb.ContextUsage{
-		InputTokens:      ev.InputTokens,
-		CachedTokens:     ev.CacheReadTokens,
-		CacheWriteTokens: ev.CacheWriteTokens,
-		OutputTokens:     ev.OutputTokens,
-		TotalTokens:      total,
-		ContextWindow:    window,
-		Model:            model,
-		Cli:              b.toolID,
-		Source:           "reported",
-		CostUsd:          ev.CostUSD,
 	}
 	b.gw.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_USAGE_UPDATED, b.sessionID, usage)
 }
@@ -258,21 +236,8 @@ func (b *structuredStreamBridge) emitErrorNotice(ev adapters.CanonicalEvent) {
 	b.emittedError = true
 	seq := b.nextSeqLocked()
 	b.mu.Unlock()
-	blk := &clefpb.StreamBlock{
-		Id:        fmt.Sprintf("blk-err-%s-%d", b.runID, seq),
-		SessionId: b.sessionID,
-		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_SYSTEM,
-		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_NOTICE,
-		ToolId:    b.toolID,
-		Title:     "Error",
-		Content:   clampInlineStreamText(msg),
-		Streaming: false,
-		Meta: &clefpb.StreamBlockMeta{
-			TurnId:  b.runID,
-			IsError: true,
-		},
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	}
+	id := fmt.Sprintf("blk-err-%s-%d", b.runID, seq)
+	blk := b.blockSource(id).ErrorNotice(clampInlineStreamText(msg))
 	b.gw.publishCompletedItem(blk, sessionlog.BlockNotice, b.toolID, true)
 }
 
@@ -288,7 +253,7 @@ func (b *structuredStreamBridge) finish() {
 
 func (g *Gateway) publishCompletedItem(blk *clefpb.StreamBlock, kind sessionlog.StreamBlockKind, tool string, persist bool) {
 	if persist && g.cfg.Sessions != nil {
-		event, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{SessionID: blk.SessionId, CLI: tool, Type: "item.completed", BlockID: blk.Id, BlockKind: kind, Payload: buildStreamBlockLogPayload(blk, tool)})
+		event, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{SessionID: blk.SessionId, CLI: tool, Type: "item.completed", BlockID: blk.Id, BlockKind: kind, Payload: projection.StreamBlockLogPayload(blk, tool)})
 		if err != nil {
 			slog.Warn("persist completed block", "sessionId", blk.SessionId, "block", blk.Id, "err", err)
 		}
@@ -298,60 +263,4 @@ func (g *Gateway) publishCompletedItem(blk *clefpb.StreamBlock, kind sessionlog.
 		blk.Meta.EventSeq = event.Seq
 	}
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, blk.SessionId, blk)
-}
-
-func buildStreamBlockLogPayload(blk *clefpb.StreamBlock, cli string) map[string]any {
-	payload := map[string]any{
-		"content": blk.GetContent(),
-		"cli":     cli,
-	}
-	if title := blk.GetTitle(); title != "" {
-		payload["title"] = title
-	}
-	if blk.GetRole() == clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_SYSTEM {
-		payload["role"] = "system"
-	}
-	meta := blk.GetMeta()
-	if meta == nil {
-		return payload
-	}
-	putNonEmpty(payload, "turnId", meta.GetTurnId())
-	putNonEmpty(payload, "phase", meta.GetPhase())
-	putNonEmpty(payload, "command", meta.GetCommand())
-	putNonEmpty(payload, "cwd", meta.GetCwd())
-	putNonEmpty(payload, "filePath", meta.GetFilePath())
-	putNonEmpty(payload, "toolKind", meta.GetToolKind())
-	putNonEmpty(payload, "toolStatus", meta.GetToolStatus())
-	putNonEmpty(payload, "attachmentUri", meta.GetAttachmentUri())
-	putNonEmpty(payload, "model", meta.GetModel())
-	putNonEmpty(payload, "checkpointId", meta.GetCheckpointId())
-	if meta.GetEventSeq() > 0 {
-		payload["eventSeq"] = meta.GetEventSeq()
-	}
-	if meta.GetHasGitCheckpoint() {
-		payload["hasGitCheckpoint"] = true
-	}
-	if meta.GetDurationMs() > 0 {
-		payload["durationMs"] = meta.GetDurationMs()
-	}
-	if meta.GetAdded() > 0 {
-		payload["added"] = meta.GetAdded()
-	}
-	if meta.GetDeleted() > 0 {
-		payload["deleted"] = meta.GetDeleted()
-	}
-	if meta.GetHasExitCode() {
-		payload["hasExitCode"] = true
-		payload["exitCode"] = meta.GetExitCode()
-	}
-	if meta.GetIsError() {
-		payload["isError"] = true
-	}
-	return payload
-}
-
-func putNonEmpty(m map[string]any, k, v string) {
-	if v != "" {
-		m[k] = v
-	}
 }

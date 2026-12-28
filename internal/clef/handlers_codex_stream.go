@@ -9,10 +9,10 @@ import (
 	"time"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/identifier"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
-	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
 
 const maxBlockSuffixBytes = 32
@@ -94,7 +94,7 @@ func (g *Gateway) executeStructuredAttempt(
 	}
 	bridge.finish()
 	profileID := fallbackStr(turnReq.ExecSpecBase.ProfileID, "default")
-	usage := buildStructuredContextUsage(toolID, res, sendReq.GetModel())
+	usage := projection.TurnUsage(toolID, res, sendReq.GetModel())
 	text := res.Text
 	emittedErr := bridge.didEmitError()
 	if text == "" && runErr != nil && !emittedErr {
@@ -192,33 +192,6 @@ func resolveRateLimitResetUnix(nowUnix int64, rl *adapters.RateLimitError, defau
 		cooldown = sandbox.DefaultProfileCooldownSeconds
 	}
 	return nowUnix + int64(cooldown)
-}
-
-func buildStructuredContextUsage(toolID string, res adapters.TurnResult, fallbackModel string) *clefpb.ContextUsage {
-	total := res.InputTokens + res.OutputTokens
-	if total <= 0 {
-		return nil
-	}
-	model := strings.TrimSpace(res.Model)
-	if model == "" {
-		model = strings.TrimSpace(fallbackModel)
-	}
-	window := res.ContextWindow
-	if window <= 0 {
-		window = tools.ContextWindowForModel(toolID, model)
-	}
-	return &clefpb.ContextUsage{
-		InputTokens:      res.InputTokens,
-		CachedTokens:     res.CacheReadTokens,
-		CacheWriteTokens: res.CacheWriteTokens,
-		OutputTokens:     res.OutputTokens,
-		TotalTokens:      total,
-		ContextWindow:    window,
-		Model:            model,
-		Cli:              toolID,
-		Source:           "reported",
-		CostUsd:          res.CostUSD,
-	}
 }
 
 func sanitizeCodexBlockSuffix(raw string, seq int) string {

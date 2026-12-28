@@ -3,41 +3,23 @@ package clef
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/mcp"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
-func (g *Gateway) coordListThreads(ctx context.Context, projectID string) (mcp.ToolResult, error) {
-	threads := g.collectSessionThreads(ctx, projectID)
-	type threadView struct {
-		ID           string `json:"id"`
-		Title        string `json:"title"`
-		CLI          string `json:"cli"`
-		Model        string `json:"model,omitempty"`
-		Effort       string `json:"effort,omitempty"`
-		Branch       string `json:"branch"`
-		WorktreePath string `json:"worktree_path"`
-		WorktreeMode string `json:"worktree_mode"`
-		Status       string `json:"status"`
-		DiffSummary  string `json:"diff_summary"`
-		DiffFiles    int32  `json:"diff_file_count"`
-		Added        int32  `json:"added"`
-		Deleted      int32  `json:"deleted"`
+func (g *Gateway) coordListThreads(ctx context.Context, project, parent string) (mcp.ToolResult, error) {
+	var threads []*clefpb.SessionThread
+	for _, child := range g.coordinatorThreads(project, parent) {
+		threads = append(threads, g.buildSessionThreadSummary(ctx, child))
 	}
-	views := make([]threadView, 0, len(threads))
-	for _, th := range threads {
-		views = append(views, threadView{
-			ID: th.GetId(), Title: th.GetTitle(), CLI: th.GetCli(), Model: th.GetModel(), Effort: th.GetEffort(), Branch: th.GetBranch(),
-			WorktreePath: th.GetWorktreePath(), WorktreeMode: th.GetWorktreeMode(), Status: th.GetStatus(),
-			DiffSummary: th.GetDiffSummary(), DiffFiles: th.GetDiffFileCount(), Added: th.GetAdded(), Deleted: th.GetDeleted(),
-		})
-	}
-	return jsonCoordinatorResult(views)
+	return jsonCoordinatorResult(projection.ThreadViews(threads, g.scrubber.ScrubString))
 }
 
 func (g *Gateway) parseThreadTarget(projectID string, rawInput json.RawMessage) (*clefpb.Session, error) {
@@ -50,29 +32,37 @@ func (g *Gateway) parseThreadTarget(projectID string, rawInput json.RawMessage) 
 	return g.requireProjectThread(projectID, in.ThreadID)
 }
 
-func (g *Gateway) coordInspectThread(ctx context.Context, projectID string, rawInput json.RawMessage) (mcp.ToolResult, error) {
+func (g *Gateway) coordInspectThread(ctx context.Context, projectID, parent string, rawInput json.RawMessage) (mcp.ToolResult, error) {
 	sess, err := g.parseThreadTarget(projectID, rawInput)
 	if err != nil {
 		return mcp.ToolResult{}, err
+	}
+	if parent != "" && !g.visibleProposalChild(sess, parent) {
+		return mcp.ToolResult{}, errors.New("thread unavailable to this coordinator")
 	}
 	var diffSummary string
 	var diffFiles []projects.DiffFile
 	if wt := strings.TrimSpace(sess.GetWorktreePath()); wt != "" {
 		diffSummary, diffFiles = projects.CollectWorktreeDiff(ctx, wt, sess.GetBaseCommit())
 	}
+	scrub := g.scrubber.ScrubString
+	for i, file := range diffFiles {
+		diffFiles[i].Path = scrub(file.Path)
+		diffFiles[i].Patch = scrub(file.Patch)
+	}
 	return jsonCoordinatorResult(map[string]any{
 		"thread_id":     sess.GetId(),
-		"title":         sess.GetTitle(),
-		"cli":           sess.GetToolId(),
-		"model":         sess.GetModel(),
-		"effort":        sess.GetEffort(),
-		"branch":        sess.GetBranch(),
-		"worktree_path": sess.GetWorktreePath(),
+		"title":         scrub(sess.GetTitle()),
+		"cli":           scrub(sess.GetToolId()),
+		"model":         scrub(sess.GetModel()),
+		"effort":        scrub(sess.GetEffort()),
+		"branch":        scrub(sess.GetBranch()),
+		"worktree_path": scrub(sess.GetWorktreePath()),
 		"worktree_mode": sess.GetWorktreeMode(),
 		"status":        g.sessionStatus(sess.GetId()),
-		"diff_summary":  diffSummary,
+		"diff_summary":  scrub(diffSummary),
 		"diff_files":    diffFiles,
-		"output_tail":   g.lastSessionOutput(sess.GetId()),
+		"output_tail":   scrub(g.lastSessionOutput(sess.GetId())),
 	})
 }
 

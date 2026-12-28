@@ -9,11 +9,17 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/hooks"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
+	"google.golang.org/protobuf/proto"
 )
 
 func (g *Gateway) executeSubmittedTurn(ctx context.Context, conn *peerConn, run string, req *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	if req.WorkspaceMode == startThreadsMode {
+		execution := proto.CloneOf(req)
+		execution.WorkspaceMode = "coordinate"
+		return g.performAgentTurn(ctx, conn, run, execution, false)
+	}
 	args := strings.Fields(req.GetPrompt())
-	if turnGoal(ctx).instruction != "" || len(args) == 0 || args[0] != "/verify" {
+	if req.WorkspaceMode == proposeMode || turnGoal(ctx).instruction != "" || len(args) == 0 || args[0] != "/verify" {
 		if _, err := g.activeSession(req.SessionId); err != nil {
 			return parsedCLIOutput{}, err
 		}

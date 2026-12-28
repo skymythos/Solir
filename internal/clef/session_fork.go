@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
@@ -246,7 +247,7 @@ func (g *Gateway) forkPayload(ev sessionlog.EventEnvelope, target string) (map[s
 		}
 		raw = data
 	}
-	var payload map[string]any
+	var payload projection.BlockPayload
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if err := dec.Decode(&payload); err != nil {
@@ -260,14 +261,14 @@ func (g *Gateway) forkPayload(ev sessionlog.EventEnvelope, target string) (map[s
 	delete(payload, "eventSeq")
 	delete(payload, "approvalId")
 	delete(payload, "idempotencyKey")
-	if uri := payloadString(payload, "attachmentUri"); uri != "" {
+	if uri := payload.Text("attachmentUri"); uri != "" {
 		copied, err := g.copyForkAttachment(ev.SessionID, target, uri)
 		if err != nil {
 			return nil, err
 		}
 		payload["attachmentUri"] = copied
 	}
-	refs := payloadFiles(payload, "attachments")
+	refs := payload.Files("attachments")
 	for i, ref := range refs {
 		copied, err := g.copyForkAttachment(ev.SessionID, target, ref)
 		if err != nil {

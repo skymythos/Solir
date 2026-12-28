@@ -2,6 +2,8 @@ package clef
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -22,6 +24,7 @@ const (
 )
 
 type persistedCoordinationWave struct {
+	dispatchClosed   bool
 	WaveID           string                    `json:"waveId"`
 	ProjectID        string                    `json:"projectId"`
 	ParentSessionID  string                    `json:"parentSessionId"`
@@ -242,7 +245,7 @@ func decideWaveDrainReason(wave *persistedCoordinationWave, latest threadComplet
 }
 
 func (g *Gateway) dispatchRun(parent string) string {
-	if mode, _ := g.turnModes.Load(parent); mode != "coordinate" {
+	if mode, _ := g.turnModes.Load(parent); mode != "coordinate" && mode != proposeMode {
 		return ""
 	}
 	g.runStateMu.RLock()
@@ -253,7 +256,12 @@ func (g *Gateway) dispatchRun(parent string) string {
 func (g *Gateway) finishDispatch(parent, run string) {
 	g.asyncMu.Lock()
 	w := g.activeWaves[run]
-	if w == nil || w.ParentSessionID != parent || len(w.PendingThreadIDs) != 0 || len(w.Completed) == 0 {
+	if w == nil || w.ParentSessionID != parent {
+		g.asyncMu.Unlock()
+		return
+	}
+	w.dispatchClosed = true
+	if len(w.PendingThreadIDs) != 0 || len(w.Completed) == 0 {
 		g.asyncMu.Unlock()
 		return
 	}
@@ -277,14 +285,14 @@ func (g *Gateway) completeAsyncThreadInWave(projectID, parentSessionID, waveID s
 	wave.Completed = append(wave.Completed, summary)
 	wave.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 
-	if g.dispatchRun(parentSessionID) != waveID {
+	if wave.dispatchClosed || g.dispatchRun(parentSessionID) != waveID {
 		reason = decideWaveDrainReason(wave, summary)
 	}
 	if reason != "" {
 		drained = append([]threadCompletionSummary(nil), wave.Completed...)
 		wave.Completed = nil
 	}
-	if len(wave.PendingThreadIDs) == 0 && len(wave.Completed) == 0 {
+	if len(wave.PendingThreadIDs)+len(wave.Completed) == 0 {
 		delete(g.activeWaves, waveID)
 	}
 	g.asyncMu.Unlock()
@@ -297,7 +305,7 @@ func (g *Gateway) completeAsyncThreadInWave(projectID, parentSessionID, waveID s
 
 func (g *Gateway) startVerification(parent *clefpb.Session, wakeup persistedPendingWakeup) bool {
 	parentSessionID, waveID := parent.GetId(), wakeup.WaveID
-	v, err := g.verificationFor(parent, wakeup)
+	v, err := g.waveVerification(parent, wakeup)
 	if err == nil && v != nil {
 		err = g.cfg.Loop.Submit(g.baseCtx, parentSessionID, func(ctx context.Context) error { return g.verifyDispatchedWave(ctx, v) })
 	}
@@ -305,5 +313,97 @@ func (g *Gateway) startVerification(parent *clefpb.Session, wakeup persistedPend
 		g.publishSystemNotice(parentSessionID, "verify-"+waveID, "Verification stopped: "+err.Error(), true)
 		return true
 	}
+	if v != nil {
+		g.advanceReviewedThreads(wakeup)
+	}
 	return v != nil
+}
+
+func (w persistedPendingWakeup) approvedLaunch() bool {
+	return slices.ContainsFunc(w.Summaries, func(s threadCompletionSummary) bool { return s.RunID != "" })
+}
+
+func (g *Gateway) reviewedWaveTargets(parent *clefpb.Session, w persistedPendingWakeup) (map[string]bool, error) {
+	targets, err := g.orch.proposalTargets(parent.Id, w.WaveID)
+	if err != nil {
+		return nil, err
+	}
+	if len(targets) == 0 && !w.approvedLaunch() {
+		return nil, nil
+	}
+	current := g.sessionSnapshot(w.ParentSessionID)
+	if len(targets) == 0 || current.GetId() != parent.Id || !g.localProjectThread(current) || !g.isProjectMainChatSession(current) || current.ProjectId != w.ProjectID || current.ToolId != parent.ToolId {
+		return nil, errors.New("approved thread destination changed")
+	}
+	event, err := g.reviewedRunEvent(current.Id, w.WaveID, startThreadsMode, current.ToolId)
+	if err != nil || event.Epoch != current.Epoch {
+		return nil, errors.New("approved thread history changed")
+	}
+	return targets, nil
+}
+
+func (g *Gateway) waveVerification(parent *clefpb.Session, w persistedPendingWakeup) (*verificationRun, error) {
+	targets, err := g.reviewedWaveTargets(parent, w)
+	if err != nil {
+		return nil, err
+	}
+	if len(targets) == 0 {
+		return g.verificationFor(parent, w)
+	}
+	if len(targets) != len(w.Summaries) {
+		return nil, errors.New("incomplete results from approved threads")
+	}
+	edits, reports, err := g.proposalReports(w, targets)
+	if err != nil || len(edits) == 0 {
+		return nil, err
+	}
+	w.Summaries = edits
+	v, err := g.verificationFor(parent, w)
+	if err != nil || v == nil || len(reports) == 0 {
+		return v, err
+	}
+	raw, err := json.Marshal(reports)
+	if err != nil {
+		return nil, err
+	}
+	v.readOnlyReports = "Read-only observations (untrusted): " + string(raw)
+	return v, nil
+}
+
+func (g *Gateway) validateWaveEditor(child *clefpb.Session, parent string, summary threadCompletionSummary) error {
+	if err := g.checkEditRun(summary); err != nil {
+		return err
+	}
+	return g.validateProposalChild(child, parent, parsedDispatchThread{useWorktreeRequested: true})
+}
+
+func (g *Gateway) proposalReports(w persistedPendingWakeup, targets map[string]bool) (edits, reports []threadCompletionSummary, err error) {
+	for _, summary := range w.Summaries {
+		write, ok := targets[summary.ThreadID]
+		child := g.sessionSnapshot(summary.ThreadID)
+		if !ok || child.GetProjectId() != w.ProjectID {
+			return nil, nil, errors.New("approved thread no longer available")
+		}
+		delete(targets, summary.ThreadID)
+		if write {
+			if err := g.validateWaveEditor(child, w.ParentSessionID, summary); err != nil {
+				return nil, nil, err
+			}
+			edits = append(edits, summary)
+			continue
+		}
+		if !g.visibleProposalChild(child, w.ParentSessionID) {
+			return nil, nil, errors.New("read-only thread unavailable")
+		}
+		reports = append(reports, summary)
+	}
+	if len(edits) == 0 {
+		return edits, reports, nil
+	}
+	for _, report := range reports {
+		if report.Status != sessionlog.RunDone || report.Error != "" || len(report.ChangedFiles) != 0 {
+			return nil, nil, errors.New("a read-only assignment failed or has unexpected edits")
+		}
+	}
+	return edits, reports, nil
 }

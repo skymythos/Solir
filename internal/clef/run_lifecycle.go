@@ -40,7 +40,7 @@ func factEvent(sid string, f *sessionlog.RunFact, seq int64) *clefpb.TurnEvent {
 	if f == nil || f.ID == "" {
 		return nil
 	}
-	return &clefpb.TurnEvent{SessionId: sid, RunId: f.ID, ToolId: f.Tool, Model: f.Model, Status: f.Status, AcceptedSeq: seq}
+	return &clefpb.TurnEvent{SessionId: sid, RunId: f.ID, ToolId: f.Tool, Model: f.Model, Effort: f.Effort, Status: f.Status, AcceptedSeq: seq}
 }
 
 func (g *Gateway) promptLookup(in *clefpb.SendPromptRequest, key string) (*clefpb.SendPromptResponse, error) {
@@ -100,7 +100,7 @@ func (g *Gateway) runSnapshot(sid string) *clefpb.TurnEvent {
 	a := g.sessionActivity[sid]
 	g.runStateMu.RUnlock()
 	if a.runID != "" {
-		return &clefpb.TurnEvent{SessionId: sid, RunId: a.runID, ToolId: a.tool, Model: a.model, Status: a.status, AcceptedSeq: a.acceptedSeq}
+		return &clefpb.TurnEvent{SessionId: sid, RunId: a.runID, ToolId: a.tool, Model: a.model, Effort: a.effort, Status: a.status, AcceptedSeq: a.acceptedSeq}
 	}
 	if g.cfg.Sessions == nil {
 		return nil
@@ -136,7 +136,7 @@ func (g *Gateway) restoreLocalRuns() {
 		if f.ID == "" {
 			continue
 		}
-		a := sessionActivity{status: f.Status, tool: f.Tool, model: f.Model, acceptedSeq: f.AcceptedSeq}
+		a := sessionActivity{status: f.Status, tool: f.Tool, model: f.Model, effort: f.Effort, acceptedSeq: f.AcceptedSeq}
 		if f.Status == sessionlog.RunAccepted && g.appendPhase(sid, f.ID, sessionlog.RunFailed) == nil {
 			a.status = sessionlog.RunFailed
 		}
@@ -211,7 +211,7 @@ func (g *Gateway) stopLocalRun(in *clefpb.StopSessionRequest) (proto.Message, er
 		a.status = runStopping
 		g.sessionActivity[sid] = a
 		g.runStateMu.Unlock()
-		req := &clefpb.SendPromptRequest{SessionId: sid, ToolId: a.tool, Model: a.model}
+		req := &clefpb.SendPromptRequest{SessionId: sid, ToolId: a.tool, Model: a.model, Effort: a.effort}
 		err := g.finishLocalRun(req, id, context.Canceled, nil, 0)
 		if !errors.Is(err, context.Canceled) {
 			return nil, err
@@ -226,7 +226,7 @@ func (g *Gateway) stopLocalRun(in *clefpb.StopSessionRequest) (proto.Message, er
 	a.cancel()
 	g.sessionActivity[sid] = a
 	g.runStateMu.Unlock()
-	return &clefpb.TurnEvent{SessionId: sid, RunId: id, Status: a.status, ToolId: a.tool, AcceptedSeq: a.acceptedSeq}, nil
+	return &clefpb.TurnEvent{SessionId: sid, RunId: id, Status: a.status, ToolId: a.tool, Model: a.model, Effort: a.effort, AcceptedSeq: a.acceptedSeq}, nil
 }
 
 func (a sessionActivity) mayFinish(id string) bool {
@@ -251,7 +251,7 @@ func (g *Gateway) finishLocalRun(in *clefpb.SendPromptRequest, id string, execEr
 	}
 	g.sessionActivity[sid] = a
 	g.runStateMu.Unlock()
-	event := &clefpb.TurnEvent{SessionId: sid, RunId: id, ToolId: in.ToolId, Model: in.Model, AcceptedSeq: a.acceptedSeq, DurationMs: elapsed, Usage: usage, Status: sessionlog.RunDone}
+	event := &clefpb.TurnEvent{SessionId: sid, RunId: id, ToolId: in.ToolId, Model: in.Model, Effort: in.Effort, AcceptedSeq: a.acceptedSeq, DurationMs: elapsed, Usage: usage, Status: sessionlog.RunDone}
 	if execErr != nil {
 		event.Status = sessionlog.RunFailed
 		event.Error = g.scrubber.ScrubString(execErr.Error())

@@ -263,16 +263,16 @@ func (g *Gateway) lastSessionUserPrompt(sessionID string) string {
 }
 
 func extractUserPromptFromEvent(ev sessionlog.EventEnvelope) (string, bool) {
-	var payload map[string]any
+	var payload projection.BlockPayload
 	if len(ev.Payload) > 0 {
 		if err := json.Unmarshal(ev.Payload, &payload); err != nil {
 			return "", false
 		}
 	}
-	if ev.Type != "chat.prompt" && payloadString(payload, "role") != "user" {
+	if ev.Type != "chat.prompt" && payload.Text("role") != "user" {
 		return "", false
 	}
-	prompt := strings.TrimSpace(payloadString(payload, "content"))
+	prompt := strings.TrimSpace(payload.Text("content"))
 	return prompt, prompt != ""
 }
 
