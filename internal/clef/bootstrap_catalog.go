@@ -58,6 +58,10 @@ func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRu
 			pb.Capabilities.PromptPrediction = clefpb.CapabilityMode_CAPABILITY_MODE_UNAVAILABLE
 		}
 		g.applyMaasToCLI(pb, id)
+		if id == "codex" && pb.Mode == "native" && pb.DefaultModel == "auto" {
+			pb.DefaultEffort = ""
+			delete(pb.ModelEffortLevels, "auto")
+		}
 		out = append(out, pb)
 	}
 	return out

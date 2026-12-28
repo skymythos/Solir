@@ -3,8 +3,8 @@ package adapters
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -18,8 +18,9 @@ const (
 )
 
 type codexModelCatalog struct {
-	account string
-	options []RuntimeModelOption
+	account     string
+	recommended string
+	options     []RuntimeModelOption
 }
 
 type codexModelListParams struct {
@@ -36,6 +37,7 @@ type codexModelPage struct {
 type codexModel struct {
 	Model         string `json:"model"`
 	DisplayName   string `json:"displayName"`
+	IsDefault     bool   `json:"isDefault"`
 	Hidden        bool   `json:"hidden"`
 	DefaultEffort string `json:"defaultReasoningEffort"`
 	Efforts       []struct {
@@ -81,16 +83,27 @@ func (c *codexModelCatalog) addModel(raw json.RawMessage) {
 	if !validCodexOption(row.Model) || resolveCodexWireModel(row.Model) == "" || c.find(row.Model) != nil {
 		return
 	}
-	option := RuntimeModelOption{Model: row.Model, DisplayName: publicOption(row.DisplayName)}
-	for _, level := range row.Efforts {
-		if validCodexOption(level.Effort) && !slices.Contains(option.EffortLevels, level.Effort) {
-			option.EffortLevels = append(option.EffortLevels, level.Effort)
-		}
+	option := RuntimeModelOption{Model: row.Model, DisplayName: publicOption(row.DisplayName), EffortLevels: row.levels()}
+	if len(row.Efforts) > 0 && len(option.EffortLevels) == 0 {
+		return
 	}
 	if slices.Contains(option.EffortLevels, row.DefaultEffort) {
 		option.DefaultEffort = row.DefaultEffort
 	}
+	if row.IsDefault {
+		c.recommended = option.Model
+	}
 	c.options = append(c.options, option)
+}
+
+func (row codexModel) levels() []string {
+	var levels []string
+	for _, level := range row.Efforts {
+		if validCodexOption(level.Effort) && !slices.Contains(levels, level.Effort) {
+			levels = append(levels, level.Effort)
+		}
+	}
+	return levels
 }
 
 func validCodexOption(value string) bool {
@@ -107,7 +120,7 @@ func (c *codexModelCatalog) find(model string) *RuntimeModelOption {
 }
 
 func (c *codexModelCatalog) checkSelection(model, effort string) error {
-	if model == "" {
+	if c == nil || model == "" {
 		return nil
 	}
 	selected := c.find(model)
@@ -134,16 +147,23 @@ func (c *codexModelCatalog) sessionOptions(model, effort string) *SessionOptions
 }
 
 type codexModelSession struct {
-	worker  *codexWorker
-	catalog *codexModelCatalog
-	model   string
-	effort  string
+	adapter      *CodexAppServerAdapter
+	id           string
+	plan         bool
+	worker       *codexWorker
+	epoch        uint64
+	account      string
+	checkAccount bool
+	required     bool
+	catalog      *codexModelCatalog
+	model        string
+	effort       string
 }
 
 func (a *CodexAppServerAdapter) SessionCapabilities(toolID, sid string) (Capabilities, bool) {
 	a.mu.Lock()
 	s := a.models[sid]
-	if !a.SupportsTool(toolID) || s == nil || s.catalog == nil || s.worker.broken.Load() || s.worker.models.Load() != s.catalog || a.workers[s.worker.key] != s.worker {
+	if !a.SupportsTool(toolID) || s == nil || s.catalog == nil || !s.current() {
 		a.mu.Unlock()
 		return Capabilities{}, false
 	}
@@ -155,83 +175,79 @@ func (a *CodexAppServerAdapter) SessionCapabilities(toolID, sid string) (Capabil
 }
 
 func (a *CodexAppServerAdapter) prepareCodexSession(ctx context.Context, w *codexWorker, p *parsedTurnRequest, native bool) error {
-	session := &codexModelSession{worker: w}
+	s := &codexModelSession{worker: w, epoch: w.modelEpoch.Load(), adapter: a, id: p.sessionID}
 	a.mu.Lock()
-	previous := a.models[p.sessionID]
-	a.models[p.sessionID] = session
+	previous := a.models[s.id]
+	a.models[s.id] = s
 	a.mu.Unlock()
-
-	var catalog *codexModelCatalog
-	err := w.bindThreadAccount(ctx, p)
-	if err == nil && native {
-		catalog, err = w.modelsForAccount(ctx, p)
-	}
-	a.mu.Lock()
-	if a.models[p.sessionID] != session || a.workers[w.key] != w || w.broken.Load() {
-		a.mu.Unlock()
-		return ErrSessionNotActive
-	}
-	if catalog == nil {
-		delete(a.models, p.sessionID)
-		a.mu.Unlock()
-		if previous != nil && previous.catalog != nil {
-			p.sink(p.baseEvent(EventCapabilitiesChanged))
-		}
-		return err
-	}
-	session.catalog = catalog
-	if previous != nil && previous.catalog == catalog {
-		session.model, session.effort = previous.model, previous.effort
-	}
-	a.mu.Unlock()
-	err = catalog.checkSelection(resolveCodexWireModel(p.model), p.effort)
-	if err != nil {
-		p.sink(p.baseEvent(EventCapabilitiesChanged))
-	}
-	return err
-}
-
-func (w *codexWorker) modelsForAccount(ctx context.Context, p *parsedTurnRequest) (*codexModelCatalog, error) {
 	lookup, cancel := codexModelListBudget.bind(ctx)
 	defer cancel()
-	account := p.threadAccount()
-	if p.thread == nil {
-		account = w.accountBinding(lookup)
+	s.checkAccount = native || p.thread != nil || p.prediction != PredictionOff
+	account, err := w.bindThreadAccount(lookup, p, s.checkAccount)
+	var catalog *codexModelCatalog
+	if err == nil && native && account != "" {
+		catalog, err = w.modelsForAccount(lookup, account, s.epoch)
 	}
-	if account == "" {
-		return nil, nil
+	a.mu.Lock()
+	if !s.current() {
+		a.mu.Unlock()
+		return errCodexChanged
 	}
-	w.models.CompareAndSwap(nil, &codexModelCatalog{account: account})
-	current := w.models.Load()
-	if current == nil || current.account != account {
-		return nil, errors.New("the Codex model list is no longer current")
+	s.account, s.catalog = account, catalog
+	s.inherit(previous, p)
+	p.codex = s
+	a.mu.Unlock()
+	if err != nil {
+		return err
 	}
-	if len(current.options) != 0 {
-		return current, nil
+	if s.required && catalog == nil {
+		return errCodexChanged
 	}
-	catalog := w.listModels(lookup, account)
+	return catalog.checkSelection(resolveCodexWireModel(p.model), p.effort)
+}
+
+func (s *codexModelSession) current() bool {
+	w := s.worker
+	return s.adapter.models[s.id] == s && s.adapter.workers[w.key] == w && !w.broken.Load() && s.epoch == w.modelEpoch.Load() && (s.catalog == nil || w.models.Load() == s.catalog)
+}
+
+func (s *codexModelSession) inherit(previous *codexModelSession, p *parsedTurnRequest) {
+	s.required = s.catalog != nil
+	s.plan = p.thread != nil && p.thread.ThreadID != ""
+	if previous != nil && previous.worker == s.worker && previous.account == s.account {
+		s.model, s.effort, s.plan = previous.model, previous.effort, previous.plan
+		s.required = s.required || previous.required
+	}
+}
+
+func (w *codexWorker) modelsForAccount(ctx context.Context, account string, epoch uint64) (*codexModelCatalog, error) {
+	previous := w.models.Load()
+	catalog := w.listModels(ctx, account)
 	if catalog == nil {
-		return nil, nil
+		if previous == nil && epoch == w.modelEpoch.Load() {
+			return nil, nil
+		}
+		w.models.CompareAndSwap(previous, nil)
+		return nil, errCodexChanged
 	}
-	verified := w.accountBinding(lookup)
-	if lookup.Err() != nil {
-		return nil, nil
+	if w.accountBinding(ctx) != account || epoch != w.modelEpoch.Load() {
+		return nil, errCodexChanged
 	}
-	if verified != account {
-		return nil, errors.New("the Codex account changed during model discovery")
+	if !reflect.DeepEqual(previous, catalog) {
+		w.models.CompareAndSwap(previous, catalog)
 	}
-	w.models.CompareAndSwap(current, catalog)
-	current = w.models.Load()
-	if current == nil || current.account != account || len(current.options) == 0 {
-		return nil, errors.New("the Codex model list is no longer current")
+	current := w.models.Load()
+	if !reflect.DeepEqual(current, catalog) || epoch != w.modelEpoch.Load() {
+		return nil, errCodexChanged
 	}
 	return current, nil
 }
 
+var errCodexChanged = fmt.Errorf("%w: %w: the Codex account or model list changed, review your selection", ErrInvalidRequest, ErrSessionConfiguration)
+
 func (w *codexWorker) invalidateModels() {
-	if w.models.Swap(nil) == nil {
-		return
-	}
+	w.modelEpoch.Add(1)
+	w.models.Store(nil)
 	w.stateMu.Lock()
 	defer w.stateMu.Unlock()
 	for _, turn := range w.turns {
@@ -242,11 +258,93 @@ func (w *codexWorker) invalidateModels() {
 func (a *CodexAppServerAdapter) confirmCodexSelection(turn *codexActiveTurn, p *parsedTurnRequest) {
 	a.mu.Lock()
 	s := a.models[turn.sessionID]
-	if s == nil || s.catalog == nil || s.worker != turn.worker || a.active[turn.sessionID] != turn {
+	if s != p.codex || s.worker != turn.worker || a.active[turn.sessionID] != turn {
 		a.mu.Unlock()
 		return
 	}
 	s.model, s.effort = resolveCodexWireModel(p.model), p.effort
+	s.plan = strings.EqualFold(p.collaborationMode, "plan")
 	a.mu.Unlock()
-	p.sink(p.baseEvent(EventCapabilitiesChanged))
+	if s.catalog != nil {
+		p.sink(p.baseEvent(EventCapabilitiesChanged))
+	}
+}
+
+func (w *codexWorker) turnSelection(ctx context.Context, p *parsedTurnRequest) (string, string, error) {
+	s := p.codex
+	model, effort := resolveCodexWireModel(p.model), p.effort
+	lookup, cancel := codexAccountBudget.bind(ctx)
+	defer cancel()
+	if model == "" || effort == "" {
+		var err error
+		model, effort, err = s.defaults(lookup, p, model, effort)
+		if err != nil {
+			return "", "", err
+		}
+	}
+	if s.checkAccount && s.account != w.accountBinding(lookup) {
+		return "", "", errCodexChanged
+	}
+	return model, effort, nil
+}
+
+func (s *codexModelSession) defaults(ctx context.Context, p *parsedTurnRequest, model, effort string) (string, string, error) {
+	if s.catalog != nil && model != "" {
+		return s.catalog.resolve(model, effort, "", "")
+	}
+	resumed := p.thread != nil && p.thread.ThreadID != ""
+	if !resumed && !s.plan && !strings.EqualFold(p.collaborationMode, "plan") && s.model == "" && s.effort == "" && effort == "" {
+		return model, effort, nil
+	}
+	var response struct {
+		Config struct {
+			Model  string `json:"model"`
+			Effort string `json:"model_reasoning_effort"`
+		} `json:"config"`
+	}
+	raw, err := s.worker.call(ctx, codexConfigRead, map[string]any{"cwd": p.workDir, "includeLayers": false, "excludeOrigins": true})
+	if err != nil || json.Unmarshal(raw, &response) != nil {
+		return "", "", errCodexChanged
+	}
+	cfg := response.Config
+	return s.catalog.resolve(model, effort, cfg.Model, cfg.Effort)
+}
+
+func (c *codexModelCatalog) resolve(model, effort, profile, level string) (string, string, error) {
+	if model == "" {
+		model = profile
+	}
+	if c != nil && model == "" {
+		model = c.recommended
+	}
+	if effort == "" {
+		effort = level
+	}
+	if c != nil && effort == "" {
+		option := c.find(model)
+		if option == nil {
+			return "", "", errCodexChanged
+		}
+		if len(option.EffortLevels) == 0 {
+			return model, "", nil
+		}
+		effort = option.DefaultEffort
+	}
+	if !validCodexOption(model) || resolveCodexWireModel(model) == "" || !validCodexOption(effort) {
+		return "", "", fmt.Errorf("%w: %w: choose an explicit Codex model and effort", ErrInvalidRequest, ErrSessionConfiguration)
+	}
+	return model, effort, c.checkSelection(model, effort)
+}
+
+func (p codexTurnStartParams) beforeWrite() error {
+	s := p.binding
+	if s == nil {
+		return errCodexChanged
+	}
+	s.adapter.mu.Lock()
+	defer s.adapter.mu.Unlock()
+	if !s.current() {
+		return errCodexChanged
+	}
+	return nil
 }

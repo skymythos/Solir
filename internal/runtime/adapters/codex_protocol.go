@@ -15,6 +15,7 @@ const (
 	codexThreadCompactStart                 = "thread/compact/start"
 	codexAccountSessionList                 = "accountSession/list"
 	codexModelList                          = "model/list"
+	codexConfigRead                         = "config/read"
 	codexThreadStart                        = "thread/start"
 	codexThreadTurnsList                    = "thread/turns/list"
 	codexThreadImagesRead                   = "thread/images/read"
@@ -59,7 +60,8 @@ type codexInputItem struct {
 }
 
 type codexCollaborationSettings struct {
-	Model string `json:"model,omitempty"`
+	Model  string `json:"model"`
+	Effort string `json:"reasoning_effort,omitempty"`
 }
 
 type codexCollaborationMode struct {
@@ -83,6 +85,7 @@ func (w *codexWorker) turnSandbox(p *parsedTurnRequest) *codexSandboxPolicy {
 }
 
 type codexTurnStartParams struct {
+	binding           *codexModelSession
 	SandboxPolicy     *codexSandboxPolicy     `json:"sandboxPolicy,omitempty"`
 	ThreadID          string                  `json:"threadId"`
 	Input             []codexInputItem        `json:"input"`

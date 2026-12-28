@@ -957,6 +957,8 @@ func handleMockCodexMethod(env jsonRPCEnvelope, threadStarts *int) {
 		mockProcessList(env)
 	case "thread/backgroundTerminals/terminate":
 		mockProcessStop(env)
+	case "config/read":
+		writeMockLine(jsonRPCResponse{ID: env.ID, Result: json.RawMessage(`{"config":{"model":"gpt-5.4","model_reasoning_effort":"medium"}}`)})
 	case "accountSession/list":
 		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"activeSessionId": "a", "sessions": []any{map[string]any{"sessionId": "a", "isActive": true, "userId": "actor", "selectedWorkspaceAccountId": "team"}}}})
 	case "model/list":

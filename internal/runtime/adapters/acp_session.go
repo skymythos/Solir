@@ -33,14 +33,15 @@ type acpTurnState struct {
 }
 
 func (p *ACPPool) runSession(ctx context.Context, worker *acpWorker, parsed *parsedTurnRequest) (TurnResult, error) {
-	meta, isNew, err := worker.ensureSession(ctx, parsed)
+	meta, err := worker.ensureSession(ctx, parsed)
 	if err != nil {
 		return TurnResult{}, err
 	}
-	if !isNew && parsed.resumePrompt != "" {
+	if meta.prompted && parsed.resumePrompt != "" {
 		parsed.prompt = parsed.resumePrompt
 	}
-	if err := worker.configureSessionOptions(ctx, meta, parsed); err != nil {
+	meta, err = worker.configureSessionOptions(ctx, meta, parsed)
+	if err != nil {
 		p.DropSession(parsed.sessionID)
 		return TurnResult{}, fmt.Errorf("%w: %w", ErrSessionConfiguration, err)
 	}
@@ -61,7 +62,7 @@ func (p *ACPPool) runSession(ctx context.Context, worker *acpWorker, parsed *par
 	}
 	defer p.unregisterActiveSession(worker, sess)
 
-	res, err := p.driveACPTurn(ctx, worker, sess, parsed, isNew)
+	res, err := p.driveACPTurn(ctx, worker, sess, parsed, meta)
 	sess.finish()
 	if err != nil || ctx.Err() != nil {
 		p.DropSession(parsed.sessionID)
@@ -79,14 +80,15 @@ func (p *ACPPool) driveACPTurn(
 	worker *acpWorker,
 	sess *acpActiveSession,
 	parsed *parsedTurnRequest,
-	isNewSession bool,
+	meta *acpSessionMeta,
 ) (TurnResult, error) {
-	parsed.emitTurnStarted(parsed.model)
+	model := publicOption(meta.currentModel)
+	parsed.emitTurnStarted(model)
 
 	if !parsed.pathOnlyImage && len(parsed.images) > 0 && !worker.caps.supportsImagePrompt {
 		parsed.sink(parsed.baseEvent(EventImageFallback))
 	}
-	promptText := formatACPUserPromptWithSystem(parsed, isNewSession, worker.caps.supportsAntigravitySystemPrompt)
+	promptText := formatACPUserPromptWithSystem(parsed, !meta.prompted, worker.caps.supportsAntigravitySystemPrompt)
 	promptParams := acpSessionPromptParams{
 		SessionID: sess.acpSessionID,
 		Prompt:    acpContent(promptText, parsed.images, worker.caps.supportsImagePrompt),
@@ -94,7 +96,7 @@ func (p *ACPPool) driveACPTurn(
 	if err := ctx.Err(); err != nil {
 		return TurnResult{}, err
 	}
-	idKey, err := worker.startPromptCall(promptParams, sess.queue)
+	idKey, err := worker.startPromptCall(promptParams, sess, meta)
 	if err != nil {
 		parsed.emitError(parsed.scrub(err.Error()))
 		return TurnResult{Tier: TierStructured}, fmt.Errorf("acp session/prompt: %w", err)
@@ -102,7 +104,7 @@ func (p *ACPPool) driveACPTurn(
 	defer worker.deletePending(idKey)
 
 	state := &acpTurnState{
-		model:        parsed.model,
+		model:        model,
 		startedTools: make(map[string]acpToolSummary),
 	}
 	return consumeACPQueue(ctx, worker, sess, parsed, state)
@@ -154,7 +156,8 @@ func (p *ACPPool) registerActiveSession(w *acpWorker, sess *acpActiveSession) er
 	}
 	w.routeMu.Lock()
 	defer w.routeMu.Unlock()
-	if p.active[sess.solirSessionID] != nil || w.solirToACP[sess.solirSessionID] != sess.acpSessionID || w.broken.Load() {
+	meta := w.sessionMeta[sess.solirSessionID]
+	if p.active[sess.solirSessionID] != nil || meta == nil || meta.acpSessionID != sess.acpSessionID || w.broken.Load() {
 		return ErrSessionNotActive
 	}
 	p.active[sess.solirSessionID] = sess
@@ -182,21 +185,19 @@ func (p *ACPPool) lookupActiveSession(sessionID string) *acpActiveSession {
 	return p.active[sessionID]
 }
 
-func (w *acpWorker) ensureSession(ctx context.Context, parsed *parsedTurnRequest) (*acpSessionMeta, bool, error) {
-	w.routeMu.RLock()
-	existing := w.sessionMeta[parsed.sessionID]
-	w.routeMu.RUnlock()
+func (w *acpWorker) ensureSession(ctx context.Context, parsed *parsedTurnRequest) (*acpSessionMeta, error) {
+	existing := w.sessionSnapshot(parsed.sessionID)
 	if existing != nil && existing.acpSessionID != "" {
 		if existing.account != parsed.threadAccount() || (parsed.thread != nil && existing.prompted && parsed.resumeID() != existing.acpSessionID) {
-			return nil, false, ErrSessionNotActive
+			return nil, ErrSessionNotActive
 		}
-		return existing, !existing.prompted, nil
+		return existing, nil
 	}
 
 	return w.openSession(ctx, parsed)
 }
 
-func (w *acpWorker) openSession(ctx context.Context, parsed *parsedTurnRequest) (*acpSessionMeta, bool, error) {
+func (w *acpWorker) openSession(ctx context.Context, parsed *parsedTurnRequest) (*acpSessionMeta, error) {
 	params := acpSessionNewParams{
 		Cwd:        parsed.workDir,
 		MCPServers: mcpwire.ForACP(parsed.mcpServers, parsed.env),
@@ -224,41 +225,44 @@ func (w *acpWorker) openSession(ctx context.Context, parsed *parsedTurnRequest) 
 	defer cancel()
 	raw, err := w.call(openCtx, method, params)
 	if err != nil {
-		return nil, false, fmt.Errorf("acp %s: %w", method, err)
+		return nil, fmt.Errorf("acp %s: %w", method, err)
 	}
-	return w.bindSession(parsed, params.SessionID, raw)
+	return w.bindSession(parsed, params, raw)
 }
 
-func (w *acpWorker) bindSession(parsed *parsedTurnRequest, resumed string, raw json.RawMessage) (*acpSessionMeta, bool, error) {
+func (w *acpWorker) bindSession(parsed *parsedTurnRequest, params acpSessionNewParams, raw json.RawMessage) (*acpSessionMeta, error) {
 	var res acpSessionNewResult
 	if err := json.Unmarshal(raw, &res); err != nil {
-		return nil, false, fmt.Errorf("decode ACP session: %w", err)
+		return nil, fmt.Errorf("decode ACP session: %w", err)
 	}
+	resumed := params.SessionID
 	if resumed != "" {
 		if res.SessionID != "" && res.SessionID != resumed {
-			return nil, false, ErrSessionNotActive
+			return nil, ErrSessionNotActive
 		}
 		res.SessionID = resumed
 	}
 	meta := parseACPNewSessionMeta(res, parsed)
+	if params.Model != "" && !meta.hasModels && meta.configOptionsByID["model"].ID == "" {
+		meta.legacyModel, meta.currentModel = params.Model, params.Model
+	}
 	meta.generation = w.seq.Add(1)
 	meta.account = parsed.threadAccount()
 	meta.prompted = resumed != ""
 	if meta.acpSessionID == "" {
-		return nil, false, errors.New("acp session/new returned empty sessionId")
+		return nil, errors.New("acp session/new returned empty sessionId")
 	}
 
 	w.routeMu.Lock()
-	for sid, id := range w.solirToACP {
-		if sid != parsed.sessionID && id == meta.acpSessionID {
+	for sid, bound := range w.sessionMeta {
+		if sid != parsed.sessionID && bound.acpSessionID == meta.acpSessionID {
 			w.routeMu.Unlock()
-			return nil, false, errors.New("ACP session already bound")
+			return nil, errors.New("ACP session already bound")
 		}
 	}
-	w.solirToACP[parsed.sessionID] = meta.acpSessionID
 	w.sessionMeta[parsed.sessionID] = meta
 	w.routeMu.Unlock()
-	return meta, !meta.prompted, nil
+	return meta, nil
 }
 
 func (w *acpWorker) closeSession(id string) {

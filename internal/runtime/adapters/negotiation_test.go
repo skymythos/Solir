@@ -82,7 +82,7 @@ func TestACPNegotiationAndColdResume(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			req := TurnRequest{SessionID: "s", ToolID: row.tool, RunID: "r", BinaryPath: "/bin/" + row.tool, WorkDir: t.TempDir(), Thread: &ThreadReference{Account: "A"}, Prompt: "full-history", ResumePrompt: "increment", Model: "advanced", Effort: "xhigh", CollaborationMode: "plan"}
+			req := TurnRequest{SessionID: "s", ToolID: row.tool, RunID: "r", BinaryPath: "/bin/" + row.tool, WorkDir: t.TempDir(), Thread: &ThreadReference{Account: "A"}, Prompt: "full-history", ResumePrompt: "increment", Model: "advanced", Effort: "high", CollaborationMode: "plan"}
 			var before *SessionOptions
 			result, err := r.RunTurn(ctx, req, func(ev CanonicalEvent) {
 				if ev.Kind == EventCapabilitiesChanged && before == nil {

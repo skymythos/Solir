@@ -56,10 +56,13 @@ func (f *providerFixture) configure(params json.RawMessage) bool {
 		}
 		f.model = "pro"
 	case "reasoning_effort":
-		if cfg.Value != "high" {
+		if cfg.Value != "high" && cfg.Value != "low" {
 			return false
 		}
-		f.effort = "high"
+		f.effort = cfg.Value
+		if os.Getenv("SOLIR_MOCK_SELECTION") == "drift" {
+			f.model = "fast"
+		}
 	default:
 		return false
 	}
@@ -101,6 +104,10 @@ func (f *providerFixture) prompt(in *bufio.Scanner, params json.RawMessage) bool
 
 func mockACPProvider() {
 	f := providerFixture{tool: filepath.Base(os.Getenv("SOLIR_MOCK_BINARY")), model: "fast", effort: "low"}
+	selection := os.Getenv("SOLIR_MOCK_SELECTION")
+	if selection == "unknown" {
+		f.effort = ""
+	}
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
 		var env jsonRPCEnvelope
@@ -120,6 +127,14 @@ func mockACPProvider() {
 		case "session/new":
 			result["sessionId"] = "bound"
 			result["configOptions"] = f.options()
+			if selection == "direct" {
+				var params acpSessionNewParams
+				if json.Unmarshal(env.Params, &params) != nil || params.Model == "" {
+					return
+				}
+				f.model, f.effort = params.Model, ""
+				delete(result, "configOptions")
+			}
 		case "session/resume", "session/load":
 			if !strings.Contains(string(env.Params), `"sessionId":"bound"`) {
 				return
@@ -132,7 +147,13 @@ func mockACPProvider() {
 			}
 			result["configOptions"] = f.options()
 		case "session/prompt":
-			if !f.prompt(in, env.Params) {
+			if selection != "" {
+				bumpCounterFile(os.Getenv("SOLIR_MOCK_COUNTER_FILE"))
+				result["model"], result["text"] = f.model, f.model+"/"+f.effort
+				if selection == "misreport" {
+					result["model"] = "other"
+				}
+			} else if !f.prompt(in, env.Params) {
 				return
 			}
 			result["stopReason"] = "end_turn"

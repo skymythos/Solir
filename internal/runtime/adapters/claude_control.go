@@ -53,12 +53,9 @@ type claudePendingControl struct {
 
 type claudeAskUserQuestionInput struct {
 	Questions []struct {
-		Question string `json:"question"`
-		Header   string `json:"header"`
-		Options  []struct {
-			Label       string `json:"label"`
-			Description string `json:"description"`
-		} `json:"options"`
+		Question string            `json:"question"`
+		Header   string            `json:"header"`
+		Options  []UserInputOption `json:"options"`
 	} `json:"questions"`
 }
 
@@ -148,19 +145,12 @@ func handleClaudeAskUserQuestion(
 	}
 	questions := make([]UserInputQuestion, 0, len(in.Questions))
 	for idx, q := range in.Questions {
-		opts := make([]UserInputOption, 0, len(q.Options))
-		for _, opt := range q.Options {
-			opts = append(opts, UserInputOption{
-				Label:       parsed.scrub(opt.Label),
-				Description: parsed.scrub(opt.Description),
-			})
-		}
 		questions = append(questions, UserInputQuestion{
 			ID:         fmt.Sprintf("q-%d", idx+1),
 			Header:     parsed.scrub(firstNonEmpty(q.Header, fmt.Sprintf("Question %d", idx+1))),
 			Question:   parsed.scrub(q.Question),
 			AllowOther: true,
-			Options:    opts,
+			Options:    parsed.scrubOptions(q.Options),
 		})
 	}
 	if len(questions) == 0 {
@@ -263,44 +253,24 @@ func synthesizeClaudeDiffPatch(
 	in *claudeEditInput,
 	scrub func(string) string,
 ) (string, int32, int32) {
+	hunk := func(before, after string) (string, int32, int32) {
+		return formatTextHunk(scrub(before), scrub(after))
+	}
 	if toolLower == "write" {
-		return formatClaudeHunk("", in.Content, scrub)
+		return hunk("", in.Content)
 	}
 	if toolLower == "multiedit" && len(in.Edits) > 0 {
 		var b strings.Builder
 		var totalAdd, totalDel int32
 		for _, ed := range in.Edits {
-			chunk, a, d := formatClaudeHunk(ed.OldString, ed.NewString, scrub)
+			chunk, a, d := hunk(ed.OldString, ed.NewString)
 			b.WriteString(chunk)
 			totalAdd += a
 			totalDel += d
 		}
 		return b.String(), totalAdd, totalDel
 	}
-	return formatClaudeHunk(in.OldString, in.NewString, scrub)
-}
-
-func formatClaudeHunk(oldStr, newStr string, scrub func(string) string) (string, int32, int32) {
-	cleanOld := scrub(oldStr)
-	cleanNew := scrub(newStr)
-	if cleanOld == "" && cleanNew == "" {
-		return "", 0, 0
-	}
-	var b strings.Builder
-	var added, deleted int32
-	if cleanOld != "" {
-		for line := range strings.SplitSeq(strings.TrimSuffix(cleanOld, "\n"), "\n") {
-			b.WriteString("-" + line + "\n")
-			deleted++
-		}
-	}
-	if cleanNew != "" {
-		for line := range strings.SplitSeq(strings.TrimSuffix(cleanNew, "\n"), "\n") {
-			b.WriteString("+" + line + "\n")
-			added++
-		}
-	}
-	return b.String(), added, deleted
+	return hunk(in.OldString, in.NewString)
 }
 
 func claudePermissionModeArg(req *parsedTurnRequest) string {
@@ -330,13 +300,11 @@ func (s *activeClaudeSession) takePendingControl(requestID string, question bool
 	s.ctrlMu.Lock()
 	defer s.ctrlMu.Unlock()
 	ctrl, ok := s.pendingControls[requestID]
-	if ctrl.question != question {
+	if !ok || ctrl.question != question {
 		return claudePendingControl{}, false
 	}
-	if ok {
-		delete(s.pendingControls, requestID)
-	}
-	return ctrl, ok
+	delete(s.pendingControls, requestID)
+	return ctrl, true
 }
 
 func (s *activeClaudeSession) writeControlAllow(requestID string, updatedInput any) error {
@@ -349,42 +317,27 @@ func (s *activeClaudeSession) writeControlAllow(requestID string, updatedInput a
 	} else if updatedInput != nil {
 		parsedInput = updatedInput
 	}
-	return s.writeControlJSON(claudeControlResponseEnvelope{
-		Type: claudeControlResponse,
-		Response: claudeControlResponseBody{
-			Subtype:   "success",
-			RequestID: requestID,
-			Response: map[string]any{
-				"behavior":     "allow",
-				"updatedInput": parsedInput,
-			},
-		},
-	})
+	return s.replyControl(requestID, map[string]any{"behavior": "allow", "updatedInput": parsedInput})
 }
 
 func (s *activeClaudeSession) writeControlDeny(requestID, message string) error {
-	return s.writeControlJSON(claudeControlResponseEnvelope{
-		Type: claudeControlResponse,
-		Response: claudeControlResponseBody{
-			Subtype:   "success",
-			RequestID: requestID,
-			Response: map[string]any{
-				"behavior": "deny",
-				"message":  firstNonEmpty(message, "Action denied by Solir user"),
-			},
-		},
-	})
+	return s.replyControl(requestID, map[string]any{"behavior": "deny", "message": firstNonEmpty(message, "Action denied by Solir user")})
+}
+
+func (s *activeClaudeSession) replyControl(id string, result map[string]any) error {
+	body := claudeControlResponseBody{Subtype: "success", RequestID: id, Response: result}
+	return s.writeStdinJSON(claudeControlResponseEnvelope{Type: claudeControlResponse, Response: body})
 }
 
 func (s *activeClaudeSession) writeControlInterrupt() error {
-	return s.writeControlJSON(claudeControlOutRequest{
+	return s.writeStdinJSON(claudeControlOutRequest{
 		Type:      claudeControlRequest,
 		RequestID: "solir-interrupt",
 		Request:   claudeControlOutBody{Subtype: "interrupt"},
 	})
 }
 
-func (s *activeClaudeSession) writeControlJSON(payload any) error {
+func (s *activeClaudeSession) writeStdinJSON(payload any) error {
 	s.stdinMu.Lock()
 	defer s.stdinMu.Unlock()
 	if !s.stdinOpen || s.stdin == nil {
@@ -404,7 +357,7 @@ func (s *activeClaudeSession) writeControlJSON(payload any) error {
 }
 
 func (s *activeClaudeSession) refuseControl(id string) {
-	err := s.writeControlJSON(claudeControlResponseEnvelope{Type: claudeControlResponse, Response: claudeControlResponseBody{Subtype: "error", RequestID: id, Error: "Unsupported control request"}})
+	err := s.writeStdinJSON(claudeControlResponseEnvelope{Type: claudeControlResponse, Response: claudeControlResponseBody{Subtype: "error", RequestID: id, Error: "Unsupported control request"}})
 	if err != nil {
 		s.cancel()
 	}
@@ -432,5 +385,5 @@ func (s *activeClaudeSession) answerElicitation(id string, answers map[string][]
 		result["action"] = claudeAccept
 		result["content"] = elicitationContent(answers)
 	}
-	return s.writeControlJSON(claudeControlResponseEnvelope{Type: claudeControlResponse, Response: claudeControlResponseBody{Subtype: "success", RequestID: id, Response: result}})
+	return s.replyControl(id, result)
 }

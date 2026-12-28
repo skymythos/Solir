@@ -54,14 +54,19 @@ func (a *CodexAppServerAdapter) driveCodexTurn(
 	turn *codexActiveTurn,
 	parsed *parsedTurnRequest,
 ) (TurnResult, error) {
-	wireModel := resolveCodexWireModel(parsed.model)
+	wireModel, effort, err := worker.turnSelection(ctx, parsed)
+	if err != nil {
+		return TurnResult{}, err
+	}
+	resetMode := parsed.codex.plan || wireModel != "" && effort == "" && parsed.codex.catalog != nil
 	startParams := codexTurnStartParams{
+		binding:           parsed.codex,
 		SandboxPolicy:     worker.turnSandbox(parsed),
 		ThreadID:          turn.threadID,
 		Input:             buildCodexTurnInput(parsed.prompt, parsed.attachments, parsed.images...),
 		Model:             wireModel,
-		Effort:            parsed.effort,
-		CollaborationMode: buildCodexCollaborationMode(parsed.collaborationMode, wireModel),
+		Effort:            effort,
+		CollaborationMode: buildCodexCollaborationMode(parsed.collaborationMode, wireModel, effort, resetMode),
 	}
 	rawResp, err := worker.call(ctx, codexTurnStart, startParams)
 	if err != nil {

@@ -13,30 +13,79 @@ import (
 
 func mockCodexModels() {
 	scanner := bufio.NewScanner(os.Stdin)
-	threads, turns, pages := 0, 0, 0
-	mode := os.Getenv("SOLIR_MOCK_CATALOG")
+	var m modelFixture
+	m.mode = os.Getenv("SOLIR_MOCK_CATALOG")
 	for scanner.Scan() {
 		var env jsonRPCEnvelope
 		if json.Unmarshal(scanner.Bytes(), &env) != nil {
 			os.Exit(21)
 		}
-		switch env.Method {
-		case "model/list":
-			pages++
-			mockCodexModelPage(env, mode)
-		case "accountSession/list":
-			if mode == "missing" || (mode == "switch" && pages > 0) {
-				writeMockLine(jsonRPCResponse{ID: env.ID, Result: map[string]string{"activeSessionId": ""}})
-				continue
-			}
-			handleMockCodexMethod(env, &threads)
-		case "turn/start":
-			turns++
-			mockCodexModelTurn(env, turns, pages)
-		default:
-			handleMockCodexMethod(env, &threads)
-		}
+		m.reply(env)
 	}
+}
+
+type modelFixture struct {
+	mode                           string
+	threads, turns, pages, lookups int
+}
+
+func (m *modelFixture) reply(env jsonRPCEnvelope) {
+	if m.mode == "notify-"+env.Method {
+		writeMockLine(jsonRPCNotification{Method: "account/updated", Params: struct{}{}})
+	}
+	switch env.Method {
+	case "model/list":
+		m.pages++
+		if m.pages > 2 && m.mode == "removed" {
+			writeMockLine(jsonRPCResponse{ID: env.ID, Result: json.RawMessage(`{"data":[{"model":"gamma","isDefault":true,"defaultReasoningEffort":"medium","supportedReasoningEfforts":[{"reasoningEffort":"medium"}]}]}`)})
+			return
+		}
+		if m.pages > 2 && m.mode == "lost" {
+			writeMockLine(jsonRPCResponse{ID: env.ID, Error: &jsonRPCError{Code: -32601, Message: "unavailable"}})
+			return
+		}
+		mockCodexModelPage(env, m.mode)
+	case "accountSession/list":
+		m.lookups++
+		if m.unbound() {
+			writeMockLine(jsonRPCResponse{ID: env.ID, Result: map[string]string{"activeSessionId": ""}})
+			return
+		}
+		handleMockCodexMethod(env, &m.threads)
+	case "config/read":
+		config := `{"config":{"model":"beta","model_reasoning_effort":"xhigh"}}`
+		if m.mode == "recommend" {
+			config = `{"config":{}}`
+		}
+		if m.mode == "obsolete" {
+			config = `{"config":{"model":"removed"}}`
+		}
+		writeMockLine(jsonRPCResponse{ID: env.ID, Result: json.RawMessage(config)})
+	case "turn/start":
+		m.turns++
+		if path := os.Getenv("SOLIR_TURN_ATTEMPT"); path != "" {
+			if err := os.WriteFile(path, []byte("sent"), 0600); err != nil {
+				os.Exit(25)
+			}
+		}
+		mockCodexModelTurn(env, m.turns, m.pages)
+	default:
+		handleMockCodexMethod(env, &m.threads)
+	}
+}
+
+func (m *modelFixture) unbound() bool {
+	switch m.mode {
+	case "missing":
+		return true
+	case "switch":
+		return m.pages > 0
+	case "silent-switch":
+		return m.lookups >= 3
+	case "silent-login":
+		return m.lookups == 1
+	}
+	return false
 }
 
 func mockCodexModelPage(env jsonRPCEnvelope, mode string) {
@@ -48,9 +97,12 @@ func mockCodexModelPage(env jsonRPCEnvelope, mode string) {
 		writeMockLine(jsonRPCResponse{ID: env.ID, Error: &jsonRPCError{Code: -32601, Message: "unsupported"}})
 		return
 	}
-	page := `{"data":[{"id":"internal-a","model":"alpha","displayName":"Alpha Pro","isDefault":true,"defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"low"}]},{"model":"hidden","hidden":true},{"model":"bad name"},{"model":42},{"model":"auto"}],"nextCursor":"second"}`
+	page := `{"data":[{"id":"internal-a","model":"alpha","displayName":"Alpha Pro","isDefault":true,"defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"low"}]},{"model":"hidden","hidden":true},{"model":"bad name"},{"model":"malformed","supportedReasoningEfforts":[{"reasoningEffort":"-unsound"}]},{"model":42},{"model":"auto"}],"nextCursor":"second"}`
 	if p.Cursor == "second" && mode != "cycle" {
 		page = `{"data":[{"model":"alpha"},{"model":"beta","defaultReasoningEffort":"unknown","supportedReasoningEfforts":[{"reasoningEffort":"high"},{"reasoningEffort":"xhigh"},{"reasoningEffort":"-invalid"}]}],"nextCursor":null}`
+	}
+	if mode == "fixed" && p.Cursor == "second" {
+		page = `{"data":[{"model":"fixed","supportedReasoningEfforts":[]}]}`
 	}
 	if mode == "invalid" {
 		page = `{"data":[null,{"model":"-unsafe"},{"id":"missing-wire-model"}]}`
@@ -60,10 +112,25 @@ func mockCodexModelPage(env jsonRPCEnvelope, mode string) {
 
 func mockCodexModelTurn(env jsonRPCEnvelope, turns, pages int) {
 	var p codexTurnStartParams
-	if json.Unmarshal(env.Params, &p) != nil || p.ThreadID != "thr-100" || len(p.Input) == 0 {
+	if json.Unmarshal(env.Params, &p) != nil || (p.ThreadID != "thr-100" && p.ThreadID != "thr-fork") || len(p.Input) == 0 {
 		os.Exit(23)
 	}
 	p.Input[0].Text = fmt.Sprintf("quick:%d/%d/%s/%s", turns, pages, p.Model, p.Effort)
+	if p.CollaborationMode != nil {
+		var request struct {
+			Plan struct {
+				Mode     string `json:"mode"`
+				Settings struct {
+					Model  string `json:"model"`
+					Effort string `json:"reasoning_effort"`
+				} `json:"settings"`
+			} `json:"collaborationMode"`
+		}
+		if json.Unmarshal(env.Params, &request) != nil || !slices.Contains([]string{"plan", "default"}, request.Plan.Mode) || request.Plan.Settings.Model == "" || request.Plan.Settings.Model != p.Model || request.Plan.Settings.Effort != p.Effort {
+			os.Exit(26)
+		}
+		p.Input[0].Text += "/" + request.Plan.Mode
+	}
 	encoded, err := json.Marshal(p)
 	if err != nil {
 		os.Exit(24)
@@ -127,7 +194,7 @@ func TestCodexModelDiscoveryAndSwitch(t *testing.T) {
 	}
 	req.Model, req.Effort = "beta", "xhigh"
 	second, err := r.RunTurn(t.Context(), req, nil)
-	if err != nil || second.Text != "2/2/beta/xhigh" || second.Thread == nil || second.Thread.ThreadID != first.Thread.ThreadID || driver.prepareCount() != 1 {
+	if err != nil || second.Text != "2/10/beta/xhigh" || second.Thread == nil || second.Thread.ThreadID != first.Thread.ThreadID || driver.prepareCount() != 1 {
 		t.Fatalf("model switch: %+v %v", second, err)
 	}
 	after, ok = r.SessionCapabilities("codex", req.SessionID)
@@ -153,7 +220,7 @@ func TestCodexModelColdRejectionKeepsChoices(t *testing.T) {
 	}
 	req.Model, req.Effort, req.RunID = "beta", "high", "manual-retry"
 	retry, err := r.RunTurn(t.Context(), req, nil)
-	if err != nil || retry.Text != "1/2/beta/high" {
+	if err != nil || retry.Text != "1/4/beta/high" {
 		t.Fatalf("stale choice consumed a turn or blocked recovery: %v %v", retry, err)
 	}
 }

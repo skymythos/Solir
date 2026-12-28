@@ -16,6 +16,50 @@ const (
 	toolStatusFailed     = "failed"
 )
 
+type CapabilityMode uint8
+
+const (
+	Unsupported CapabilityMode = iota
+	Native
+	Fallback
+	Unavailable
+)
+
+type SessionOptions struct {
+	Models, EffortLevels        []string
+	CurrentModel, CurrentEffort string
+	ModelOptions                []RuntimeModelOption
+}
+
+type RuntimeModelOption struct {
+	Model         string
+	DisplayName   string
+	EffortLevels  []string
+	DefaultEffort string
+}
+
+type Capabilities struct {
+	Options              *SessionOptions
+	Streaming            CapabilityMode
+	ToolEvents           CapabilityMode
+	Interrupt            CapabilityMode
+	Steer                CapabilityMode
+	Approval             CapabilityMode
+	UserInput            CapabilityMode
+	Plan                 CapabilityMode
+	ImageInput           CapabilityMode
+	LocalImageInput      CapabilityMode
+	Compact              CapabilityMode
+	Resume               CapabilityMode
+	PersistentThreads    CapabilityMode
+	ImageGeneration      CapabilityMode
+	InteractiveApps      CapabilityMode
+	Memory               CapabilityMode
+	BackgroundProcesses  CapabilityMode
+	PromptPrediction     CapabilityMode
+	NegotiatesImageInput bool
+}
+
 type EventKind string
 
 const (
@@ -215,15 +259,6 @@ func firstNonEmpty(values ...string) string {
 	for _, v := range values {
 		if trimmed := strings.TrimSpace(v); trimmed != "" {
 			return trimmed
-		}
-	}
-	return ""
-}
-
-func firstNonEmptyRaw(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
 		}
 	}
 	return ""

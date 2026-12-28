@@ -2,9 +2,9 @@ package adapters
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -266,10 +266,7 @@ func (a *ClaudeAdapter) Interrupt(sessionID string) error {
 func (a *ClaudeAdapter) Close() error {
 	a.mu.Lock()
 	a.closed = true
-	active := make([]*activeClaudeSession, 0, len(a.sessions))
-	for _, sess := range a.sessions {
-		active = append(active, sess)
-	}
+	active := slices.Collect(maps.Values(a.sessions))
 	clear(a.sessions)
 	a.mu.Unlock()
 
@@ -314,25 +311,8 @@ func (a *ClaudeAdapter) lookupSession(sessionID string) *activeClaudeSession {
 }
 
 func (s *activeClaudeSession) writeSteer(prompt string, images ...PromptImage) error {
-	s.stdinMu.Lock()
-	defer s.stdinMu.Unlock()
-	if !s.stdinOpen || s.stdin == nil {
-		return ErrSteerNotSupported
-	}
-	raw, err := json.Marshal(claudeUserLine{
-		Type: "user",
-		Message: claudeUserMessage{
-			Role:    "user",
-			Content: claudeContent(prompt, images),
-		},
-	})
-	if err != nil {
-		return err
-	}
-	raw = append(raw, '\n')
-	if _, err := s.stdin.Write(raw); err != nil {
-		s.stdinOpen = false
-		closeQuietly(s.stdin, "claude stdin")
+	message := claudeUserMessage{Role: "user", Content: claudeContent(prompt, images)}
+	if err := s.writeStdinJSON(claudeUserLine{Type: "user", Message: message}); err != nil {
 		return ErrSteerNotSupported
 	}
 	return nil
@@ -357,9 +337,7 @@ func buildClaudeArgs(req *parsedTurnRequest, stdinStream bool, resumeID string) 
 	if stdinStream {
 		args = append(args, "--include-partial-messages", "--permission-prompt-tool", "stdio")
 	}
-	if permMode := claudePermissionModeArg(req); permMode != "" {
-		args = append(args, "--permission-mode", permMode)
-	}
+	args = append(args, "--permission-mode", claudePermissionModeArg(req))
 	if resumeID != "" {
 		args = append(args, "--resume", resumeID)
 		if req.thread != nil && req.thread.Fork {
@@ -372,11 +350,8 @@ func buildClaudeArgs(req *parsedTurnRequest, stdinStream bool, resumeID string) 
 	if req.effort != "" {
 		args = append(args, "--effort", req.effort)
 	}
-	hasSystemPromptArg := slices.Contains(req.extraArgs, "--append-system-prompt")
-	if len(req.extraArgs) > 0 {
-		args = append(args, req.extraArgs...)
-	}
-	if req.systemPrompt != "" && !hasSystemPromptArg {
+	args = append(args, req.extraArgs...)
+	if req.systemPrompt != "" && !slices.Contains(req.extraArgs, "--append-system-prompt") {
 		args = append(args, "--append-system-prompt", req.systemPrompt)
 	}
 	return args

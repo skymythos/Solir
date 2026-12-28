@@ -275,7 +275,7 @@ func TestCodexUserInputRequestAndProposedPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	collab := buildCodexCollaborationMode(parsed.collaborationMode, parsed.model)
+	collab := buildCodexCollaborationMode(parsed.collaborationMode, parsed.model, parsed.effort, false)
 	if collab == nil || collab.Mode != "plan" || collab.Settings == nil || collab.Settings.Model != "gpt-5.3-codex" {
 		t.Fatalf("unexpected collaborationMode: %+v", collab)
 	}

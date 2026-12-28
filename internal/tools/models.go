@@ -218,20 +218,26 @@ func ContextWindowForModel(cliID, modelID string) int64 {
 
 // CatalogForCLI returns built-in model/effort metadata for cliID.
 func CatalogForCLI(cliID string) RuntimeModelCatalog {
-	if cat, ok := builtinModelCatalog[cliID]; ok {
-		out := cat
-		out.ModelContextWindows = maps.Clone(cat.ModelContextWindows)
-		return out
+	return builtinModelCatalog[cliID].snapshot()
+}
+
+func (c RuntimeModelCatalog) snapshot() RuntimeModelCatalog {
+	c.Models = slices.Clone(c.Models)
+	c.EffortLevels = slices.Clone(c.EffortLevels)
+	c.ModelContextWindows = maps.Clone(c.ModelContextWindows)
+	c.ModelEffortLevels = maps.Clone(c.ModelEffortLevels)
+	for model, levels := range c.ModelEffortLevels {
+		c.ModelEffortLevels[model] = slices.Clone(levels)
 	}
-	return RuntimeModelCatalog{}
+	return c
 }
 
 func CatalogForCLIWithBinary(ctx context.Context, cliID, binaryPath string) RuntimeModelCatalog {
-	cat := CatalogForCLI(cliID)
 	cleanBin := strings.TrimSpace(binaryPath)
 	if cliID == "codex" {
 		return bundledCodexCatalog(ctx, cleanBin)
 	}
+	cat := CatalogForCLI(cliID)
 	if cliID != "agy" || cleanBin == "" {
 		return cat
 	}
@@ -387,13 +393,13 @@ func readCachedAgyCatalog(binPath string) (RuntimeModelCatalog, bool) {
 	if time.Since(entry.fetchedAt) >= modelCatalogTTL {
 		return RuntimeModelCatalog{}, false
 	}
-	return entry.catalog, true
+	return entry.catalog.snapshot(), true
 }
 
 func writeCachedAgyCatalog(binPath string, cat RuntimeModelCatalog) {
 	agyModelsMu.Lock()
 	agyModelsCache[binPath] = cachedCLIModels{
-		catalog:   cat,
+		catalog:   cat.snapshot(),
 		fetchedAt: time.Now(),
 	}
 	agyModelsMu.Unlock()

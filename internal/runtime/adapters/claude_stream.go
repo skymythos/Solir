@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -46,15 +47,41 @@ func dispatchClaudeLine(
 	if err := json.Unmarshal([]byte(line), &rec); err != nil {
 		return
 	}
-	if rec.Type == "prompt_suggestion" {
+	if rec.Type == "prompt_suggestion" && rec.ParentToolUseID == "" {
 		state.observeSuggestion(parsed, rec)
 		return
 	}
 	if state.completed && parsed.prediction != PredictionOff {
 		return
 	}
+	if rec.ParentToolUseID != "" {
+		switch rec.Type {
+		case "control_request", "control_cancel_request":
+			applyClaudeRecord(rec, parsed, state, sess)
+		case "assistant", "user":
+			handleClaudeChildTools(rec, parsed, state)
+		}
+		return
+	}
 	state.observeIdentity(rec)
 	applyClaudeRecord(rec, parsed, state, sess)
+}
+
+func handleClaudeChildTools(rec claudeNDJSONRecord, parsed *parsedTurnRequest, parent *claudeTurnState) {
+	msg := rec.Message
+	if msg == nil {
+		return
+	}
+	child := &claudeTurnState{model: firstNonEmpty(msg.Model, parent.subagents[rec.ParentToolUseID].Model), subagents: parent.subagents, pendingTools: parent.pendingTools}
+	if rec.Type == "user" {
+		handleClaudeUserToolResults(msg, parsed, child)
+		return
+	}
+	for _, block := range msg.Content {
+		if block.Type == "tool_use" {
+			handleClaudeToolUse(block, parsed, child)
+		}
+	}
 }
 
 func applyClaudeRecord(rec claudeNDJSONRecord, parsed *parsedTurnRequest, state *claudeTurnState, sess *activeClaudeSession) {
@@ -193,31 +220,28 @@ func handleClaudeResult(
 }
 
 func applyClaudeUsage(rec claudeNDJSONRecord, state *claudeTurnState) {
-	if rec.Model != "" {
-		state.model = rec.Model
-	}
-	if rec.TotalCostUSD > 0 {
-		state.costUSD = rec.TotalCostUSD
-	}
+	state.model = cmp.Or(rec.Model, state.model)
+	state.costUSD = positiveOr(rec.TotalCostUSD, state.costUSD)
 	if rec.Usage != nil {
 		state.inputTokens = rec.Usage.InputTokens
 		state.outputTokens = rec.Usage.OutputTokens
 		state.cacheReadTokens = rec.Usage.CacheReadInputTokens
 		state.cacheWriteTokens = rec.Usage.CacheCreationInputTokens
 	}
-	for mName, mu := range rec.ModelUsage {
-		if state.model == "" {
-			state.model = mName
+	if state.model == "" && len(rec.ModelUsage) == 1 {
+		for model := range rec.ModelUsage {
+			state.model = model
 		}
-		if state.costUSD == 0 && mu.CostUSD > 0 {
-			state.costUSD = mu.CostUSD
-		}
-		if state.inputTokens == 0 && state.outputTokens == 0 {
-			state.inputTokens = mu.InputTokens
-			state.outputTokens = mu.OutputTokens
-			state.cacheReadTokens = mu.CacheReadInputTokens
-			state.cacheWriteTokens = mu.CacheCreationInputTokens
-		}
+	}
+	mu, ok := rec.ModelUsage[state.model]
+	if !ok {
+		return
+	}
+	if state.costUSD == 0 && mu.CostUSD > 0 {
+		state.costUSD = mu.CostUSD
+	}
+	if state.inputTokens == 0 && state.outputTokens == 0 {
+		state.updateTokens(mu.InputTokens, mu.OutputTokens, mu.CacheReadInputTokens, mu.CacheCreationInputTokens)
 	}
 }
 
@@ -226,9 +250,7 @@ func handleClaudeErrorRecord(rec claudeNDJSONRecord, parsed *parsedTurnRequest, 
 	errType := ""
 	if rec.Error != nil {
 		errType = strings.TrimSpace(rec.Error.Type)
-		if rec.Error.Message != "" {
-			rawMsg = rec.Error.Message
-		}
+		rawMsg = cmp.Or(rec.Error.Message, rawMsg)
 	}
 	clean := parsed.scrub(firstNonEmpty(rawMsg, errType, "claude stream error"))
 	state.turnErr = classifyErrorWithContext(parsed.toolID, clean, errType)
@@ -237,12 +259,7 @@ func handleClaudeErrorRecord(rec claudeNDJSONRecord, parsed *parsedTurnRequest, 
 
 func (s *claudeTurnState) buildResult() TurnResult {
 	res := s.structuredTurn.buildResult()
-	if s.resultText != "" {
-		res.Text = s.resultText
-	}
-	if res.Text == "" {
-		res.Text = s.assistantText.String()
-	}
+	res.Text = cmp.Or(s.resultText, res.Text, s.assistantText.String())
 	return res
 }
 
@@ -265,7 +282,7 @@ func finalizeClaudeTurn(
 		return res, fmt.Errorf("read claude stream: %w", scanErr)
 	}
 	if waitErr != nil {
-		msg := buildProcessExitMessage("claude", waitErr, stderrRing)
+		msg := "claude exited: " + cmp.Or(stderrRing.text(), waitErr.Error())
 		cleanMsg := parsed.scrub(msg)
 		parsed.emitError(cleanMsg)
 		if rl := ClassifyRateLimitText(parsed.toolID, cleanMsg); rl != nil {
@@ -277,14 +294,6 @@ func finalizeClaudeTurn(
 		parsed.sink(parsed.completedEvent(res))
 	}
 	return res, nil
-}
-
-func buildProcessExitMessage(name string, waitErr error, stderrRing *cappedRing) string {
-	stderrText := stderrRing.text()
-	if stderrText != "" {
-		return fmt.Sprintf("%s exited: %s", name, stderrText)
-	}
-	return fmt.Sprintf("%s exited: %s", name, waitErr.Error())
 }
 
 func enrichClaudeTurnError(toolID string, turnErr error, stderrRing *cappedRing) error {

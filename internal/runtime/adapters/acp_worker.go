@@ -38,7 +38,6 @@ type acpWorker struct {
 	scrubbers map[string]func(string) string
 
 	routeMu     sync.RWMutex
-	solirToACP  map[string]string
 	sessionMeta map[string]*acpSessionMeta
 	routes      map[string]*acpActiveSession
 
@@ -72,7 +71,6 @@ func (p *ACPPool) spawnACPWorker(
 		rpcWorker:   client,
 		key:         key,
 		scrubbers:   map[string]func(string) string{parsed.sessionID: parsed.scrub},
-		solirToACP:  make(map[string]string),
 		sessionMeta: make(map[string]*acpSessionMeta),
 		routes:      make(map[string]*acpActiveSession),
 		onRetire:    p.detachWorker,
@@ -111,8 +109,17 @@ func (w *acpWorker) initialize(ctx context.Context) error {
 	return nil
 }
 
-func (w *acpWorker) startPromptCall(params acpSessionPromptParams, queue *boundedQueue[acpQueuedItem]) (string, error) {
-	return w.sendRequest(w.seq.Add(1), acpMethodSessionPrompt, params, acpPromptDelivery{queue: queue})
+func (w *acpWorker) sessionSnapshot(id string) *acpSessionMeta {
+	w.routeMu.RLock()
+	defer w.routeMu.RUnlock()
+	return w.sessionMeta[id]
+}
+
+func (w *acpWorker) startPromptCall(params acpSessionPromptParams, sess *acpActiveSession, meta *acpSessionMeta) (string, error) {
+	if !w.sessionSnapshot(sess.solirSessionID).sameSelection(meta) {
+		return "", ErrSessionConfiguration
+	}
+	return w.sendRequest(w.seq.Add(1), acpMethodSessionPrompt, params, acpPromptDelivery{queue: sess.queue})
 }
 
 func (w *acpWorker) readLoop(stdout io.ReadCloser) {
@@ -201,7 +208,7 @@ func (p *ACPPool) releaseTurn(w *acpWorker) {
 func (p *ACPPool) retireIfEmpty(w *acpWorker) {
 	p.mu.Lock()
 	w.routeMu.RLock()
-	empty := p.workers[w.key] == w && w.activeTurns.Load() == 0 && len(w.solirToACP) == 0
+	empty := p.workers[w.key] == w && w.activeTurns.Load() == 0 && len(w.sessionMeta) == 0
 	w.routeMu.RUnlock()
 	if empty {
 		delete(p.workers, w.key)

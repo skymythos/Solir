@@ -52,30 +52,28 @@ func buildACPDiffContent(item acpContentItem) acpDiffContent {
 		added, deleted := countUnifiedDiffLines(item.Diff)
 		return acpDiffContent{Path: item.Path, Diff: item.Diff, Added: added, Deleted: deleted}
 	}
-	unified, added, deleted := formatSimpleTextDiff(item.OldText, item.NewText)
-	return acpDiffContent{Path: item.Path, Diff: unified, Added: added, Deleted: deleted}
+	unified, added, deleted := formatTextHunk(item.OldText, item.NewText)
+	return acpDiffContent{Path: item.Path, Diff: strings.TrimSuffix(unified, "\n"), Added: added, Deleted: deleted}
 }
 
-func formatSimpleTextDiff(oldText, newText string) (string, int32, int32) {
+func formatTextHunk(oldText, newText string) (string, int32, int32) {
 	var b strings.Builder
-	var added, deleted int32
-	if oldText != "" {
-		for line := range strings.SplitSeq(strings.TrimSuffix(oldText, "\n"), "\n") {
-			b.WriteString("-")
+	writeLines := func(prefix byte, text string) int32 {
+		if text == "" {
+			return 0
+		}
+		var count int32
+		for line := range strings.SplitSeq(strings.TrimSuffix(text, "\n"), "\n") {
+			b.WriteByte(prefix)
 			b.WriteString(line)
 			b.WriteByte('\n')
-			deleted++
+			count++
 		}
+		return count
 	}
-	if newText != "" {
-		for line := range strings.SplitSeq(strings.TrimSuffix(newText, "\n"), "\n") {
-			b.WriteString("+")
-			b.WriteString(line)
-			b.WriteByte('\n')
-			added++
-		}
-	}
-	return strings.TrimSuffix(b.String(), "\n"), added, deleted
+	deleted := writeLines('-', oldText)
+	added := writeLines('+', newText)
+	return b.String(), added, deleted
 }
 
 func extractACPLocationPaths(locs []acpPermLocation) []string {

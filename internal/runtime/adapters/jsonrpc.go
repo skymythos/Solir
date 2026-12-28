@@ -85,6 +85,13 @@ func writeJSONLine(w io.Writer, mu *sync.Mutex, payload any) error {
 	raw = append(raw, '\n')
 	mu.Lock()
 	defer mu.Unlock()
+	if req, ok := payload.(jsonRPCRequest); ok {
+		if check, guarded := req.Params.(interface{ beforeWrite() error }); guarded {
+			if err := check.beforeWrite(); err != nil {
+				return err
+			}
+		}
+	}
 	_, err = w.Write(raw)
 	return err
 }

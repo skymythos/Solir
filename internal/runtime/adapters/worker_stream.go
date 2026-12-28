@@ -85,14 +85,6 @@ func (r *cappedRing) text() string {
 	return strings.TrimSpace(strings.Join(r.lines, "\n"))
 }
 
-func (r *cappedRing) snapshotLines() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	out := make([]string, len(r.lines))
-	copy(out, r.lines)
-	return out
-}
-
 func drainStderr(r io.Reader, getScrub func() func(string) string, ring *cappedRing) {
 	sc := newLineScanner(r, maxScanLineBytes)
 	for sc.Scan() {

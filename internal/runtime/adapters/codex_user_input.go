@@ -5,18 +5,13 @@ import (
 	"strings"
 )
 
-type codexUserInputOptionPayload struct {
-	Label       string `json:"label"`
-	Description string `json:"description"`
-}
-
 type codexUserInputQuestionPayload struct {
-	ID       string                        `json:"id"`
-	Header   string                        `json:"header"`
-	Question string                        `json:"question"`
-	IsOther  bool                          `json:"isOther"`
-	IsSecret bool                          `json:"isSecret"`
-	Options  []codexUserInputOptionPayload `json:"options"`
+	ID       string            `json:"id"`
+	Header   string            `json:"header"`
+	Question string            `json:"question"`
+	IsOther  bool              `json:"isOther"`
+	IsSecret bool              `json:"isSecret"`
+	Options  []UserInputOption `json:"options"`
 }
 
 type codexUserInputParams struct {
@@ -34,20 +29,13 @@ func handleCodexUserInputRequest(env jsonRPCEnvelope, turn *codexActiveTurn, par
 	turn.recordUserInput(reqID, env.ID)
 	questions := make([]UserInputQuestion, 0, len(p.Questions))
 	for _, q := range p.Questions {
-		opts := make([]UserInputOption, 0, len(q.Options))
-		for _, o := range q.Options {
-			opts = append(opts, UserInputOption{
-				Label:       parsed.scrub(o.Label),
-				Description: parsed.scrub(o.Description),
-			})
-		}
 		questions = append(questions, UserInputQuestion{
 			ID:         firstNonEmpty(q.ID, q.Header, "q"),
 			Header:     parsed.scrub(q.Header),
 			Question:   parsed.scrub(q.Question),
 			AllowOther: q.IsOther,
 			MaskInput:  q.IsSecret,
-			Options:    opts,
+			Options:    parsed.scrubOptions(q.Options),
 		})
 	}
 	ev := parsed.baseEvent(EventUserInputNeeded)
@@ -69,17 +57,13 @@ func buildCodexUserInputResponsePayload(answers map[string][]string) map[string]
 	return map[string]any{"answers": wrapped}
 }
 
-func buildCodexCollaborationMode(raw, model string) *codexCollaborationMode {
-	mode := strings.ToLower(strings.TrimSpace(raw))
-	if mode != "plan" {
-		return nil
+func buildCodexCollaborationMode(raw, model, effort string, reset bool) *codexCollaborationMode {
+	mode := "plan"
+	if !strings.EqualFold(raw, mode) {
+		if !reset {
+			return nil
+		}
+		mode = "default"
 	}
-	var settings *codexCollaborationSettings
-	if m := strings.TrimSpace(model); m != "" {
-		settings = &codexCollaborationSettings{Model: m}
-	}
-	return &codexCollaborationMode{
-		Mode:     "plan",
-		Settings: settings,
-	}
+	return &codexCollaborationMode{Mode: mode, Settings: &codexCollaborationSettings{Model: model, Effort: effort}}
 }

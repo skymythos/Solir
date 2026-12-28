@@ -154,6 +154,7 @@ type acpSessionMeta struct {
 	configOptionsByID map[string]acpConfigOption
 	currentModel      string
 	currentEffort     string
+	restoreEffort     *string
 	currentMode       string
 }
 

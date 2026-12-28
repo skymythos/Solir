@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 
 const (
 	codexAccountUpdated                      = "account/updated"
+	codexModelListChanged                    = "model/list/changed"
 	codexThreadResume                        = "thread/resume"
 	codexThreadFork                          = "thread/fork"
 	codexTurnCompleted                       = "turn/completed"
@@ -105,9 +107,9 @@ func handleCodexDelta(kind EventKind, raw json.RawMessage, parsed *parsedTurnReq
 	if json.Unmarshal(raw, &p) != nil || (kind == EventToolDelta && strings.TrimSpace(p.ItemID) == "") {
 		return
 	}
-	chunk := firstNonEmptyRaw(p.Delta, p.Text)
+	chunk := cmp.Or(p.Delta, p.Text)
 	if kind == EventThinkingDelta {
-		chunk = firstNonEmptyRaw(p.Delta, p.Summary, p.Text)
+		chunk = cmp.Or(p.Delta, p.Summary, p.Text)
 	}
 	if chunk == "" {
 		return
@@ -166,7 +168,7 @@ func handleCodexDiffUpdated(raw json.RawMessage, parsed *parsedTurnRequest) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return
 	}
-	diffText := firstNonEmptyRaw(p.Diff, p.Patch)
+	diffText := cmp.Or(p.Diff, p.Patch)
 	if diffText == "" {
 		return
 	}

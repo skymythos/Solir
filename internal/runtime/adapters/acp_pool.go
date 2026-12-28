@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -40,9 +42,8 @@ type acpPoolKey struct {
 }
 
 type acpWorkerSlot struct {
-	ready  chan struct{}
-	worker *acpWorker
-	err    error
+	ready chan struct{}
+	err   error
 }
 
 func NewACPPool(driver sandbox.Driver) *ACPPool {
@@ -139,10 +140,7 @@ func (p *ACPPool) HasThread(sessionID string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, w := range p.workers {
-		w.routeMu.RLock()
-		_, ok := w.solirToACP[cleanID]
-		w.routeMu.RUnlock()
-		if ok {
+		if w.sessionSnapshot(cleanID) != nil {
 			return true
 		}
 	}
@@ -162,30 +160,25 @@ func (p *ACPPool) dropSessionExcept(sessionID string, keep *acpWorker) {
 	if p.active[cleanID] != nil && p.active[cleanID].worker != keep {
 		delete(p.active, cleanID)
 	}
-	workers := make([]*acpWorker, 0, len(p.workers))
-	for _, w := range p.workers {
-		workers = append(workers, w)
-	}
+	workers := slices.Collect(maps.Values(p.workers))
 	p.mu.Unlock()
 	for _, w := range workers {
 		if w == keep {
 			continue
 		}
 		w.routeMu.Lock()
-		acpID, ok := w.solirToACP[cleanID]
-		if ok {
-			delete(w.solirToACP, cleanID)
-			delete(w.sessionMeta, cleanID)
-			if active := w.routes[acpID]; active != nil && active.finish() {
-				active.cancel()
-			}
-			delete(w.routes, acpID)
-		}
-		w.routeMu.Unlock()
-		if !ok {
+		meta := w.sessionMeta[cleanID]
+		if meta == nil {
+			w.routeMu.Unlock()
 			continue
 		}
-		w.closeSession(acpID)
+		delete(w.sessionMeta, cleanID)
+		if active := w.routes[meta.acpSessionID]; active != nil && active.finish() {
+			active.cancel()
+		}
+		delete(w.routes, meta.acpSessionID)
+		w.routeMu.Unlock()
+		w.closeSession(meta.acpSessionID)
 		p.retireIfEmpty(w)
 	}
 }
@@ -211,31 +204,10 @@ func (p *ACPPool) RetireIdle(maxIdle time.Duration) int {
 	return len(victims)
 }
 
-func (p *ACPPool) StderrLines(toolID, workDir string) []string {
-	wantTool := normalizeToolID(toolID)
-	wantWork := strings.TrimSpace(workDir)
-	p.mu.Lock()
-	var matched *acpWorker
-	for key, w := range p.workers {
-		if key.toolID == wantTool && key.workDir == wantWork {
-			matched = w
-			break
-		}
-	}
-	p.mu.Unlock()
-	if matched == nil {
-		return nil
-	}
-	return matched.stderr.snapshotLines()
-}
-
 func (p *ACPPool) Close() error {
 	p.mu.Lock()
 	p.closed = true
-	workers := make([]*acpWorker, 0, len(p.workers))
-	for _, w := range p.workers {
-		workers = append(workers, w)
-	}
+	workers := slices.Collect(maps.Values(p.workers))
 	clear(p.workers)
 	clear(p.active)
 	p.mu.Unlock()
@@ -333,7 +305,6 @@ func (p *ACPPool) finishSpawningSlot(
 		p.workers[key] = w
 	}
 	if slot != nil {
-		slot.worker = w
 		slot.err = err
 		close(slot.ready)
 	}

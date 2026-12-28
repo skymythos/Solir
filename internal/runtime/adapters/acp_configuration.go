@@ -1,46 +1,42 @@
 package adapters
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
 
-func mapACPEffortValue(effort string, opt acpConfigOption) string {
-	clean := strings.ToLower(strings.TrimSpace(effort))
-	if clean == "" {
-		return ""
-	}
-
-	for _, item := range opt.Options {
-		if strings.EqualFold(item.Value, clean) {
-			return item.Value
+func (m *acpSessionMeta) targetEffort(request string) (string, error) {
+	if request == "" {
+		if m.restoreEffort == nil {
+			return "", nil
 		}
-	}
-	if clean == "max" {
-		return mapACPEffortValue("xhigh", opt)
-	}
-	if clean == "xhigh" {
-		for _, item := range opt.Options {
-			if strings.EqualFold(item.Value, "high") {
-				return item.Value
-			}
+		if *m.restoreEffort == "" {
+			return "", errors.New("agent did not report a default reasoning effort")
 		}
+		effort := *m.restoreEffort
+		m.restoreEffort = nil
+		return effort, nil
 	}
-	return ""
+	for _, option := range m.configOptionsByID["thought_level"].Options {
+		if !strings.EqualFold(option.Value, request) {
+			continue
+		}
+		if m.restoreEffort == nil && m.currentEffort != option.Value {
+			m.restoreEffort = new(m.currentEffort)
+		}
+		return option.Value, nil
+	}
+	return "", errors.New("unsupported ACP reasoning effort")
 }
 
 func resolveACPTargetMode(parsed *parsedTurnRequest, current string, available []string) string {
-	if len(available) == 0 {
-		return ""
-	}
 	want := "default"
 	switch {
 	case strings.EqualFold(parsed.collaborationMode, "plan"):
 		want = "plan"
 	case strings.EqualFold(parsed.permissionMode, "auto"):
 		want = "auto"
-	case strings.EqualFold(parsed.permissionMode, "strict"):
-		want = "default"
 	}
 	targets := []string{want}
 	if want != "plan" && strings.EqualFold(current, "plan") {

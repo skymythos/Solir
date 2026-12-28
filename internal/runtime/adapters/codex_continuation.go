@@ -66,23 +66,31 @@ func (w *codexWorker) readAccountBinding(ctx context.Context) string {
 	return ""
 }
 
-func (w *codexWorker) bindThreadAccount(ctx context.Context, parsed *parsedTurnRequest) error {
-	if parsed.thread == nil {
-		return nil
+func (w *codexWorker) bindThreadAccount(ctx context.Context, p *parsedTurnRequest, check bool) (string, error) {
+	if !check {
+		return "", nil
 	}
-	ref := *parsed.thread
 	account := w.accountBinding(ctx)
-	if ref.Account != "" && account != ref.Account {
-		return errors.New("the original Codex account and workspace could not be verified")
+	if old := w.threadOwner(p.sessionID).account; old != "" && old != account {
+		return "", errCodexChanged
 	}
-	ref.Account = account
-	parsed.thread = &ref
-	return nil
+	if p.thread != nil {
+		ref := *p.thread
+		if ref.Account != "" && account != ref.Account {
+			return "", fmt.Errorf("%w: the original Codex account and workspace could not be verified", errCodexChanged)
+		}
+		ref.Account = account
+		p.thread = &ref
+	}
+	return account, nil
 }
 
 func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnRequest) (string, error) {
 	w.stateMu.Lock()
 	cached := w.threads[parsed.sessionID]
+	if w.owners[parsed.sessionID].account != parsed.codex.account {
+		cached = ""
+	}
 	w.stateMu.Unlock()
 	if ref := parsed.thread; ref != nil && (ref.ThreadID != cached || ref.Fork) {
 		cached = ""
@@ -91,7 +99,6 @@ func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnReques
 		parsed.useCurrentPrompt()
 		return cached, nil
 	}
-	account := w.newThreadAccount(ctx, parsed)
 	params := codexThreadStartParams{
 		Config: parsed.memoryPreferences.config(),
 		Cwd:    parsed.workDir, Model: resolveCodexWireModel(parsed.model),
@@ -109,21 +116,9 @@ func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnReques
 	}
 	w.stateMu.Lock()
 	w.threads[parsed.sessionID] = id
-	w.rememberOwner(parsed, id, account)
+	w.rememberOwner(parsed, id, parsed.codex.account)
 	w.stateMu.Unlock()
 	return id, nil
-}
-
-func (w *codexWorker) newThreadAccount(ctx context.Context, p *parsedTurnRequest) string {
-	if p.thread != nil {
-		return p.thread.Account
-	}
-	if p.prediction == PredictionOff {
-		return ""
-	}
-	lookup, cancel := codexAccountBudget.bind(ctx)
-	defer cancel()
-	return w.accountBinding(lookup)
 }
 
 func (p *parsedTurnRequest) useCurrentPrompt() {

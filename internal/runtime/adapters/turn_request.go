@@ -15,6 +15,7 @@ type parsedTurnRequest struct {
 	imageProvider      ImageProvider
 	readApp            appRead
 	thread             *ThreadReference
+	codex              *codexModelSession
 	sessionID          string
 	runID              string
 	toolID             string
@@ -102,6 +103,14 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		scrub:              scrubFn,
 		sink:               safeSink,
 	}, nil
+}
+
+func (p *parsedTurnRequest) scrubOptions(options []UserInputOption) []UserInputOption {
+	safe := make([]UserInputOption, len(options))
+	for i, opt := range options {
+		safe[i] = UserInputOption{Label: p.scrub(opt.Label), Description: p.scrub(opt.Description)}
+	}
+	return safe
 }
 
 func normalizeToolID(toolID string) string {

@@ -126,10 +126,7 @@ func (m *acpSessionMeta) applyOptionReply(raw json.RawMessage, key, value string
 
 func (m *acpSessionMeta) setLegacy(ctx context.Context, w *acpWorker, key, value string) error {
 	if key == "model" && !m.hasModels {
-		if usesStandardACPOptions(m.toolID) {
-			return errors.New("agent did not advertise model selection")
-		}
-		return nil
+		return errors.New("agent did not advertise model selection")
 	}
 	if key != "mode" && key != "model" {
 		return errors.New("unsupported ACP option")
@@ -150,14 +147,15 @@ func (m *acpSessionMeta) configure(ctx context.Context, w *acpWorker, p *parsedT
 	if m.toolID == "dsh" && !m.hasDSHRoute() {
 		return errors.New("DeepSeek Harness did not confirm the configured model route")
 	}
-	if !isAutoOrEmptyModel(p.model) {
+	if !isAutoOrEmptyModel(p.model) && p.model != m.currentModel {
 		if err := m.selectOption(ctx, w, "model", p.model); err != nil {
 			return err
 		}
+		m.restoreEffort = nil
 	}
-	effort := mapACPEffortValue(p.effort, m.configOptionsByID["thought_level"])
-	if usesStandardACPOptions(m.toolID) && !strings.EqualFold(p.effort, effort) {
-		return errors.New("unsupported ACP reasoning effort")
+	effort, err := m.targetEffort(p.effort)
+	if err != nil {
+		return err
 	}
 	if err := m.selectOption(ctx, w, "thought_level", effort); err != nil {
 		return err
@@ -173,14 +171,14 @@ func (m *acpSessionMeta) confirmTurnOptions(p *parsedTurnRequest, effort string)
 	if strings.EqualFold(p.collaborationMode, "plan") != strings.EqualFold(m.currentMode, "plan") {
 		return errors.New("the agent could not switch plan mode")
 	}
-	if !usesStandardACPOptions(m.toolID) {
-		return nil
-	}
 	if m.toolID == "dsh" && !m.hasDSHRoute() {
 		return errors.New("DeepSeek Harness lost its model route")
 	}
 	if !isAutoOrEmptyModel(p.model) && m.currentModel != p.model || effort != "" && m.currentEffort != effort {
 		return errors.New("agent changed the selected model or effort")
+	}
+	if !usesStandardACPOptions(m.toolID) {
+		return nil
 	}
 	switch strings.ToLower(m.currentMode) {
 	case "yolo", "bypasspermissions", "acceptedits":
@@ -193,31 +191,30 @@ func (m *acpSessionMeta) confirmTurnOptions(p *parsedTurnRequest, effort string)
 	return nil
 }
 
-func (w *acpWorker) configureSessionOptions(ctx context.Context, old *acpSessionMeta, p *parsedTurnRequest) error {
+func (m *acpSessionMeta) sameSelection(other *acpSessionMeta) bool {
+	return m != nil && m.generation == other.generation && m.currentModel == other.currentModel && m.currentMode == other.currentMode && m.currentEffort == other.currentEffort
+}
+
+func (w *acpWorker) configureSessionOptions(ctx context.Context, old *acpSessionMeta, p *parsedTurnRequest) (*acpSessionMeta, error) {
 	cfg, cancel := acpConfigBudget.bind(ctx)
 	defer cancel()
 	next := *old
-	err := next.configure(cfg, w, p)
+	if err := next.configure(cfg, w, p); err != nil {
+		return nil, err
+	}
 	w.routeMu.Lock()
 	defer w.routeMu.Unlock()
 	live := w.sessionMeta[p.sessionID]
-	if live == nil || live.generation != old.generation {
-		return ErrSessionNotActive
+	if live != old {
+		if !live.sameSelection(&next) {
+			return nil, errors.New("agent settings changed during configuration")
+		}
+		restore := next.restoreEffort
+		next = *live
+		next.restoreEffort = restore
 	}
-	if live == old {
-		w.sessionMeta[p.sessionID] = &next
-		live = &next
-	}
-	if err != nil {
-		return err
-	}
-	if live.currentModel != next.currentModel || live.currentMode != next.currentMode || live.currentEffort != next.currentEffort {
-		return errors.New("agent settings changed during configuration")
-	}
-	if model := publicOption(live.currentModel); model != "" {
-		p.model = model
-	}
-	return nil
+	w.sessionMeta[p.sessionID] = &next
+	return &next, nil
 }
 
 func (w *acpWorker) markPrompted(sid string, meta *acpSessionMeta) bool {
@@ -276,9 +273,7 @@ func (p *ACPPool) SessionCapabilities(toolID, sid string) (Capabilities, bool) {
 		if k.toolID != toolID || w.broken.Load() {
 			continue
 		}
-		w.routeMu.RLock()
-		m := w.sessionMeta[sid]
-		w.routeMu.RUnlock()
+		m := w.sessionSnapshot(sid)
 		if m == nil {
 			continue
 		}

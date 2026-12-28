@@ -18,12 +18,13 @@ type codexWorker struct {
 	scrubMu sync.RWMutex
 	scrubFn func(string) string
 
-	stateMu   sync.Mutex
-	processMu sync.Mutex
-	owners    map[string]processOwner
-	threads   map[string]string
-	turns     map[string]*codexActiveTurn
-	models    atomic.Pointer[codexModelCatalog]
+	stateMu    sync.Mutex
+	processMu  sync.Mutex
+	owners     map[string]processOwner
+	threads    map[string]string
+	turns      map[string]*codexActiveTurn
+	models     atomic.Pointer[codexModelCatalog]
+	modelEpoch atomic.Uint64
 
 	onExit func(*codexWorker)
 }
@@ -145,7 +146,7 @@ func (w *codexWorker) dispatchLine(line []byte) {
 }
 
 func (w *codexWorker) routeServerEvent(env jsonRPCEnvelope) {
-	if env.Method == codexAccountUpdated {
+	if env.Method == codexAccountUpdated || env.Method == codexModelListChanged {
 		w.invalidateModels()
 		return
 	}

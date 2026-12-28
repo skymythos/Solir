@@ -61,9 +61,7 @@ func (s *acpActiveSession) askGrokQuestions(env jsonRPCEnvelope, p *parsedTurnRe
 			ID: fmt.Sprintf("q%d", i), Question: p.scrub(q.Question),
 			MultiSelect: q.MultiSelect, AllowOther: true,
 		}
-		for _, opt := range q.Options {
-			item.Options = append(item.Options, UserInputOption{Label: p.scrub(opt.Label), Description: p.scrub(opt.Description)})
-		}
+		item.Options = p.scrubOptions(q.Options)
 		prompt.Questions = append(prompt.Questions, item)
 	}
 	s.askInput(env, p, prompt, func(answers map[string][]string) any {

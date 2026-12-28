@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,7 +57,7 @@ func handleACPSessionUpdate(raw json.RawMessage, parsed *parsedTurnRequest, stat
 
 func handleACPChunk(u *acpSessionUpdate, parsed *parsedTurnRequest, state *acpTurnState) {
 	text, _ := parseACPUpdateContent(u.Content)
-	chunk := firstNonEmptyRaw(text, u.Text)
+	chunk := cmp.Or(text, u.Text)
 	if chunk == "" {
 		return
 	}
@@ -279,6 +280,9 @@ func applyACPPromptResult(raw json.RawMessage, parsed *parsedTurnRequest, state 
 	}
 	if res.Model != "" {
 		state.model = res.Model
+		if !isAutoOrEmptyModel(parsed.model) && res.Model != parsed.model {
+			return fmt.Errorf("%w: agent answered with a different model", ErrSessionConfiguration)
+		}
 	}
 	if state.text.Len() == 0 && res.Text != "" {
 		state.text.WriteString(parsed.scrub(res.Text))

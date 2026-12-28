@@ -3,6 +3,7 @@ package adapters
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -68,6 +69,7 @@ func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, si
 	worker.setScrub(parsed.scrub)
 
 	if err := a.prepareCodexSession(ctx, worker, &parsed, req.NativeCodexModels()); err != nil {
+		parsed.sink(parsed.baseEvent(EventCapabilitiesChanged))
 		return TurnResult{}, err
 	}
 	threadID, err := worker.ensureThread(ctx, &parsed)
@@ -89,6 +91,9 @@ func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, si
 	defer a.unregisterActiveTurn(worker, turn)
 
 	res, err := a.driveCodexTurn(ctx, worker, turn, &parsed)
+	if errors.Is(err, ErrSessionConfiguration) {
+		parsed.sink(parsed.baseEvent(EventCapabilitiesChanged))
+	}
 	turnID := turn.getTurnID()
 	if err != nil || turnID == "" {
 		return res, err

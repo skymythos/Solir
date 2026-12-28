@@ -47,6 +47,18 @@ printf '%s' '{"models":[{"slug":"codex-new","visibility":"list","context_window"
 	}
 }
 
+func TestCatalogSnapshotsDoNotShareModelSlices(t *testing.T) {
+	first := CatalogForCLI("codex")
+	first.Models[0] = "changed"
+	first.EffortLevels[0] = "changed"
+	first.ModelEffortLevels["gpt-5.4"][0] = "changed"
+	delete(first.ModelEffortLevels, "o4-mini")
+	next := CatalogForCLI("codex")
+	if next.Models[0] != "auto" || next.EffortLevels[0] != "low" || next.ModelEffortLevels["gpt-5.4"][0] != "low" || len(next.ModelEffortLevels["o4-mini"]) == 0 {
+		t.Fatalf("one response mutated another profile's catalog: %v", next)
+	}
+}
+
 func TestCodexCatalogInvalid(t *testing.T) {
 	for _, input := range []string{"not json", `{"models":[]}`, `{"models":[{"visibility":"hide","slug":"other-model"}]}`} {
 		if got := parseBundledCodex([]byte(input)); len(got.Models) != 0 {

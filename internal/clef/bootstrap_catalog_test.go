@@ -55,4 +55,15 @@ printf '%s' '{"models":[{"visibility":"list","slug":"codex-local","supported_rea
 	if !slices.Equal(item.Models, []string{"auto", "codex-local"}) || !slices.Equal(item.ModelEffortLevels["codex-local"].GetLevels(), []string{"ultra"}) || len(item.Capabilities.ModelOptions) != 0 {
 		t.Fatalf("bad cold-start catalog %v", item)
 	}
+	entry.BinaryPath = filepath.Join(t.TempDir(), "missing")
+	fallback := catalog()
+	if fallback.DefaultModel != "auto" || fallback.DefaultEffort != "" || len(fallback.ModelEffortLevels["auto"].GetLevels()) != 0 || len(fallback.ModelEffortLevels["gpt-5.4"].GetLevels()) == 0 {
+		t.Fatalf("fallback invented automatic effort or lost explicit model levels: %v", fallback)
+	}
+	g.maasProviders = map[string]*maas.MaasProvider{"provider": {ID: "provider", Enabled: true}}
+	g.maasRouting["codex"] = maas.CLIRoutingConfig{Mode: "maas", ProviderID: "provider"}
+	routed := catalog()
+	if routed.Mode != "maas" || routed.DefaultEffort != tools.CatalogForCLI("codex").DefaultEffort {
+		t.Fatalf("native fallback modified a provider route: %v", routed)
+	}
 }
