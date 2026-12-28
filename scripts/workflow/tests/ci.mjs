@@ -30,6 +30,20 @@ export function nilAwayScope() {
   assert.doesNotMatch(workflowFile("deep-audit"), /go\.uber\.org\/nilaway/);
 }
 
+export function manualAuditRunner() {
+  const deep = workflowFile("deep-audit");
+  assert.match(
+    deep,
+    /workflow_dispatch:\s+inputs:\s+intel:\s+description: [^\n]+\s+type: boolean\s+default: false/
+  );
+  const runner = deep.split("\n").find((line) => line.trimStart().startsWith("runs-on:"));
+  assert.equal(
+    runner?.trim(),
+    "runs-on: ${{ github.event_name == 'workflow_dispatch' && !inputs.release && inputs.intel && 'macos-26-intel' || 'macos-26' }}"
+  );
+  assert.match(workflowFile("release-macos"), /deep-audit\.yml\s+with:\s+release: true/);
+}
+
 export function liveBundles() {
   const commands = execFileSync("make", ["-n", "test-e2e"], {
     encoding: "utf8",

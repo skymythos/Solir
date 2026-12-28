@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "0 19 * * *"
   workflow_dispatch:
+    inputs:
+      intel:
+        description: Use the macOS 26 Intel pool when Apple Silicon runners are unavailable
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       release:
@@ -16,7 +21,7 @@ permissions:
 jobs:
   deep-audit:
     name: ${{ inputs.release && 'Release verification' || 'Nightly verification' }}
-    runs-on: macos-26
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && !inputs.release && inputs.intel && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - name: Checkout repository
