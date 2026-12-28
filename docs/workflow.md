@@ -149,6 +149,8 @@ node scripts/product-review.mjs deliver handoff
 3. In `outcome.scenarios.<id>` set before, choice and after to observations such as `{"state":"Review open","input":"keyboard","metric":"Focus remains in the review field at 1280x800"}`. Include the recovery result. For nonvisual work save command output in `result.log` instead of screenshots. Record a finding, regression and gaps. A missing observation or unresolved gap prevents delivery.
 4. Seal once, then verify with `deliver`. Re-capture if the source, build, environment declaration, frames or observation changes. New captures get their own directory. Never edit a receipt. Summaries must distinguish a failed attempt, simulated preview, actual desktop run and untested paths.
 
+New captures sort scoped paths before computing the binding. Staging or committing unchanged files preserves the receipt. Older captures used the enumeration order of the original Git index. If an older receipt fails after staging, verify it against the original index first. You can preserve that verified path order as a JSON array in `source-order.json` beside the original `start.json`. The verifier requires every current path exactly once, reads the current files and checks the original binding. Keep both original files intact. If you cannot verify the original order, capture again.
+
 A digest catches changed declared inputs. It cannot authenticate the author, establish the completeness of the dependency list, prove a running binary matches a path, judge aesthetics or intercept arbitrary edits. The lead verifies the actual user decision and inspects evidence. CI runs contract regressions without uploading private records.
 
 ## Verification by scope

@@ -1,6 +1,7 @@
 import { crc32 } from "node:zlib";
 import { randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import {
   check,
   digest,
@@ -46,9 +47,25 @@ export function media(path, motion = false) {
   return { digest: digest(data), width, height };
 }
 
-function inputs({ plan, run }, version) {
+function captureSources(scopes, legacyDir) {
+  const sources = snapshot(scopes);
+  const paths = Object.keys(sources).toSorted();
+  let order = paths;
+  if (legacyDir) {
+    const file = legacyDir + "/source-order.json";
+    if (!existsSync(file)) return sources;
+    order = JSON.parse(regularFile(file));
+    check(
+      Array.isArray(order) && isDeepStrictEqual(order.toSorted(), paths),
+      "Source paths changed, capture again"
+    );
+  }
+  return Object.fromEntries(order.map((path) => [path, sources[path]]));
+}
+
+function inputs({ plan, run }, version, legacyDir) {
   check(run.surface?.trim() && Array.isArray(run.inputs), "Declare surface and source inputs");
-  const sources = snapshot(plan.scopes);
+  const sources = captureSources(plan.scopes, legacyDir);
   for (const file of run.inputs) sources[file] = fingerprint(localPath(file));
   check(Object.keys(sources).length, "No implementation inputs");
   if (plan.visual) {
@@ -97,12 +114,12 @@ function visualEvidence(record, dir) {
 
 export function capture(record, phase, id, version) {
   const { plan, outcome } = record;
-  const binding = inputs(record, version);
   const base = ".solir-verify-evidence/products/" + taskId(id);
   if (phase === "begin") {
+    const binding = inputs(record, version);
     const key = randomUUID();
     const dir = evidenceDir("products", id, key);
-    writeFileSync(dir + "/start.json", JSON.stringify({ binding, version }), {
+    writeFileSync(dir + "/start.json", JSON.stringify({ binding, version, sourceOrder: "path" }), {
       flag: "wx",
       mode: 0o600,
     });
@@ -110,10 +127,10 @@ export function capture(record, phase, id, version) {
     return;
   }
   const dir = base + "/" + taskId(outcome.capture);
-  check(
-    JSON.parse(regularFile(dir + "/start.json")).binding === binding,
-    "Source, run or plan changed, capture again"
-  );
+  const start = JSON.parse(regularFile(dir + "/start.json"));
+  check(start.sourceOrder === undefined || start.sourceOrder === "path", "Unknown source order");
+  const binding = inputs(record, version, start.sourceOrder === undefined && dir);
+  check(start.binding === binding, "Source, run or plan changed, capture again");
   check(outcome.finding?.trim() && outcome.regression?.trim(), "Missing finding or regression");
   check(Array.isArray(outcome.gaps) && !outcome.gaps.length, "Unresolved acceptance gaps");
   let proof;

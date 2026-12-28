@@ -28,21 +28,23 @@ function project(t) {
       cwd,
       encoding: "utf8",
     }).trim();
+  const commit = (message) =>
+    git(
+      "-c",
+      "user.name=Tests",
+      "-c",
+      "user.email=tests@local",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-qm",
+      message
+    );
   git("init", "-q", "-b", "main");
   write("main.ts", "base");
   write("other.ts", "base");
   git("add", ".");
-  git(
-    "-c",
-    "user.name=Tests",
-    "-c",
-    "user.email=tests@local",
-    "-c",
-    "commit.gpgsign=false",
-    "commit",
-    "-qm",
-    "test: create baseline"
-  );
+  commit("test: create baseline");
   const invoke = (script, ...args) => {
     const result = spawnSync(process.execPath, [resolve("scripts/" + script + ".mjs"), ...args], {
       cwd,
@@ -54,6 +56,7 @@ function project(t) {
   return {
     cwd,
     git,
+    commit,
     write,
     flow: (...args) => invoke("workflow", ...args),
     product: (...args) => invoke("product-review", ...args),
@@ -649,14 +652,88 @@ test("runtime instructions and relevant skills point to the same workflow", () =
   );
 });
 
-test("nonvisual delivery requires a nonempty log, a clean outcome and a matching receipt", (t) => {
-  const { product, cwd, write } = project(t);
-  const path = product("init", "repair", "fix", "--", "main.ts");
+function repairCapture(t, ...scopes) {
+  const context = project(t);
+  const { product, cwd, write } = context;
+  const path = product("init", "repair", "fix", "--", ...scopes);
   const record = JSON.parse(readFileSync(join(cwd, path)));
   const save = () => write(path, JSON.stringify(record));
   Object.assign(record.plan, { request: "Resume", basis: "Restore the prior state" });
   Object.assign(record.plan.architecture, localPlan);
   record.run.surface = "daemon";
+  return { ...context, path, record, save };
+}
+
+test("delivery survives staging and committing unchanged sources but rejects edits", (t) => {
+  const { product, git, commit, cwd, write, path, save, record } = repairCapture(
+    t,
+    "main.ts",
+    "new.ts"
+  );
+  write("new.ts", "feature");
+  save();
+  const capture = product("begin", "repair").split("\n")[0].split(" ").at(-1);
+  Object.assign(record.outcome, { capture, finding: "verified", regression: "change", gaps: [] });
+  write(join(path, "..", capture, "result.log"), "PASS");
+  save();
+  git("add", "new.ts");
+  product("seal", "repair");
+  git("restore", "--staged", "new.ts");
+  product("deliver", "repair");
+  git("add", "new.ts");
+  commit("test: track a captured file");
+  product("deliver", "repair");
+  const file = join(cwd, "new.ts");
+  const mode = statSync(file).mode;
+  chmodSync(file, mode ^ 0o100);
+  assert.throws(() => product("deliver", "repair"), /capture again/);
+  chmodSync(file, mode);
+  write("new.ts", "changed");
+  assert.throws(() => product("deliver", "repair"), /capture again/);
+  rmSync(file);
+  assert.throws(() => product("deliver", "repair"), /capture again/);
+});
+
+test("legacy delivery accepts only the original permutation of all current sources", (t) => {
+  const { product, git, cwd, write, path, save, record } = repairCapture(t, "main.ts", "new.ts");
+  const capture = "legacy";
+  const dir = join(path, "..", capture);
+  const order = ["new.ts", "main.ts"];
+  mkdirSync(join(cwd, dir));
+  write("new.ts", "feature");
+  Object.assign(record.outcome, { capture, finding: "verified", regression: "change", gaps: [] });
+  save();
+  const { version } = review(record, "review", "repair");
+  const sources = Object.fromEntries(
+    order.map((name) => {
+      const file = join(cwd, name);
+      return [name, [statSync(file).mode, digest(readFileSync(file))].join(":")];
+    })
+  );
+  const binding = digest(JSON.stringify({ version, run: record.run, sources, build: null }));
+  write(join(dir, "start.json"), JSON.stringify({ version, binding }));
+  write(join(dir, "result.log"), "PASS");
+  product("seal", "repair");
+  git("add", "new.ts");
+  assert.throws(() => product("deliver", "repair"), /capture again/);
+  const file = join(dir, "source-order.json");
+  for (const invalid of [
+    ["main.ts"],
+    ["new.ts", "new.ts"],
+    ["new.ts", "other.ts"],
+    order.toSorted(),
+  ]) {
+    write(file, JSON.stringify(invalid));
+    assert.throws(() => product("deliver", "repair"), /capture again/);
+  }
+  write(file, JSON.stringify(order));
+  product("deliver", "repair");
+  write("main.ts", "changed");
+  assert.throws(() => product("deliver", "repair"), /capture again/);
+});
+
+test("nonvisual delivery requires a nonempty log, a clean outcome and a matching receipt", (t) => {
+  const { product, write, path, record, save } = repairCapture(t, "main.ts");
   save();
   const capture = product("begin", "repair").split("\n")[0].split(" ").at(-1);
   Object.assign(record.outcome, {
