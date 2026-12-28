@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { project } from "./fixtures.mjs";
+
+function workflowFile(name) {
+  return readFileSync(".github/workflows/" + name + ".yml", "utf8");
+}
+
+export function recoverBase(t) {
+  const { cwd, git, flow } = project(t);
+  const origin = project(t);
+  mkdirSync(join(origin.cwd, "proto"));
+  origin.write("proto/former.proto", 'syntax = "proto3";');
+  origin.git("add", "proto");
+  const base = origin.git(
+    "-c",
+    "user.name=Tests",
+    "-c",
+    "user.email=tests@local",
+    "commit-tree",
+    origin.git("write-tree"),
+    "-m",
+    "test: simulate the former branch tip"
+  );
+  const prepare = (revision) =>
+    execFileSync("bash", [resolve("scripts/workflow-ensure-base.sh"), revision], {
+      cwd,
+      stdio: "pipe",
+    });
+  prepare(git("rev-parse", "HEAD"));
+  prepare("0".repeat(40));
+  assert.throws(() => prepare("HEAD"), /Invalid comparison commit/);
+  git("remote", "add", "origin", origin.cwd);
+  const refs = git("show-ref");
+  assert.throws(() => flow("model-plan", "--base", base));
+  prepare(base);
+  assert.equal(git("ls-tree", "--name-only", base, "--", "proto"), "proto");
+  assert.equal(flow("model-plan", "--base", base), "required=true");
+  assert.equal(git("rev-parse", "--is-shallow-repository"), "false");
+  assert.equal(git("show-ref"), refs);
+  assert.throws(() => prepare("f".repeat(40)));
+}
+
+export function branchComparison(t) {
+  const { cwd, git } = project(t);
+  const base = (ref, before) =>
+    execFileSync("bash", [resolve("scripts/workflow-ci-base.sh"), before, "main"], {
+      cwd,
+      env: { ...process.env, GITHUB_REF: "refs/heads/" + ref },
+      encoding: "utf8",
+      stdio: "pipe",
+    }).trim();
+  const firstPush = "0".repeat(40);
+  const head = git("rev-parse", "HEAD");
+  git("update-ref", "refs/remotes/origin/main", head);
+  assert.equal(base("topic", firstPush), head);
+  assert.equal(base("main", head), head);
+  const empty = base("main", firstPush);
+  assert.equal(git("cat-file", "-t", empty), "tree");
+  assert.equal(git("diff", "--name-only", empty, "HEAD"), "main.ts\nother.ts");
+  assert.throws(() => base("topic", "HEAD"), /Invalid comparison commit/);
+}
+
+export function workflowTriggers() {
+  const quick = workflowFile("ci");
+  const integration = workflowFile("integration");
+  const deep = workflowFile("deep-audit");
+  const make = readFileSync("Makefile", "utf8");
+  assert.match(quick, /^  push:/m);
+  assert.match(quick, /^  pull_request:/m);
+  assert.match(quick, /run: make check-go-guard$/m);
+  assert.match(quick, /run: make .*check-ci-client$/m);
+  assert.match(make, /^check-ci: check-go-guard check-ci-client$/m);
+  assert.match(make, /^check-ci-client: check-ci-changes check-ci-policy check-workflow$/m);
+  assert.match(make, /^check-ci-policy:\s+node scripts\/quality\.mjs client-policy$/m);
+  assert.doesNotMatch(quick, /check-gate|check-deep|check-nightly|check-formal|go install/);
+  assert.doesNotMatch(integration, /^  push:/m);
+  assert.match(integration, /merge_group:/);
+  assert.match(integration, /github.event.review.state == 'approved'/);
+  assert.match(integration, /run: make check-gate/);
+  assert.match(integration, /workflow.mjs models --base/);
+  assert.match(workflowFile("release-macos"), /uses: \.\/\.github\/workflows\/deep-audit\.yml/);
+  assert.match(workflowFile("release-macos"), /build-macos:\s+needs: verify/);
+  assert.match(deep, /if: inputs.release\s+run: make check-deep/);
+  assert.match(deep, /!inputs.release .*\s+run: make check-nightly/);
+}
+
+export function nightlyChecks() {
+  const make = readFileSync("Makefile", "utf8");
+  assert.match(make, /^check-go: check-go-static test-go$/m);
+  assert.match(make, /^check-nightly: check-deep race check-fuzz$/m);
+  assert.match(make, /^check-deep: check-gate check-formal$/m);
+  assert.match(readFileSync(".github/workflows/deep-audit.yml", "utf8"), /run: make check-nightly/);
+  assert.doesNotMatch(
+    readFileSync(".github/workflows/integration.yml", "utf8"),
+    /check-nightly|\bcheck-fuzz\b|\brace\b/
+  );
+  assert.doesNotMatch(readFileSync("scripts/solir-quality.py", "utf8"), /["']race["']|check-fuzz/);
+}

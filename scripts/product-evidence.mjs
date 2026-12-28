@@ -24,6 +24,10 @@ export function media(path, motion = false) {
     );
     return { digest: digest(data) };
   }
+  return pngEvidence(data, path);
+}
+
+function pngEvidence(data, path) {
   check(
     data.length > 44 &&
       data.toString("hex", 0, 8) === "89504e470d0a1a0a" &&
@@ -80,6 +84,14 @@ function inputs({ plan, run }, version, legacyDir) {
   return digest(JSON.stringify({ version, run, sources, build }));
 }
 
+function frameEvidence(dir, id, step, frame) {
+  check(
+    frame?.state?.trim() && frame.input?.trim() && frame.metric?.trim(),
+    "Missing state, input or metric: " + id + " " + step
+  );
+  return media(dir + "/" + id + "-" + step + ".png");
+}
+
 function visualEvidence(record, dir) {
   const { plan, run, outcome } = record;
   let ids = ["primary"];
@@ -92,12 +104,7 @@ function visualEvidence(record, dir) {
     const hashes = new Set();
     for (const step of ["before", "choice", "after"]) {
       const frame = scenario[step];
-      const name = dir + "/" + id + "-" + step + ".png";
-      check(
-        frame?.state?.trim() && frame.input?.trim() && frame.metric?.trim(),
-        "Missing state, input or metric: " + id + " " + step
-      );
-      const shot = media(name);
+      const shot = frameEvidence(dir, id, step, frame);
       hashes.add(shot.digest);
       modes.add(frame.input);
       captures.push({ id, step, ...shot });
