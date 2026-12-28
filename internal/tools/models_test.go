@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"testing/synctest"
 )
 
 func TestCodexBundledCatalog(t *testing.T) {
@@ -45,6 +46,64 @@ printf '%s' '{"models":[{"slug":"codex-new","visibility":"list","context_window"
 	if !slices.Equal(old.Models, CatalogForCLI("codex").Models) {
 		t.Fatalf("missing fallback after binary replacement: %v", old)
 	}
+}
+
+func TestCodexCatalogRecoversWithoutBinaryReplacement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "codex")
+	body := `#!/bin/sh
+printf '.' >> "$0.calls"
+if [ ! -f "$0.ready" ]; then exit 1; fi
+printf '%s' '{"models":[{"visibility":"list","slug":"codex-recovered"}]}'
+`
+	if err := os.WriteFile(path, []byte(body), 0700); err != nil {
+		t.Fatal(err)
+	}
+	read := func() []string { return CatalogForCLIWithBinary(t.Context(), "codex", path).Models }
+	if got := read(); !slices.Equal(got, CatalogForCLI("codex").Models) {
+		t.Fatalf("failed probe returned %v", got)
+	}
+	if err := os.WriteFile(path+".ready", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got := read(); !slices.Equal(got, []string{"auto", "codex-recovered"}) {
+			t.Fatalf("failed probe suppressed same-binary recovery: %v", got)
+		}
+	}
+	if calls, err := os.ReadFile(path + ".calls"); err != nil || string(calls) != ".." {
+		t.Fatalf("expected one failure and one successful probe, got %q, %v", calls, err)
+	}
+}
+
+func TestCanceledCodexCatalogWaiterDoesNotBlockOnProbe(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		cache := newCodexCatalogCache()
+		cache.slot <- struct{}{}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		result := make(chan RuntimeModelCatalog, 1)
+		go func() { result <- cache.lookup(ctx, path) }()
+		synctest.Wait()
+		if len(result) != 0 {
+			t.Fatal("lookup bypassed the active owner")
+		}
+		cancel()
+		synctest.Wait()
+		select {
+		case fallback := <-result:
+			if !slices.Equal(fallback.Models, CatalogForCLI("codex").Models) {
+				t.Fatalf("unexpected canceled result: %v", fallback)
+			}
+		default:
+			<-cache.slot
+			t.Fatal("canceled lookup waited for the running probe")
+		}
+		<-cache.slot
+	})
 }
 
 func TestCatalogSnapshotsDoNotShareModelSlices(t *testing.T) {

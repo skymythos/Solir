@@ -5,13 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -43,43 +41,56 @@ type bundledCodexModel struct {
 	} `json:"supported_reasoning_levels"`
 }
 
-var bundledCodex struct {
-	sync.Mutex
+type codexCatalogCache struct {
+	slot  chan struct{}
 	key   versionCacheKey
 	entry cachedCLIModels
 }
 
+func newCodexCatalogCache() *codexCatalogCache {
+	return &codexCatalogCache{slot: make(chan struct{}, 1)}
+}
+
+var bundledCodex = newCodexCatalogCache()
+
 func bundledCodexCatalog(ctx context.Context, path string) RuntimeModelCatalog {
-	fallback := CatalogForCLI("codex")
-	if !filepath.IsAbs(path) || ctx.Err() != nil {
-		return fallback
-	}
+	run, cancel := versionProbeBudget.bind(ctx)
+	defer cancel()
+	return bundledCodex.lookup(run, path)
+}
+
+func catalogKey(path string) versionCacheKey {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return fallback
+		return versionCacheKey{}
 	}
-	key := versionCacheKey{path: path, modTimeNano: info.ModTime().UnixNano(), size: info.Size()}
-	bundledCodex.Lock()
-	defer bundledCodex.Unlock()
-	if key != bundledCodex.key || time.Since(bundledCodex.entry.fetchedAt) >= modelCatalogTTL {
-		cat := probeCodexCatalog(ctx, path)
-		if ctx.Err() != nil {
-			return fallback
-		}
-		bundledCodex.key = key
-		bundledCodex.entry = cachedCLIModels{catalog: cat, fetchedAt: time.Now()}
+	return versionCacheKey{path: path, modTimeNano: info.ModTime().UnixNano(), size: info.Size()}
+}
+
+func (cache *codexCatalogCache) lookup(ctx context.Context, path string) RuntimeModelCatalog {
+	if !filepath.IsAbs(path) || ctx.Err() != nil {
+		return CatalogForCLI("codex")
 	}
-	cat := bundledCodex.entry.catalog
-	if len(cat.Models) == 0 {
-		return fallback
+	select {
+	case <-ctx.Done():
+		return CatalogForCLI("codex")
+	case cache.slot <- struct{}{}:
+		defer func() { <-cache.slot }()
 	}
-	cat.Models = slices.Clone(cat.Models)
-	cat.ModelContextWindows = maps.Clone(cat.ModelContextWindows)
-	cat.ModelEffortLevels = maps.Clone(cat.ModelEffortLevels)
-	for m, levels := range cat.ModelEffortLevels {
-		cat.ModelEffortLevels[m] = slices.Clone(levels)
+	key := catalogKey(path)
+	if key.path == "" || ctx.Err() != nil {
+		return CatalogForCLI("codex")
 	}
-	return cat
+	if key == cache.key && time.Since(cache.entry.fetchedAt) < modelCatalogTTL {
+		return cache.entry.catalog.snapshot()
+	}
+	cat := probeCodexCatalog(ctx, path)
+	if len(cat.Models) == 0 || catalogKey(path) != key || ctx.Err() != nil {
+		return CatalogForCLI("codex")
+	}
+	cache.key = key
+	cache.entry = cachedCLIModels{catalog: cat, fetchedAt: time.Now()}
+	return cat.snapshot()
 }
 
 func probeCodexCatalog(ctx context.Context, path string) RuntimeModelCatalog {
@@ -97,9 +108,7 @@ func probeCodexCatalog(ctx context.Context, path string) RuntimeModelCatalog {
 		return RuntimeModelCatalog{}
 	}
 	envPath := strings.Join([]string{filepath.Dir(path), "/usr/bin", "/bin"}, string(os.PathListSeparator))
-	run, cancel := versionProbeBudget.bind(ctx)
-	defer cancel()
-	cmd := exec.CommandContext(run, path, "debug", "models", "--bundled")
+	cmd := exec.CommandContext(ctx, path, "debug", "models", "--bundled")
 	cmd.Dir = home
 	cmd.Env = []string{"PATH=" + envPath, "HOME=" + home, "USERPROFILE=" + home, "CODEX_HOME=" + home}
 	var out catalogBytes

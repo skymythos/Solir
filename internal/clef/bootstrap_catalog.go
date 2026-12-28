@@ -1,6 +1,7 @@
 package clef
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -14,13 +15,25 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
 
+type catalogProbe func(context.Context, string, string) tools.RuntimeModelCatalog
+
 func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRuntimeInfo {
+	return g.bootstrapWithProbe(toolList, tools.CatalogForCLIWithBinary)
+}
+
+func (g *Gateway) bootstrapWithProbe(toolList []tools.ToolEntry, probe catalogProbe) []*clefpb.CliRuntimeInfo {
 	byID := make(map[string]tools.ToolEntry, len(toolList))
 	for _, t := range toolList {
 		byID[t.ID] = t
 	}
 	orderedIDs := []string{"claude", "codex", "gemini", "pi", "dsh", "agy", "qwen", "opencode", "grok"}
-	catalogs := g.bootstrapCatalogs(orderedIDs, byID)
+	g.stateMu.RLock()
+	routed := g.maasRouting["codex"].Mode == "maas"
+	g.stateMu.RUnlock()
+	catalogs := make(map[string]tools.RuntimeModelCatalog, len(orderedIDs))
+	for _, id := range orderedIDs {
+		catalogs[id] = probe.resolve(id, byID[id], routed)
+	}
 	g.stateMu.RLock()
 	defer g.stateMu.RUnlock()
 
@@ -31,13 +44,9 @@ func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRu
 		if id == "codex" && g.maasRouting[id].Mode == "maas" {
 			cat = tools.CatalogForCLI(id)
 		}
-		name := entry.Name
-		if name == "" {
-			name = id
-		}
 		pb := &clefpb.CliRuntimeInfo{
 			Id:                   id,
-			Name:                 name,
+			Name:                 cmp.Or(entry.Name, id),
 			Cmd:                  id,
 			Capabilities:         projection.AgentCapabilities(g.adapters.Capabilities(id)),
 			Path:                 entry.BinaryPath,
@@ -67,30 +76,17 @@ func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRu
 	return out
 }
 
-func (g *Gateway) bootstrapCatalogs(orderedIDs []string, byID map[string]tools.ToolEntry) map[string]tools.RuntimeModelCatalog {
-	g.stateMu.RLock()
-	routed := g.maasRouting["codex"].Mode == "maas"
-	g.stateMu.RUnlock()
-	catalogs := make(map[string]tools.RuntimeModelCatalog, len(orderedIDs))
-	for _, id := range orderedIDs {
-		if id == "codex" && routed {
-			catalogs[id] = tools.CatalogForCLI(id)
-			continue
-		}
-		catalogs[id] = resolveBootstrapCLICatalog(id, byID[id])
+func (probe catalogProbe) resolve(id string, entry tools.ToolEntry, codexRouted bool) tools.RuntimeModelCatalog {
+	if id == "codex" && codexRouted {
+		return tools.CatalogForCLI(id)
 	}
-
-	return catalogs
-}
-
-func resolveBootstrapCLICatalog(id string, entry tools.ToolEntry) tools.RuntimeModelCatalog {
 	if model := magpieModel(id); model != "" {
 		return tools.RuntimeModelCatalog{Models: []string{model}, DefaultModel: model}
 	}
 	if (id == "agy" || id == "codex") && entry.Installed && entry.BinaryPath != "" {
 		ctx, cancel := catalogProbeBudget.bind(context.Background())
 		defer cancel()
-		return tools.CatalogForCLIWithBinary(ctx, id, entry.BinaryPath)
+		return probe(ctx, id, entry.BinaryPath)
 	}
 	return tools.CatalogForCLI(id)
 }
