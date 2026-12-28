@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, onTestFinished } from "vite-plus/test";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import {
   AgentProfileSchema,
   AutomationSchema,
@@ -295,6 +295,7 @@ function makeWorkspaceCatalogUiGraph() {
   };
 
   const graph = createObjectGraph({ native, capabilities });
+  onTestFinished(() => graph.dispose());
   return { graph, createdSessions, ranAutomationIds };
 }
 
@@ -306,21 +307,32 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   };
 }
 
-afterEach(() => {
-  cleanup();
-});
+afterEach(cleanup);
+
+const catalogViews = {
+  employees: () => import("../components/workspace/EmployeesSubView"),
+  automation: () => import("../components/workspace/AutomationSubView"),
+};
+
+async function renderCatalog(tab: keyof typeof catalogViews) {
+  const fixture = makeWorkspaceCatalogUiGraph();
+  const { graph } = fixture;
+  await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+  await graph.dispatcher.dispatch({ kind: "nav.setTab", tab });
+  const view = render(
+    <StaveProvider graph={graph}>
+      <SolirWorkspace />
+    </StaveProvider>
+  );
+  await act(async () => {
+    await catalogViews[tab]();
+  });
+  return { ...fixture, view };
+}
 
 describe("Employee & Automation creation UI + Chat seed flows", () => {
   it("supports creating, editing, chatting with, deleting employees and seeding chat creation", async () => {
-    const { graph, createdSessions } = makeWorkspaceCatalogUiGraph();
-    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
-    await graph.dispatcher.dispatch({ kind: "nav.setTab", tab: "employees" });
-
-    const view = render(
-      <StaveProvider graph={graph}>
-        <SolirWorkspace />
-      </StaveProvider>
-    );
+    const { graph, createdSessions, view } = await renderCatalog("employees");
 
     const createBtns = await view.findAllByRole("button", { name: "New Agent" });
     expect(createBtns).toHaveLength(1);
@@ -385,15 +397,7 @@ describe("Employee & Automation creation UI + Chat seed flows", () => {
   });
 
   it("supports creating, toggling, running, deleting automations and Spotlight quick actions", async () => {
-    const { graph, ranAutomationIds } = makeWorkspaceCatalogUiGraph();
-    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
-    await graph.dispatcher.dispatch({ kind: "nav.setTab", tab: "automation" });
-
-    const view = render(
-      <StaveProvider graph={graph}>
-        <SolirWorkspace />
-      </StaveProvider>
-    );
+    const { graph, ranAutomationIds, view } = await renderCatalog("automation");
 
     const createAutomationBtns = await view.findAllByRole("button", { name: "New Automation" });
     expect(createAutomationBtns).toHaveLength(1);

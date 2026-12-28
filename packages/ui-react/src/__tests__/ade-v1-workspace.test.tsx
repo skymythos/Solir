@@ -510,6 +510,16 @@ function startLiveUpdates(emit: (bytes: Uint8Array) => void) {
   );
 }
 
+async function expectIndexSource(view: ReturnType<typeof render>) {
+  await act(async () => {
+    await import("../primitives/CodeMirrorEditor");
+  });
+  await waitFor(() => {
+    const code = view.getByTestId("solir-code-viewer-content");
+    expect(code.textContent).toContain('export const sourcePath = "src/index.ts"');
+  });
+}
+
 async function openTasksOverview(view: ReturnType<typeof render>) {
   const projects = within(await view.findByTestId("solir-code-mode-tree"));
   fireEvent.click(projects.getByRole("button", { name: "Tasks Overview" }));
@@ -1301,16 +1311,14 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       </StaveProvider>
     );
 
-    const treeButton = view.getByRole("button", { name: "Workspace Files" });
+    const viewer = within(view.getByTestId("solir-code-viewer"));
+    const treeButton = viewer.getByRole("button", { name: "Workspace Files" });
     fireEvent.click(treeButton);
     expect(view.queryByTestId("solir-file-row-src/index.ts")).toBeNull();
     fireEvent.click(treeButton);
-    const fileRow = view.getByTestId("solir-file-row-src/index.ts");
+    const fileRow = viewer.getByTestId("solir-file-row-src/index.ts");
     fireEvent.click(fileRow);
-    await waitFor(() => {
-      const code = view.getByTestId("solir-code-viewer-content");
-      expect(code.textContent).toContain('export const sourcePath = "src/index.ts"');
-    });
+    await expectIndexSource(view);
 
     const topNavButtons = view.container.querySelectorAll("header button");
     const duplicateAutomationBtn = Array.from(topNavButtons).find((btn) =>
@@ -1963,11 +1971,7 @@ describe("Workspace launcher interactions", () => {
     const initial = graph.getState().activeWorkspaceTabId;
     const panel = within(view.getByTestId("solir-workbench-newtab"));
     fireEvent.click(panel.getByRole("button", { name: /index.ts src\/index.ts/ }));
-    await waitFor(() =>
-      expect(view.getByTestId("solir-code-viewer-content").textContent).toContain(
-        'export const sourcePath = "src/index.ts"'
-      )
-    );
+    await expectIndexSource(view);
     expect(graph.getState().activeWorkspaceTabId).toBe(initial);
     fireEvent.click(view.getByTestId("solir-workspace-add-tab-btn"));
     const box = within(view.getByTestId("solir-workbench-newtab")).getByRole("searchbox");
