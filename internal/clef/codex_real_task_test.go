@@ -148,6 +148,29 @@ func initLiveTestGitRepo(t *testing.T) string {
 	return repoDir
 }
 
+func writeWorktreeProvider(t *testing.T, name, body string) string {
+	t.Helper()
+	const python = "/usr/bin/python3"
+	if _, err := os.Stat(python); os.IsNotExist(err) {
+		t.Skip("/usr/bin/python3 required for worktree gateway tests")
+	}
+	cmd := exec.CommandContext(t.Context(), python, "-IS", "-c", "import sys; print(sys.executable)")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("resolve worktree Python: %v", err)
+	}
+	interpreter := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(interpreter) || strings.ContainsAny(interpreter, "'\r\n") {
+		t.Fatalf("invalid worktree Python path %q", interpreter)
+	}
+	script := "#!/usr/bin/env -S '" + interpreter + "' -I\n" + body
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func runPythonTests(dir string) (string, error) {
 	cmd := exec.Command("/usr/bin/python3", "-m", "unittest", "-v")
 	cmd.Dir = dir

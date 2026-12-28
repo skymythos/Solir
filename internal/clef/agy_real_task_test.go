@@ -16,10 +16,10 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
-const agyWorktreeHelperPy = `#!/usr/bin/python3
-import json, sys
+const agyWorktreeHelperPy = `import json, sys
 
 if len(sys.argv) >= 2 and sys.argv[1] == "login":
     sys.stdout.write("Signed in as test@example.com\n")
@@ -200,16 +200,35 @@ def clamp_budget(amount, low, high):
         emit({"jsonrpc": "2.0", "id": req_id, "result": {"stopReason": "end_turn"}})
 `
 
+func TestWorktreeProviderStartsWithoutDeveloperLookup(t *testing.T) {
+	layout, err := sandbox.NewLayout(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := sandbox.NewDefaultDriver().Prepare(t.Context(), sandbox.ExecSpec{
+		SessionID:       "fixture-login",
+		ProfileID:       "default",
+		Layout:          layout,
+		UserHome:        t.TempDir(),
+		WorkDir:         t.TempDir(),
+		ReadOnlyWorkDir: true,
+		Binary:          writeWorktreeProvider(t, "agy", agyWorktreeHelperPy),
+		Args:            []string{"login", "--status"},
+		Env:             map[string]string{"DEVELOPER_DIR": filepath.Join(t.TempDir(), "missing-Xcode.app")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Cleanup()
+	out, err := prepared.Cmd.CombinedOutput()
+	if err != nil || string(out) != "Signed in as test@example.com\n" {
+		t.Fatalf("fixture login: %v, output %q", err, out)
+	}
+}
+
 func TestAgyACPWorktreeStreamingApprovalElicitationAndProtectedOriginal(t *testing.T) {
-	if _, err := os.Stat("/usr/bin/python3"); err != nil {
-		t.Skip("/usr/bin/python3 required for agy worktree gateway test")
-	}
+	fakeAgy := writeWorktreeProvider(t, "agy", agyWorktreeHelperPy)
 	repoDir := initLiveTestGitRepo(t)
-	helperDir := t.TempDir()
-	fakeAgy := filepath.Join(helperDir, "agy")
-	if err := os.WriteFile(fakeAgy, []byte(agyWorktreeHelperPy), 0o755); err != nil {
-		t.Fatalf("write fake agy helper: %v", err)
-	}
 
 	gw := openRealCodexGateway(t, t.TempDir(), t.TempDir())
 	defer func() {

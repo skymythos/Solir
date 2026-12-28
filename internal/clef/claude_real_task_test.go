@@ -5,8 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -19,8 +17,7 @@ import (
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 )
 
-const claudeWorktreeHelperPy = `#!/usr/bin/python3
-import json, sys
+const claudeWorktreeHelperPy = `import json, sys
 
 def emit(obj):
     sys.stdout.write(json.dumps(obj) + "\n")
@@ -121,15 +118,8 @@ func (m *claudeE2EMetrics) recordDelta(delta *clefpb.SyncDelta) bool {
 }
 
 func TestClaudeWorktreeStreamingApprovalUserInputAndProtectedOriginal(t *testing.T) {
-	if _, err := os.Stat("/usr/bin/python3"); err != nil {
-		t.Skip("/usr/bin/python3 required for claude worktree gateway test")
-	}
+	fakeClaude := writeWorktreeProvider(t, "claude", claudeWorktreeHelperPy)
 	repoDir := initLiveTestGitRepo(t)
-	helperDir := t.TempDir()
-	fakeClaude := filepath.Join(helperDir, "claude")
-	if err := os.WriteFile(fakeClaude, []byte(claudeWorktreeHelperPy), 0o755); err != nil {
-		t.Fatalf("write fake claude helper: %v", err)
-	}
 
 	solirHome := t.TempDir()
 	gw := openRealCodexGateway(t, solirHome, t.TempDir())
