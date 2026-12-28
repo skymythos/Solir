@@ -1,61 +1,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { existsSync } from "node:fs";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import {
+  axSnapshot,
+  fixture,
+  lease,
+  refusedPreflight,
+  windowChanges,
+} from "./solir-virtual-display-fixture.mjs";
 import { withVirtualDisplay } from "./solir-virtual-display.mjs";
 
-const lease = { session: "solir-qa-test", display_id: 8 };
-
-function fixture() {
-  const display = { display_id: 8, x: 1512, y: 0, width: 1600, height: 1040 };
-  const bounds = { x: 1572, y: 60, width: 1380, height: 880 };
-  const win = { pid: 100, window_id: 42, app_name: "Solir", is_on_screen: true, bounds };
-  const state = { calls: [], displays: [display], windows: [win], effect: "unverifiable" };
-  function invoke(tool, args) {
-    state.calls.push({ tool, ...args });
-    if (tool === "agent_display") {
-      if (args.action === "list") return { displays: state.displays };
-      if (args.action === "remove") {
-        state.displays = state.displays.filter((d) => d.display_id !== args.display_id);
-        return { display_id: args.display_id };
-      }
-    }
-    if (tool === "list_windows") return { windows: state.windows };
-    if (tool === "get_window_state")
-      return {
-        pid: 100,
-        window_id: 42,
-        window_bounds: bounds,
-        snapshot_id: "snap",
-        ...state.snapshot,
-      };
-    if (tool === "click" || tool === "set_value" || tool === "type_text") {
-      const reply = { effect: state.effect, delivery: { mode: "background" } };
-      if (state.escalation) reply.escalation = state.escalation;
-      return reply;
-    }
-    assert.fail("Unexpected action " + tool);
-  }
-  return { state, invoke, win, display };
+function clicks(state) {
+  return state.calls.filter((c) => c.tool === "click").length;
 }
 
 test("one background AX action per observed row, cleanup after stale input", async () => {
-  const { state, invoke } = fixture();
+  const { state, drive } = fixture();
   await assert.rejects(
-    withVirtualDisplay(
-      ({ bounds, attach }) => {
-        assert.equal(bounds, "1572,60,1380,880");
-        const win = attach(100, 42);
-        win.snapshot();
-        win.press(5);
-        win.snapshot();
-        win.setValue(2, "Auto");
-        win.press(5);
-      },
-      invoke,
-      lease
-    ),
+    drive((win, bounds) => {
+      assert.equal(bounds, "1572,60,1380,880");
+      win.snapshot();
+      win.press(5);
+      win.snapshot();
+      win.setValue(2, "Auto");
+      win.press(5);
+    }),
     /fresh snapshot/
   );
   const actions = state.calls.filter((a) => a.tool === "click" || a.tool === "set_value");
@@ -72,89 +43,33 @@ test("one background AX action per observed row, cleanup after stale input", asy
   });
 });
 
-for (const [reason, change] of [
-  [
-    "lost display",
-    (f) => {
-      f.state.displays = [];
-    },
-  ],
-  [
-    "display relocated",
-    (f) => {
-      f.display.x = 0;
-    },
-  ],
-  [
-    "window on physical display",
-    (f) => {
-      f.win.bounds.x = 80;
-    },
-  ],
-  [
-    "window straddles screens",
-    (f) => {
-      f.win.bounds.x = 1511;
-    },
-  ],
-  [
-    "replacement PID",
-    (f) => {
-      f.win.pid++;
-    },
-  ],
-  [
-    "stale window",
-    (f) => {
-      f.win.window_id++;
-    },
-  ],
-  [
-    "escaped popup",
-    (f) => {
-      f.state.windows.push({ ...f.win, window_id: 43, bounds: { ...f.win.bounds, x: 0 } });
-    },
-  ],
-]) {
+for (const [reason, change] of windowChanges) {
   test("refuse input on " + reason, async () => {
     const f = fixture();
     await assert.rejects(
-      withVirtualDisplay(
-        ({ attach }) => {
-          const w = attach(100, 42);
-          w.snapshot();
-          change(f);
-          w.press(3);
-        },
-        f.invoke,
-        lease
-      ),
+      f.drive((w) => {
+        w.snapshot();
+        change(f);
+        w.press(3);
+      }),
       /verification stopped/
     );
-    assert.equal(
-      f.state.calls.some((c) => c.tool === "click"),
-      false
-    );
+    assert.equal(clicks(f.state), 0);
     assert.equal(f.state.calls.at(-2).action, "remove");
   });
 }
 
 test("never retry a refused background action in front", async () => {
-  const { state, invoke } = fixture();
+  const { state, drive } = fixture();
   state.effect = "refused";
   await assert.rejects(
-    withVirtualDisplay(
-      ({ attach }) => {
-        const w = attach(100, 42);
-        w.snapshot();
-        w.press(7);
-      },
-      invoke,
-      lease
-    ),
+    drive((w) => {
+      w.snapshot();
+      w.press(7);
+    }),
     /No foreground retry/
   );
-  assert.equal(state.calls.filter((c) => c.tool === "click").length, 1);
+  assert.equal(clicks(state), 1);
   assert.equal(state.calls.at(-2).action, "remove");
 });
 
@@ -217,21 +132,16 @@ test("unconfirmed removal never passes or hides the test error", async () => {
 });
 
 test("snapshot keeps owned target and typeText stays in background", async () => {
-  const { state, invoke } = fixture();
-  await withVirtualDisplay(
-    ({ attach }) => {
-      const win = attach(100, 42);
-      win.snapshot(undefined, {
-        query: "Settings",
-        max_elements: 600,
-        pid: 999,
-        full_output: false,
-      });
-      win.typeText(4, "/tmp/sample-repo");
-    },
-    invoke,
-    lease
-  );
+  const { state, drive } = fixture();
+  await drive((win) => {
+    win.snapshot(undefined, {
+      query: "Settings",
+      max_elements: 600,
+      pid: 999,
+      full_output: false,
+    });
+    win.typeText(4, "/tmp/sample-repo");
+  });
   const read = state.calls.find((c) => c.tool === "get_window_state");
   assert.equal(read.pid, 100);
   assert.equal(read.full_output, true);
@@ -250,32 +160,38 @@ test("snapshot keeps owned target and typeText stays in background", async () =>
 });
 
 test("typeText allows async WebKit readback while press rejects suspected_noop", async () => {
-  const { state, invoke } = fixture();
+  const { state, drive } = fixture();
   state.effect = "suspected_noop";
   state.escalation = { hint: "verify from snapshot" };
   await assert.rejects(
-    withVirtualDisplay(
-      ({ attach }) => {
-        const win = attach(100, 42);
-        win.snapshot();
-        win.typeText(4, "/tmp/sample-repo");
-        win.snapshot();
-        win.press(4);
-      },
-      invoke,
-      lease
-    ),
+    drive((win) => {
+      win.snapshot();
+      win.typeText(4, "/tmp/sample-repo");
+      win.snapshot();
+      win.press(4);
+    }),
     /No foreground retry/
   );
   assert.equal(state.calls.filter((c) => c.tool === "type_text").length, 1);
-  assert.equal(state.calls.filter((c) => c.tool === "click").length, 1);
+  assert.equal(clicks(state), 1);
 });
 
-test("an unprovisioned native check refuses without consulting the default daemon", async () => {
-  const runner = fileURLToPath(new URL("./solir-virtual-display.mjs", import.meta.url));
-  const check = spawnSync(process.execPath, [runner], { env: {}, encoding: "utf8" });
-  assert.equal(check.status, 1);
-  assert.match(check.stderr, /private runner lease/);
+test("an unprovisioned native check refuses without consulting the default daemon", () => {
+  refusedPreflight({}, /private runner lease/);
+});
+
+test("an expired lease and a regular file both stop before driver startup", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "solir-lease-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const socket = join(dir, "cua.sock");
+  const env = {
+    SOLIR_QA_SESSION: lease.session,
+    SOLIR_QA_DISPLAY_ID: String(lease.display_id),
+    SOLIR_QA_SOCKET: socket,
+  };
+  refusedPreflight(env, /private driver socket/);
+  writeFileSync(socket, "", { mode: 0o600 });
+  refusedPreflight(env, /private driver socket/);
 });
 
 for (const [snapshot, reason] of [
@@ -286,47 +202,18 @@ for (const [snapshot, reason] of [
   [{ error: "denied" }, /Driver rejected window snapshot/],
 ]) {
   test("reject a mismatched or incomplete snapshot with " + Object.keys(snapshot)[0], async () => {
-    const { state, invoke } = fixture();
+    const { state, drive } = fixture();
     state.snapshot = snapshot;
     await assert.rejects(
-      withVirtualDisplay(
-        ({ attach }) => {
-          const win = attach(100, 42);
-          win.snapshot();
-          win.press(7);
-        },
-        invoke,
-        lease
-      ),
+      drive((win) => {
+        win.snapshot();
+        win.press(7);
+      }),
       reason
     );
-    assert.equal(
-      state.calls.some(({ tool }) => tool === "click"),
-      false
-    );
+    assert.equal(clicks(state), 0);
     assert.equal(state.calls.at(-2).action, "remove");
   });
-}
-
-function axSnapshot(root) {
-  const { state, invoke } = fixture();
-  function read(tool, args) {
-    const result = invoke(tool, args);
-    if (tool !== "get_window_state") return result;
-    delete result.window_bounds;
-    return { ...result, elements: [root] };
-  }
-  const execute = () =>
-    withVirtualDisplay(
-      ({ attach }) => {
-        const win = attach(100, 42);
-        win.snapshot(undefined, { include_screenshot: false });
-        win.press(5);
-      },
-      read,
-      lease
-    );
-  return { state, execute };
 }
 
 const frame = { x: 1572, y: 60, w: 1380, h: 880 };
@@ -334,7 +221,7 @@ const frame = { x: 1572, y: 60, w: 1380, h: 880 };
 test("a tree-only snapshot can bind its matching AXWindow frame", async () => {
   const { state, execute } = axSnapshot({ role: "AXWindow", frame });
   await execute();
-  assert.equal(state.calls.filter((c) => c.tool === "click").length, 1);
+  assert.equal(clicks(state), 1);
 });
 
 for (const [label, root] of [
@@ -346,10 +233,7 @@ for (const [label, root] of [
   test("tree-only reads reject " + label + " before input", async () => {
     const { state, execute } = axSnapshot(root);
     await assert.rejects(execute(), /verification stopped/);
-    assert.equal(
-      state.calls.some((c) => c.tool === "click"),
-      false
-    );
+    assert.equal(clicks(state), 0);
   });
 }
 
@@ -371,38 +255,22 @@ test("wait for opening animation to resolve at the exact leased frame", async ()
 });
 
 test("a menu that could raise the window is rejected before a driver action", async () => {
-  const { state, invoke } = fixture();
+  const { state, drive } = fixture();
   state.snapshot = { elements: [{ role: "AXPopUpButton", element_index: 4 }] };
-  await withVirtualDisplay(
-    ({ attach }) => {
-      const win = attach(100, 42);
-      win.snapshot();
-      assert.throws(() => win.press(4), /popup menu/);
-      assert.throws(() => win.press(5), /fresh snapshot/);
-    },
-    invoke,
-    lease
-  );
-  assert.equal(
-    state.calls.some((c) => c.tool === "click"),
-    false
-  );
+  await drive((win) => {
+    win.snapshot();
+    assert.throws(() => win.press(4), /popup menu/);
+    assert.throws(() => win.press(5), /fresh snapshot/);
+  });
+  assert.equal(clicks(state), 0);
 });
 
 test("a token cannot travel across a move even within the private display", async () => {
-  const { state, invoke, win } = fixture();
-  await withVirtualDisplay(
-    ({ attach }) => {
-      const driver = attach(100, 42);
-      driver.snapshot();
-      win.bounds = { ...win.bounds, x: 1578 };
-      assert.throws(() => driver.press(4), /moved before input/);
-    },
-    invoke,
-    lease
-  );
-  assert.equal(
-    state.calls.some((c) => c.tool === "click"),
-    false
-  );
+  const { state, drive, win } = fixture();
+  await drive((driver) => {
+    driver.snapshot();
+    win.bounds = { ...win.bounds, x: 1578 };
+    assert.throws(() => driver.press(4), /moved before input/);
+  });
+  assert.equal(clicks(state), 0);
 });

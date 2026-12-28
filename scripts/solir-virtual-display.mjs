@@ -25,10 +25,7 @@ function driver(socket) {
     const reason = [reply?.code, reply?.reason]
       .filter((field) => typeof field === "string" && /^[a-z_]{1,80}$/i.test(field))
       .join(" ");
-    requireSafe(
-      result.status === 0 && reply && !reply.error,
-      tool + " rejected. " + reason
-    );
+    requireSafe(result.status === 0 && reply && !reply.error, tool + " rejected. " + reason);
     return reply;
   };
 }
@@ -41,8 +38,9 @@ function positiveID(value) {
 }
 
 function contains(display, bounds) {
+  if (!bounds) return false;
   return (
-    [bounds?.x, bounds?.y, bounds?.width, bounds?.height].every(Number.isFinite) &&
+    [bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) &&
     bounds.width > 0 &&
     bounds.height > 0 &&
     bounds.x >= display.x &&
@@ -97,6 +95,19 @@ function verifySnapshot(view, target, display, expected) {
   requireSafe(view.snapshot_id, "Missing accessibility snapshot token.");
 }
 
+function checkDelivery(tool, reply, allowAsyncReadback) {
+  requireSafe(!reply.delivery || reply.delivery.mode === "background", "Unexpected delivery mode.");
+  const noopRejected = !allowAsyncReadback && reply.effect === "suspected_noop";
+  const escalationRejected = !allowAsyncReadback && Boolean(reply.escalation);
+  requireSafe(
+    !reply.error && !escalationRejected && reply.effect !== "refused" && !noopRejected,
+    "Background action unavailable. No foreground retry. " +
+      tool +
+      " " +
+      (reply.effect ?? "unknown")
+  );
+}
+
 function windowDriver(call, display, pid, windowID) {
   requireSafe(positiveID(pid) && positiveID(windowID), "Expected an isolated PID and window ID.");
   const target = { pid, window_id: windowID };
@@ -134,19 +145,7 @@ function windowDriver(call, display, pid, windowID) {
     requireSafe(!opensPopup, "A popup menu can raise a window. No foreground retry.");
     requireSafe(sameBounds(expected, verify()), "Window moved before input.");
     const reply = call(tool, { element_token: token, ...args });
-    requireSafe(
-      !reply.delivery || reply.delivery.mode === "background",
-      "Unexpected delivery mode."
-    );
-    const noopRejected = !allowAsyncReadback && reply.effect === "suspected_noop";
-    const escalationRejected = !allowAsyncReadback && Boolean(reply.escalation);
-    requireSafe(
-      !reply.error && !escalationRejected && reply.effect !== "refused" && !noopRejected,
-      "Background action unavailable. No foreground retry. " +
-        tool +
-        " " +
-        (reply.effect ?? "unknown")
-    );
+    checkDelivery(tool, reply, allowAsyncReadback);
     requireSafe(sameBounds(expected, verify()), "Window moved during input.");
     return reply;
   }
@@ -165,10 +164,13 @@ function environmentLease() {
   const socket = process.env.SOLIR_QA_SOCKET;
   requireSafe(
     session?.startsWith("solir-qa-") && positiveID(display_id) && socket?.startsWith("/"),
-    "Provide a private runner lease. No system display will be created."
+    "Missing private runner lease. Run make test-cua to provision and release it. This preflight creates no display."
   );
-  const metadata = lstatSync(socket);
-  requireSafe(metadata.isSocket() && metadata.uid === process.getuid(), "Unsafe driver socket.");
+  const metadata = lstatSync(socket, { throwIfNoEntry: false });
+  requireSafe(
+    metadata?.isSocket() && metadata.uid === process.getuid(),
+    "Missing or unsafe private driver socket. Run make test-cua for a fresh lease."
+  );
   const parent = lstatSync(dirname(socket));
   requireSafe(
     parent.isDirectory() && parent.uid === process.getuid() && (parent.mode & 0o077) === 0,
@@ -247,7 +249,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const { session, display_id, socket } = environmentLease();
     const send = driver(socket);
     readDisplay((tool, args) => send(tool, { ...args, session }), display_id);
-    console.log("Verified a private virtual display. No display or app created.");
+    console.log("Verified runner lease for private virtual display", display_id);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

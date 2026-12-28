@@ -16,7 +16,7 @@ Follow [the workflow](../../../docs/workflow.md). Only the lead drives affected 
 
 Apply [desktop isolation](../../../docs/workflow.md#desktop-isolation). For Canvas, import `withCanvasDisplay` from `scripts/solir-canvas-display.mjs` and supply the installed Playwright Chromium launcher. Run the batch once, with one `scene(options, async (page, signal) => ...)` per case. The browser provides the virtual screen and each scene gets a new isolated context. Use the built local Canvas entry. Never create a system display for a browser, a preflight or a retry. A headless run cannot certify native behavior.
 
-For native evidence use a fresh dedicated test session on an isolated runner. The runner transfers one private virtual display lease via `SOLIR_QA_SOCKET` in a private directory, `SOLIR_QA_SESSION` starting with `solir-qa-` and `SOLIR_QA_DISPLAY_ID`. The runner must also reclaim the session on worker death. Run `node scripts/solir-virtual-display.mjs` once for read-only preflight. Missing lease, blocked driver, or unknown ownership stops native testing. Never retry on the user's desktop, launch a shared driver or edit ColorSync profiles.
+For native evidence run `make test-cua` from the checkout containing the fresh signed `dist/Solir.app`. Its [lease runner](../../../tests/e2e/cua-lease-runner.sh) starts a dedicated driver, creates the private display for the suite and verifies cleanup. See [native journeys](../../../tests/README.md) for focused runs. The runner transfers one private virtual display lease via `SOLIR_QA_SOCKET` in a private directory, `SOLIR_QA_SESSION` starting with `solir-qa-` and `SOLIR_QA_DISPLAY_ID`. The runner must also reclaim the session on worker death. The runner calls `node scripts/solir-virtual-display.mjs` once inside the lease. This read-only preflight cannot issue a lease when run alone. Missing lease, blocked driver, or unknown ownership stops native testing. Never retry on the user's desktop, launch a shared driver or edit ColorSync profiles.
 
 Call `withVirtualDisplay(async ({ bounds, home, attach, signal, defer }) => ...)` once per native suite. Start only a verified background test build with `SOLIR_WINDOW_BOUNDS` and the supplied `SOLIR_HOME`. Immediately register a bounded stop and wait via `defer`, observe abort, and record its PID and window ID. A bare `target/debug/Solir` launch can steal focus. Close the test instance before releasing its display. The harness removes only its leased display and checks the result.
 
@@ -35,13 +35,13 @@ Choose the surface(s) affected by the change:
   go build -o bin/solird ./cmd/solird
   bash .agents/skills/verify-solir/scripts/prove-solird-live.sh
   ```
-* **Lightweight Native-Craft Tauri Desktop App (`apps/desktop`, Zero TCP Control Ports — Primary Desktop Surface)**:
-  Launch the built Tauri shell pointing at `bin/solird`, confirm `lsof -nP -iTCP -sTCP:LISTEN` reports 0 control-plane ports on Tauri main and child `solird`, and verify `0600` UDS + `stdin` `secrets.sync` + `ExitWithParent`.
-* **Native macOS Desktop App (`dist/Solir.app`, Zero TCP Control Ports — Packaged Tauri Surface)**:
+* **Native macOS Desktop App (`dist/Solir.app`, packaged Tauri surface)**
+  Rebuild when the bundle is missing or stale. Use the lease runner for every launch.
   ```bash
-  ./scripts/build-solir-macos-app.sh
-  open dist/Solir.app
+  SOLIR_REQUIRE_CUA_DRIVER=1 make build-macos
+  make test-cua
   ```
+  Check the full summary for private socket mode `0600`, no control-plane TCP listeners, sidecar exit with its parent, and display release. Use the separate live probe for `stdin` secret sync.
 * **Local UI Dev Preview (`vite dev` only, mock host — never shipped to prod)**:
   ```bash
   pnpm dev

@@ -9,6 +9,7 @@ const groups = {
   navigation: ["destinations"],
   project: ["projectOnboarding", "workbench"],
   threads: ["chatControls", "superAgent"],
+  proposals: ["projectSuggestions"],
   desktop: ["computerUse"],
   providers: ["modelManagement"],
   skills: ["skillsAndChat"],

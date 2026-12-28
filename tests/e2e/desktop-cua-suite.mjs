@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { withVirtualDisplay } from "../../scripts/solir-virtual-display.mjs";
 import { withAppSession } from "./cua-session.mjs";
+import { runProjectSuggestionsJourney } from "./cua-journeys-suggestions.mjs";
 import { runPlan, saveReport } from "./cua-plan.mjs";
 import { startLocalBrowserFixture } from "./cua-fixtures.mjs";
 import { createSampleRepo } from "./cua-runtime-checks.mjs";
@@ -57,6 +58,7 @@ const drivers = {
   modelManagement: runModelManagementJourney,
   skillsAndChat: verifySkills,
   superAgent: runSuperAgentJourney,
+  projectSuggestions: runProjectSuggestionsJourney,
   embeddedBrowser: verifyBrowser,
 };
 
@@ -80,6 +82,7 @@ async function runSession(scope, info, run) {
 async function prepareSession(ctx, info) {
   const needsProject =
     info.group === "threads" ||
+    info.group === "proposals" ||
     (info.group === "project" && !info.active.includes("projectOnboarding"));
   if (!needsProject) return;
   info.setup = await project(ctx);

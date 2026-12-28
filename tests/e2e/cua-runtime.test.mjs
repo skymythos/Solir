@@ -1,13 +1,139 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { WORKER_TITLE } from "./cua-fixtures.mjs";
+import { FOLLOW_UP, WORKER_TITLE } from "./cua-fixtures.mjs";
 import { fixtureLink, loadedPage } from "./cua-journeys-browser.mjs";
 import { findElement } from "./cua-ax-helpers.mjs";
+import { projectOpened, selectedAccess } from "./cua-journeys-core.mjs";
+import {
+  resultStaged,
+  reviewReady,
+  suggestedCard,
+  suggestionQueued,
+} from "./cua-journeys-suggestions.mjs";
 import { autoDispatchSelected, dispatchOption, workerOpenButton } from "./cua-journeys-runtime.mjs";
 
 function control(role, label, enabled = true) {
   return { role, label, enabled, value: "" };
 }
+
+test("an opened project needs a fresh coordinator in Suggest with no active threads", () => {
+  const access = control("AXComboBox", "Project access");
+  const suggest = control("AXStaticText", "Suggest");
+  const read = control("AXStaticText", "Read only");
+  const main = [
+    control("AXHeading", "Working in sample-repo"),
+    control("AXButton", "sample-repo"),
+    control("AXStaticText", "Coordinator"),
+    control("AXHeading", "No threads yet"),
+  ];
+  const ready = [...main, access, suggest];
+  assert.equal(projectOpened(ready), true);
+  for (const element of ready) {
+    assert.equal(projectOpened(ready.filter((item) => item !== element)), false);
+  }
+  assert.equal(projectOpened([...ready, control("AXTextField", "Folder Path")]), false);
+  assert.equal(projectOpened([...main, access, read, suggest]), false);
+  assert.equal(
+    projectOpened([...main, access, control("AXStaticText", "Auto-dispatch"), suggest]),
+    false
+  );
+  assert.equal(selectedAccess([access, read], "Read only"), true);
+  assert.equal(selectedAccess([access, suggest, read], "Read only"), false);
+  assert.equal(selectedAccess([access, control("AXButton", "Suggest")], "Suggest"), false);
+});
+
+const accessMode = [control("AXComboBox", "Project access"), control("AXStaticText", "Suggest")];
+const mainModel = control("AXPopUpButton", "Select model · Sonnet 4.6 · High");
+const workerModel = control("AXPopUpButton", "Select model · Opus 4.6 · Max");
+const stop = control("AXButton", "Stop generating");
+const back = control("AXButton", "All threads");
+const review = control("AXButton", "Review " + WORKER_TITLE);
+const start = control("AXButton", "Start");
+
+test("one queued suggestion needs an enabled next-turn model alongside the running model", () => {
+  const running = control(
+    "AXPopUpButton",
+    "Select model · Next turn · Sonnet 4.6 · High · Running with Sonnet 4.6 · High"
+  );
+  const entry = control("AXPopUpButton", FOLLOW_UP + " Sonnet 4.6 · High");
+  const queue = [
+    ...accessMode,
+    stop,
+    control("AXStaticText", "Queued follow-ups"),
+    control("AXStaticText", "After this turn"),
+  ];
+  const ready = [...queue, entry, running];
+  assert.equal(suggestionQueued(ready), true);
+  for (const invalid of [entry, review, control("AXButton", "Send now")]) {
+    assert.equal(suggestionQueued([...ready, invalid]), false);
+  }
+  assert.equal(suggestionQueued([...queue, entry, mainModel]), false);
+  assert.equal(suggestionQueued([...queue, entry, { ...running, enabled: false }]), false);
+});
+
+test("a proposal needs exactly one delivered follow-up and a pending, unstarted card", () => {
+  const prompt = control("AXStaticText", FOLLOW_UP);
+  const card = [
+    control("AXStaticText", "Review proposed with claude-sonnet-4-6 high"),
+    control("AXHeading", "Ready to start 1"),
+    prompt,
+    mainModel,
+    review,
+    start,
+  ];
+  assert.equal(suggestedCard(card), true);
+  for (const stale of [
+    prompt,
+    stop,
+    control("AXStaticText", "Queued follow-ups"),
+    control("AXStaticText", "Greeting reviewed with claude-opus-4-6 max"),
+  ]) {
+    assert.equal(suggestedCard([...card, stale]), false);
+  }
+});
+
+test("a main card cannot stand in for the reviewed read-only assignment in the panel", () => {
+  const panel = [
+    back,
+    control("AXHeading", WORKER_TITLE),
+    control("AXStaticText", "Read only"),
+    control("AXStaticText", "Thread model"),
+    workerModel,
+    start,
+  ];
+  assert.equal(reviewReady(panel), start);
+  for (const required of panel) {
+    assert.equal(reviewReady([start, ...panel.filter((item) => item !== required)]), null);
+  }
+  assert.equal(reviewReady([...panel.slice(0, -2), mainModel, start]), null);
+});
+
+test("the returned draft preserves prior text and stages the latest answer exactly once", () => {
+  const answer = control(
+    "AXStaticText",
+    "The greeting is in src/hello.ts. Checked with claude-opus-4-6 max"
+  );
+  const value = [
+    "Keep the existing greeting.",
+    "",
+    "From thread “" + WORKER_TITLE + "”",
+    answer.label,
+  ].join("\n");
+  const draft = { ...control("AXTextArea", "Ask anything or describe a task…"), value };
+  const tail = [
+    control("AXStaticText", value),
+    ...accessMode,
+    mainModel,
+    control("AXButton", "Send message"),
+    back,
+    answer,
+  ];
+  assert.equal(resultStaged([draft, ...tail]), true);
+  assert.equal(resultStaged([answer, draft, ...tail]), false);
+  assert.equal(resultStaged([draft, ...tail, stop]), false);
+  assert.equal(resultStaged([{ ...draft, value: answer.label }, ...tail]), false);
+  assert.equal(resultStaged([{ ...draft, value: value + answer.label }, ...tail]), false);
+});
 
 test("the coordinator menu exposes its hint as part of the Auto-dispatch option", () => {
   const list = control("AXList", "");

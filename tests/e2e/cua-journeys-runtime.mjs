@@ -6,21 +6,19 @@ import {
   waitForView,
   waitPress,
 } from "./cua-ax-helpers.mjs";
-import { ensureClaudeRuntime } from "./cua-journeys-core.mjs";
+import { ensureClaudeRuntime, PROJECT_ACCESS, selectedAccess } from "./cua-journeys-core.mjs";
 import { SKILL_NAME, WORKER_TITLE } from "./cua-fixtures.mjs";
 
 export { runEmbeddedBrowserJourney } from "./cua-journeys-browser.mjs";
 
 const COMPOSER = { role: ["AXTextArea", "AXTextField"], text: /Ask anything|Ask Solir/i };
-const ACCESS = { role: "AXComboBox", text: /^Project access$/i };
 const OVERVIEW = { role: ["AXButton", "AXCheckBox"], text: /^Tasks Overview$/i };
-const DISPATCH = { role: "AXStaticText", text: /^Auto-dispatch$/i };
 const DISPATCH_OPTION = {
   role: "AXStaticText",
   text: /^Auto-dispatch(?:\s+Each agent uses its own permissions\. Resolve requests here\.)?$/i,
 };
 
-async function typeDraft(ctx, text) {
+export async function typeDraft(ctx, text) {
   const input = await waitForView(ctx, "Composer input", (els) => findElement(els, COMPOSER));
   ctx.win.typeText(input.result.row, text);
 }
@@ -66,7 +64,7 @@ function coordinatorActive(els) {
   return (
     findElement(els, { role: "AXHeading", text: /^sample-repo$/i }) &&
     findElement(els, { role: "AXStaticText", text: /^Coordinator$/i }) &&
-    findElement(els, ACCESS)
+    findElement(els, PROJECT_ACCESS)
   );
 }
 
@@ -87,17 +85,14 @@ async function selectCoordinator(ctx) {
 
 export function dispatchOption(els) {
   const list = findElement(els, { role: "AXList" });
-  if (!list || findElement(els, ACCESS)) return null;
+  if (!list || findElement(els, PROJECT_ACCESS)) return null;
   const option = els[els.indexOf(list) + 1];
   if (!option) return null;
   return findElement([option], DISPATCH_OPTION);
 }
 
 export function autoDispatchSelected(els) {
-  const trigger = findElement(els, ACCESS);
-  if (!trigger) return false;
-  const selected = els[els.indexOf(trigger) + 1];
-  return Boolean(selected && findElement([selected], DISPATCH));
+  return selectedAccess(els, "Auto-dispatch");
 }
 
 export function workerOpenButton(els) {
@@ -132,7 +127,7 @@ async function inspectWorker(ctx) {
 
 export async function runSuperAgentJourney(ctx) {
   await selectCoordinator(ctx);
-  await waitPress(ctx, ACCESS, "Project coordinator mode", dispatchOption);
+  await waitPress(ctx, PROJECT_ACCESS, "Project coordinator mode", dispatchOption);
   takeShot(ctx, "20b-mode-menu-open");
   const option = await waitForView(ctx, "Select Auto-dispatch", dispatchOption);
   ctx.win.press(option.result.row);

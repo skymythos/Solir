@@ -54,7 +54,8 @@ function suite(t, filter) {
 test("only a complete run with independent cleanup can publish a full ledger", async (t) => {
   const run = suite(t);
   await run.execute();
-  assert.equal(Object.keys(run.report.journeys).length, 9);
+  assert.equal(Object.keys(run.report.journeys).length, 10);
+  assert.deepEqual(run.report.sessions.proposals.active, ["projectSuggestions"]);
   assert.equal(existsSync(join(run.dir, "cua-desktop-summary.json")), false);
   assert.equal(finishReport(run.dir, true, true), true);
   const result = run.read("summary");

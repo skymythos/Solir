@@ -55,6 +55,26 @@ function folderField(els) {
   return findElement(els, { role: "AXTextField", text: "Folder Path" });
 }
 
+export const PROJECT_ACCESS = { role: "AXComboBox", text: /^Project access$/i };
+
+export function selectedAccess(els, mode) {
+  const trigger = findElement(els, PROJECT_ACCESS);
+  if (!trigger) return false;
+  const caption = els[els.indexOf(trigger) + 1];
+  return caption?.role === "AXStaticText" && isExactName(caption, mode);
+}
+
+export function projectOpened(els) {
+  return Boolean(
+    selectedAccess(els, "Suggest") &&
+    findElement(els, { role: "AXHeading", text: /^Working in sample-repo$/ }) &&
+    findElement(els, { role: "AXButton", text: /^sample-repo$/ }) &&
+    findElement(els, { role: "AXStaticText", text: /^Coordinator$/ }) &&
+    findElement(els, { role: "AXHeading", text: /^No threads yet$/ }) &&
+    !folderField(els)
+  );
+}
+
 export async function runProjectOnboardingJourney(ctx, repoDir) {
   await waitPress(ctx, { text: "Add local project" }, "Add local project", folderField);
   takeShot(ctx, "03-new-project-dialog");
@@ -72,16 +92,7 @@ export async function runProjectOnboardingJourney(ctx, repoDir) {
     )
   );
   takeShot(ctx, "03c-project-access-review");
-  await waitPress(
-    ctx,
-    { role: "AXButton", text: "Open project" },
-    "Open project",
-    (els) =>
-      findElement(els, { role: "AXHeading", text: /^Working in sample-repo$/ }) &&
-      findElement(els, { role: "AXComboBox", text: "Project access" }) &&
-      findElement(els, { role: "AXStaticText", text: /^Read only$/ }) &&
-      !folderField(els)
-  );
+  await waitPress(ctx, { role: "AXButton", text: /^Open project$/ }, "Open project", projectOpened);
   takeShot(ctx, "04-project-opened");
   return { status: "PASS", repoDir };
 }
@@ -179,17 +190,33 @@ export async function verifyNewProjectLocalClisOnly(ctx, missingNames) {
   );
 }
 
+function tab(text) {
+  return { role: "AXCheckBox", text };
+}
+
 export async function runChatControlsJourney(ctx) {
   const summary = { text: /^Background processes$/i };
   const toggle = { role: "AXCheckBox", text: /^Summary$/ };
-  await waitPress(ctx, toggle, "Summary open", (els) => findElement(els, summary));
-  takeShot(ctx, "11-summary-open");
+  await waitPress(ctx, tab(/^Files$/), "Project files", (els) =>
+    findElement(els, { role: "AXButton", text: /^Browse project files$/ })
+  );
+  takeShot(ctx, "11-project-files");
+  await waitPress(ctx, tab(/^Project$/), "Project summary", (els) => findElement(els, summary));
+  takeShot(ctx, "11a-project-summary");
+  await waitPress(ctx, tab(/^Threads$/), "Project threads", projectOpened);
   await waitPress(
     ctx,
     toggle,
     "Summary close",
-    (els) => !findElement(els, summary) && isSidebarReady(els)
+    (els) =>
+      !findElement(els, tab(/^Threads$/)) &&
+      !findElement(els, { role: "AXSlider", text: /^Resize summary$/ }) &&
+      isSidebarReady(els) &&
+      selectedAccess(els, "Suggest")
   );
+  takeShot(ctx, "11b-summary-closed");
+  await waitPress(ctx, toggle, "Summary reopen", projectOpened);
+  takeShot(ctx, "11c-summary-reopened");
   await waitPress(
     ctx,
     { role: "AXButton", text: /^New Chat$/ },
@@ -204,7 +231,7 @@ export async function runChatControlsJourney(ctx) {
     { role: "AXButton", text: /^New Thread$/ },
     "New project thread",
     (els) =>
-      findElement(els, { role: "AXComboBox", text: "Project access" }) &&
+      selectedAccess(els, "Read only") &&
       findElement(els, { role: "AXPopUpButton", text: "sample-repo" }) &&
       !findElement(els, { role: "AXStaticText", text: /^Coordinator$/ })
   );
@@ -214,6 +241,6 @@ export async function runChatControlsJourney(ctx) {
   );
   return {
     status: "PASS",
-    controls: ["Summary", "New Chat", "New project thread"],
+    controls: ["Files", "Project", "Threads", "Summary", "New Chat", "New project thread"],
   };
 }
