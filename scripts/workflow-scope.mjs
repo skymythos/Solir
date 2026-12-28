@@ -117,22 +117,47 @@ export function modelTargets(files) {
     .map(([name]) => name);
 }
 
+const broadRoot = /^(apps|packages|crates|cmd|internal)$/;
+
 export function architectureScope(paths) {
   const groups = new Map();
   for (const path of paths) {
     const parts = path.split("/");
     let area = "root";
     if (parts.length > 1) area = parts[0];
-    if (/^(apps|packages|crates|cmd|internal)$/.test(area)) area = parts.slice(0, 2).join("/");
+    if (broadRoot.test(area)) area = parts.slice(0, 2).join("/");
     if (!groups.has(area)) groups.set(area, []);
     groups.get(area).push(path);
   }
   const reasons = [];
   if (groups.size > 1) reasons.push("multiple code areas");
-  if (paths.some((p) => /^(apps|packages|crates|cmd|internal)$/.test(p)))
-    reasons.push("broad scope");
+  if (paths.some((path) => broadRoot.test(path))) reasons.push("broad scope");
   if (modelTargets(paths).length) reasons.push("shared model boundary");
   return { groups, reasons };
+}
+
+function hasParentScope(path, roots) {
+  for (let end = path.indexOf("/"); end >= 0; end = path.indexOf("/", end + 1)) {
+    if (roots.has(path.slice(0, end))) return true;
+  }
+  return false;
+}
+
+export function delegationHint(paths, groups) {
+  const roots = new Set(paths);
+  if (
+    roots.size !== paths.length ||
+    paths.some((p) => broadRoot.test(p) || hasParentScope(p, roots))
+  )
+    return "Narrow broad or overlapping paths before assigning writers.";
+  if (groups.size < 2) return "Work solo by default. Check for independent tasks before splitting.";
+  if (
+    paths.some((p) =>
+      /^(proto|packages\/protocol)(\/|$)|(^|\/)generated(\/|$)|\.(proto|pb\.go)$/.test(p)
+    )
+  )
+    return "Keep the contract and generated outputs with one writer. Reassess consumers once stable.";
+  return "Use solir-swarm-stage when independent work justifies the token cost. Check authority, free slots and disjoint paths. Start with one or two workers.";
 }
 
 export function changeHints(files, base = "HEAD") {

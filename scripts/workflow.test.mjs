@@ -578,6 +578,46 @@ test("integration runs Go tests and only Nightly adds race and timed fuzzing", (
   assert.doesNotMatch(readFileSync("scripts/solir-quality.py", "utf8"), /["']race["']|check-fuzz/);
 });
 
+test("the session cap and proactive delegation contract agree", () => {
+  const config = readFileSync(".codex/config.toml", "utf8");
+  const contract = readFileSync("AGENTS.md", "utf8");
+  const workflow = readFileSync("docs/workflow.md", "utf8");
+  const swarm = readFileSync(".agents/skills/solir-swarm-stage/SKILL.md", "utf8");
+  const agents = config.split(/^\[agents\]\s*$/m)[1]?.split(/^\[/m)[0] ?? "";
+  assert.match(agents, /^max_concurrent_threads_per_session\s*=\s*12\s*$/m);
+  assert.doesNotMatch(agents, /^\s*max_threads\s*=/m);
+  assert.match(contract, /12 concurrent subagents per session/);
+  assert.match(workflow, /^### Choose parallel work$/m);
+  for (const guide of [contract, swarm])
+    assert.match(guide, /docs\/workflow.md#choose-parallel-work/);
+});
+
+test("planning distinguishes solo work, unresolved ownership and potential parallel work", (t) => {
+  const { cwd, flow, git } = project(t);
+  const plan = (...paths) => flow("plan", "--", ...paths);
+  const go = "internal/tools/tool.go";
+  const ui = "packages/ui-react/src/Panel.tsx";
+  assert.match(plan(go, "internal/tools/tool_test.go"), /Delegation: Work solo/);
+  assert.match(plan("docs/workflow.md"), /Delegation: Work solo/);
+  for (const paths of [
+    ["packages", go],
+    ["internal/tools", go, ui],
+    [go, go, ui],
+  ])
+    assert.match(plan(...paths), /Narrow broad or overlapping/);
+  for (const path of [
+    "proto/schema.proto",
+    "internal/clef/pb/schema.pb.go",
+    "other/generated/a.ts",
+  ])
+    assert.match(plan(path, ui), /contract and generated outputs with one writer/);
+  const hint = plan("internal/tool", go, ui);
+  assert.match(hint, /solir-swarm-stage/);
+  assert.match(hint, /authority, free slots and disjoint paths/);
+  assert.throws(() => statSync(join(cwd, ".solir-verify-evidence")), /ENOENT/);
+  assert.equal(git("status", "--porcelain"), "");
+});
+
 test("runtime instructions and relevant skills point to the same workflow", () => {
   const contract = readFileSync("AGENTS.md", "utf8");
   assert.ok(contract.includes("docs/workflow.md"));

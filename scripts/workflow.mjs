@@ -8,6 +8,7 @@ import {
   changes,
   changeHints,
   check,
+  delegationHint,
   evidenceDir,
   localPath,
   modelTargets,
@@ -105,7 +106,7 @@ async function feature(files) {
       return tests.add("scripts/solir-virtual-display.test.mjs");
     }
     if (
-      /^(scripts\/(workflow|model-scope|product-)|AGENTS\.md|CLAUDE\.md|GEMINI\.md|docs\/workflow|\.agents\/|Makefile|package\.json|\.github\/workflows|solir\.yaml)/.test(
+      /^(scripts\/(workflow|model-scope|product-)|AGENTS\.md|CLAUDE\.md|GEMINI\.md|docs\/workflow|\.agents\/|\.codex\/config\.toml$|Makefile|package\.json|\.github\/workflows|solir\.yaml)/.test(
         file
       )
     )
@@ -158,8 +159,7 @@ function scope(command, args) {
   return changes(roots);
 }
 
-function showPlanningScope(files) {
-  const { groups, reasons } = architectureScope(files);
+function showPlanningScope({ groups, reasons }) {
   console.log(
     "Code planning before decomposition:",
     [...groups.keys()].join(", ") || "discover owners first"
@@ -197,7 +197,9 @@ async function main([command, ...args]) {
       if (mode === "--base") base = ref;
       for (const hint of changeHints(files, base)) console.log("Diff hint:", hint);
     }
-    if (!files.length || files.some((path) => !path.endsWith(".md"))) showPlanningScope(files);
+    const scopePlan = architectureScope(files);
+    if (!files.length || files.some((path) => !path.endsWith(".md"))) showPlanningScope(scopePlan);
+    console.log("Delegation:", delegationHint(files, scopePlan.groups));
     console.log("Suggested only:", ["changed", "feature", ...models].join(", "));
     if (files.some((p) => /^(apps|packages\/(ui-react|stave|i18n))\//.test(p)))
       console.log(

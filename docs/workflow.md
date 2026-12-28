@@ -39,6 +39,23 @@ Use a system plan for project planning, new workflows, shared interfaces, persis
 
 After implementation compare actual edits, downstream effects and measurements to the forecast. If another owner, cost or permission appears, pause that slice, revise the plan and rerun the affected checks. Keep the user decision when its scope and reviewed terms still apply. Never infer a new permission. Record the comparison in `outcome.impact` before sealing a system delivery.
 
+### Choose parallel work
+
+The lead actively looks for independent work after assessing the whole request and again when a shared dependency clears. Follow the user's scope and the host's delegation rules. When delegation is allowed and worthwhile, proceed without a separate prompt. The lead keeps the next blocking decision and integrates once.
+
+| Situation | Lead action |
+| --- | --- |
+| Small change, one sequential investigation or a single shared writer | Work solo. Run independent local checks concurrently when that is sufficient. |
+| Independent questions, such as comparing two implementations | Give each researcher a distinct question and ask for sources, failure cases and gaps. Analysis stays read-only. |
+| Shared schema, generated files or overlapping write paths | Give the contract and generated outputs one writer. Resolve dependencies before assigning consumers. Independent read-only investigation can continue. |
+| Several ready changes with stable interfaces | Start with one or two workers on disjoint paths while the lead handles another piece. Use the [swarm brief](../.agents/skills/solir-swarm-stage/SKILL.md) and the applicable product checks. |
+
+The [project setting](../.codex/config.toml) caps concurrent Codex subagents at 12 per session, excluding the lead. Apply the same ceiling across workers from other runtimes in that session. Count all open workers, including waiting ones. For example, a host with four total slots, one lead and two open workers has room for one more. Respect lower user limits. When capacity is unavailable, continue locally.
+
+Expand only while each extra assignment has a distinct result that justifies its context and review cost. Send targeted context, reuse a worker for follow-ups and retire idle workers. A concurrency cap does not bound cumulative tokens. Avoid repeated waves of the same analysis. If scope changes or the user pauses, stop affected workers, reconcile their actual edits and reject stale results before reassigning paths. Report the work split, evidence and unresolved risks when delegating.
+
+`node scripts/workflow.mjs plan -- <paths>` gives a read-only starting point based on path ownership. Paths alone cannot establish independence, available slots or authority. The command never launches agents. For example, settle a Clef schema and generate its bindings together, then consider separate Go and Stave consumers while the lead checks compatibility.
+
 ### How a proposal reaches the user
 
 Use [solution design](../.agents/skills/solir-solution-design/SKILL.md) for substantial architecture, product and migration proposals. Follow its domain links as soon as the question is known. A path hint may miss an indirect caller. Present the decision in the conversation before any optional artifact. Trace the same example through code, a failed attempt and recovery. Explain the first observable difference between alternatives, the cost and the smallest experiment that could reverse the recommendation. Distinguish a documented capability from a locally observed result and a proposed target. Simple questions and repairs stay short.

@@ -8,6 +8,12 @@ For every code change apply [technical design](docs/workflow.md#technical-design
 
 For a substantial proposal use [solution design](.agents/skills/solir-solution-design/SKILL.md). Present the reasoning and complete recommendation inline. Follow [agent runtime](.agents/skills/solir-agent-runtime/SKILL.md) for provider execution and [agent identity](.agents/skills/solir-agent-identity/SKILL.md) for login, renewal and project access. Choose by the user operation even before paths are known. A review digest alone cannot establish that the user saw the plan.
 
+## Proactive delegation
+
+After the technical assessment, [choose parallel work](docs/workflow.md#choose-parallel-work) without waiting for a separate swarm request. When permitted, the lead should proactively spawn subagents for independent work that saves time or improves coverage enough to justify the extra tokens. Keep small or dependent tasks local. Keep the critical path moving while workers run.
+
+Start with one or two narrowly scoped workers. Use at most **12 concurrent subagents per session**, excluding the lead. Respect lower user and runtime limits, count existing workers and never delegate recursively. Only the lead assigns work, settles shared contracts and integrates results. A request to work solo overrides this default.
+
 ## Before implementation
 
 The current product page is the only UI source for [feature previews](docs/workflow.md#preview-the-current-page). This includes quick GIFs and side-by-side options. Capture it first, change its actual components in isolation, and record the same page again. Never recreate the shell from a prior prototype, HTML mock, screenshot or design export.
@@ -15,7 +21,7 @@ The current product page is the only UI source for [feature previews](docs/workf
 1. Say which user moment, choice and payoff will change. Classify as analysis, exact, fix, prototype, style, design or architecture. Analysis stays read-only. Carry out precise, settled requests and reproducible fixes without asking again. Keep prototypes isolated.
 2. For a new product decision, follow [product design](.agents/skills/solir-product-design/SKILL.md). Inspect the current path, compare two relevant experiences, present the entire journey inline and recommend one direction. Include cancellation, re-entry, failure and the user's visible proof of success. Own the critique. Only the user can decide a genuinely unresolved tradeoff. Bind that decision to the reviewed version before dispatch or implementation.
 3. For interrupted or competing actions use [interaction state](.agents/skills/solir-interaction-state/SKILL.md). Specify the sole writer, commit point, stale replies and recovery before implementing. Try removing the proposed abstraction. Reuse the current owner when possible.
-4. For product work use the same local product record for review, dispatch, implementation and delivery. Give every worker its version, owned paths, exclusions, authorization and remaining checks. Before delegation run `pnpm product:check dispatch <task> -- <paths>`. Every implementer runs `pnpm product:check implement <task> -- <paths>` and checks the version against the brief. Follow [swarm](.agents/skills/solir-swarm-stage/SKILL.md) only for delegated work. Workers run scoped quick checks only.
+4. Follow [swarm](.agents/skills/solir-swarm-stage/SKILL.md) for delegated work. Give each worker a bounded question or disjoint write paths, exclusions, authority and remaining checks. Workers run scoped quick checks only. For product work use the same local product record for review, dispatch, implementation and delivery. Before delegating product changes run `pnpm product:check dispatch <task> -- <paths>`. Every product implementer runs `pnpm product:check implement <task> -- <paths>` and checks the version against the brief.
 
 ## Desktop isolation
 
