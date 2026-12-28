@@ -446,12 +446,16 @@ func TestCodexStructuredTurnFailsClosedWithoutSandboxAuth(t *testing.T) {
 	}()
 
 	setupCodexBinaryAndAuth(t, gw, false)
+	session, err := gw.createSessionInternal(t.Context(), &clefpb.CreateSessionRequest{ToolId: "codex"})
+	if err != nil || session.GetId() == "" {
+		t.Fatalf("create unauthenticated Codex session: %v", err)
+	}
 	out, streamed, err := gw.runStructuredTurn(
-		context.Background(),
+		t.Context(),
 		nil,
 		"run-no-auth",
 		"blk-a-run-no-auth",
-		&clefpb.SendPromptRequest{SessionId: "sess-no-auth", ToolId: "codex", Prompt: "hello"},
+		&clefpb.SendPromptRequest{SessionId: session.GetId(), ToolId: "codex", Prompt: "hello"},
 	)
 	if err == nil {
 		t.Fatal("expected authentication required error when sandbox auth.json is absent")
