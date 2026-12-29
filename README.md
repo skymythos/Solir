@@ -1,18 +1,17 @@
 <div align="center">
 
 <picture>
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset=".github/assets/hero-mobile-dark.svg">
+  <source media="(max-width: 640px)" srcset=".github/assets/hero-mobile-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hero-dark.svg">
   <img src=".github/assets/hero-light.svg" width="100%" alt="Solir — Coding agents, side by side">
 </picture>
 
 <p>
-  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/License-Apache_2.0-475569?style=flat-square"></a>
-  <a href="https://github.com/skymythos/Solir/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/skymythos/Solir?style=flat-square&amp;color=1252da"></a>
-  <a href="https://skymythos.ai/docs/solir/quick-start/"><img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-263959?style=flat-square"></a>
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/Apache_2.0-475569?style=flat-square"></a>
+  <a href="https://github.com/skymythos/Solir/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/skymythos/Solir?style=flat-square&amp;label=&amp;color=1252da"></a>
+  <a href="https://skymythos.ai/docs/solir/quick-start/"><img alt="macOS 26+" src="https://img.shields.io/badge/macOS_26%2B-263959?style=flat-square"></a>
   <a href="https://github.com/skymythos/Solir/actions/workflows/ci.yml"><img alt="Quick CI on main" src="https://img.shields.io/github/actions/workflow/status/skymythos/Solir/ci.yml?branch=main&amp;label=CI&amp;style=flat-square"></a>
-  <img alt="Daemon: Go" src="https://img.shields.io/badge/Daemon-Go-087b9e?style=flat-square">
-  <img alt="Desktop: Tauri 2" src="https://img.shields.io/badge/Desktop-Tauri_2-196b82?style=flat-square">
-  <img alt="UI: React + TypeScript" src="https://img.shields.io/badge/UI-React_%2B_TypeScript-2766b5?style=flat-square">
 </p>
 
 **Solir is an open-source, local-first workspace for coding agents.**
@@ -28,11 +27,13 @@ Your API client retries a failed request twice. Ask Codex to fix the retry polic
 In **Tasks Overview**, review the diff on `fix/retry` and decide whether to approve the push while tests are still running on `test/retry`.
 
 <picture>
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset=".github/assets/workspace-mobile-dark.png">
+  <source media="(max-width: 640px)" srcset=".github/assets/workspace-mobile-light.png">
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/workspace-dark.webp">
   <img src=".github/assets/workspace-light.png" width="100%" alt="Solir Tasks Overview for Orbit. Retry policy needs approval and Retry edge cases is running.">
 </picture>
 
-*Tasks Overview in the [Solir product tour](https://skymythos.ai/solir/#tour), with sample data.*
+*Orbit sample data from the [product tour](https://skymythos.ai/solir/#tour). View the full board in [light](.github/assets/workspace-light.png) or [dark](.github/assets/workspace-dark.webp) mode.*
 
 ## Why Solir?
 
@@ -91,7 +92,7 @@ Solir stores project metadata and conversation history on your computer. Review 
   <img src=".github/assets/architecture-light.svg" width="100%" alt="The desktop app uses a private solird process. The slr CLI uses a standalone solird process. Both use Clef over Unix sockets for sessions, projects and agent execution.">
 </picture>
 
-The desktop app starts its own `solird` process. The command-line client connects to a separately started daemon. Both use **Clef**, a Protobuf protocol that carries requests, events and terminal data over a Unix socket.
+The Tauri 2 desktop app hosts a React and TypeScript workspace and starts its own Go daemon, `solird`. The command-line client connects to a separately started daemon. Both use **Clef**, a Protobuf protocol that carries requests, events and terminal data over a Unix socket.
 
 When you send a prompt, `solird` records it in the session log and returns a run ID. A runtime adapter connects the session to the selected agent. The desktop workspace keeps drafts, open tools and panel layouts separate as you switch conversations.
 
