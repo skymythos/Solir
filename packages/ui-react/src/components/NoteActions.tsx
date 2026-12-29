@@ -3,7 +3,7 @@ import type { StreamBlock } from "@solir/protocol";
 import { supportsChatMemory, resolvedTargetEnv } from "@solir/stave";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
-import { Button } from "./ui/button";
+import { TooltipIconButton } from "./ui/tooltip";
 export function MemoryMenu({ close }: { close: () => void }) {
   const { t } = useI18n();
   const dispatch = useDispatch();
@@ -38,30 +38,22 @@ export function AnswerFeedback({ block }: { block: StreamBlock }) {
     void dispatch({ kind: "session.notes", action: "feedback", blockId: block.id, rating });
   return (
     <>
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="ghost"
-        title={t("chatNotes.good")}
-        aria-label={t("chatNotes.good")}
+      <TooltipIconButton
+        label={t("chatNotes.good")}
         aria-pressed={active === "up"}
         className="aria-pressed:[&_svg]:fill-current"
         onClick={() => show("up")}
       >
         <ThumbsUp />
-      </Button>
-      <Button
-        type="button"
-        size="icon-sm"
-        variant="ghost"
-        title={t("chatNotes.bad")}
-        aria-label={t("chatNotes.bad")}
+      </TooltipIconButton>
+      <TooltipIconButton
+        label={t("chatNotes.bad")}
         aria-pressed={active === "down"}
         className="aria-pressed:[&_svg]:fill-current"
         onClick={() => show("down")}
       >
         <ThumbsDown />
-      </Button>
+      </TooltipIconButton>
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, Copy, type LucideIcon } from "lucide-react";
 import { useI18n } from "../i18n";
-import { Button } from "./ui/button";
+import { TooltipIconButton } from "./ui/tooltip";
 
 export function CopyButton({
   content,
@@ -16,7 +16,11 @@ export function CopyButton({
   const [copied, setCopied] = useState(false);
 
   let copyLabel = label ?? t("stream.copy");
-  if (copied) copyLabel = t("stream.copied");
+  let tooltipOpen: boolean | undefined;
+  if (copied) {
+    copyLabel = t("stream.copied");
+    tooltipOpen = true;
+  }
   const copy = async () => {
     if (!navigator.clipboard) return;
     try {
@@ -27,18 +31,18 @@ export function CopyButton({
     }
   };
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      title={copyLabel}
-      aria-label={copyLabel}
+    <TooltipIconButton
+      label={copyLabel}
+      tooltipOpen={tooltipOpen}
+      onTooltipOpenChange={(next) => {
+        if (!next) setCopied(false);
+      }}
       onClick={() => void copy()}
       onMouseLeave={() => setCopied(false)}
       onBlur={() => setCopied(false)}
     >
       {copied && <Check className="text-[var(--ok)]" />}
       {!copied && <Icon />}
-    </Button>
+    </TooltipIconButton>
   );
 }

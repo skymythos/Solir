@@ -14,6 +14,7 @@ import {
 } from "./ui/dialog";
 import { Textarea } from "./ui/primitives";
 import { Button } from "./ui/button";
+import { TooltipIconButton } from "./ui/tooltip";
 
 function ProjectDecisionEditor({
   projectId,
@@ -98,17 +99,13 @@ export function ProjectDecisionAction({ block }: { readonly block: StreamBlock }
   };
   return (
     <>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        type="button"
-        title={t("thread.saveDecision")}
-        aria-label={t("thread.saveDecision")}
+      <TooltipIconButton
+        label={t("thread.saveDecision")}
         data-testid="save-project-decision"
         onClick={show}
       >
         <Bookmark />
-      </Button>
+      </TooltipIconButton>
       {open && (
         <ProjectDecisionEditor block={block} projectId={projectId} close={() => setOpen(false)} />
       )}

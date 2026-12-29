@@ -1,6 +1,19 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { StreamBlock } from "@solir/protocol";
+import {
+  BootstrapResponseSchema,
+  CapabilityMode,
+  ClefOp,
+  FRAME_KIND,
+  RpcRequestSchema,
+  RpcResponseSchema,
+  create,
+  decodeBinaryFramesChunked,
+  decodeProtoFrame,
+  encodeProtoFrame,
+  toBinary,
+  type StreamBlock,
+} from "@solir/protocol";
 import type { Capabilities, NativeModules } from "@solir/native-spec";
 import { StreamBlockRow } from "../components/conversation/StreamBlockRow";
 import {
@@ -420,4 +433,176 @@ it("shares web sources with the thread, omits unsafe links and expands long list
   fireEvent.click(view.getByText("Show 1 more"));
   expect(view.getAllByText("Docs")).toHaveLength(4);
   expect(view.container.textContent).not.toContain("javascript");
+});
+
+async function createProcessCapableGraph(blocks: readonly StreamBlock[]) {
+  const listeners = new Set<(buf: ArrayBuffer) => void>();
+  const replyBootstrap = (reqId: string) => {
+    const payload = toBinary(
+      BootstrapResponseSchema,
+      create(BootstrapResponseSchema, {
+        sessions: [{ id: "sess-1", title: "Debug", toolId: "codex" }],
+        clis: [
+          {
+            id: "codex",
+            enabled: true,
+            found: true,
+            capabilities: { backgroundProcesses: CapabilityMode.NATIVE },
+          },
+        ],
+      })
+    );
+    const reply = encodeProtoFrame(FRAME_KIND.RPC_RES, RpcResponseSchema, {
+      reqId,
+      ok: true,
+      payload,
+    });
+    for (const cb of listeners) cb(reply.slice().buffer);
+  };
+  const native: NativeModules = {
+    cache: {
+      async get() {
+        return null;
+      },
+      async put() {},
+      async evict() {},
+    },
+    storage: { getString: () => null, setString() {}, remove() {} },
+    hostUI: { setColorScheme() {}, async copyToClipboard() {}, notify() {} },
+    link: {
+      async send(frame: ArrayBuffer) {
+        const { frames } = decodeBinaryFramesChunked(new Uint8Array(frame));
+        for (const f of frames) {
+          if (f.kind !== FRAME_KIND.RPC_REQ) continue;
+          const req = decodeProtoFrame(RpcRequestSchema, f);
+          if (req.op === ClefOp.SESSION_BOOTSTRAP) replyBootstrap(req.reqId);
+        }
+      },
+      onFrame(cb) {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+    },
+    secureStorage: {
+      async hasKey() {
+        return false;
+      },
+      async setSecret() {},
+      async deleteSecret() {},
+    },
+    trust: {
+      async publicKey() {
+        return "aa".repeat(32);
+      },
+      async authorize() {
+        return {
+          grantScope: "once",
+          publicKeyHex: "aa".repeat(32),
+          signatureHex: "bb".repeat(64),
+          actor: "test",
+        };
+      },
+    },
+    desktop: {},
+  };
+  const graph = createObjectGraph({
+    native,
+    capabilities: {
+      supportsNativeLiquidGlass: false,
+      supportsLocalPty: true,
+      supportsFilePicker: false,
+      supportsP2PDirect: false,
+      supportsSystemKeychain: false,
+      prefersReducedTransparency: false,
+      prefersReducedMotion: false,
+      viewportClass: "wide",
+    },
+    seedBlocks: { "sess-1": blocks },
+  });
+  await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+  return graph;
+}
+
+it("exposes tooltips on all terminal header icons and displays full command and error output", async ({
+  onTestFinished,
+}) => {
+  const longCommand =
+    "/bin/zsh -lc 'for f in */README.md; do echo ==== $f; head -14 \"$f\" | cat; done'";
+  const longError = Array.from(
+    { length: 14 },
+    (_, idx) => `zsh:${idx + 1}: ==== command or path segment failed`
+  ).join("\n");
+  const failedBlock = makeBlock({
+    id: "blk-tool-err-1",
+    kind: "tool_call",
+    title: longCommand,
+    content: longError,
+    meta: {
+      turnId: "t-err",
+      toolKind: "command",
+      command: longCommand,
+      hasExitCode: true,
+      exitCode: 1,
+      durationMs: 12,
+      toolStatus: "failed",
+    },
+  });
+  const commandOnlyBlock = makeBlock({
+    id: "blk-tool-cmd-only",
+    kind: "tool_call",
+    title: longCommand,
+    content: "",
+    meta: {
+      turnId: "t-err",
+      toolKind: "command",
+      command: longCommand,
+      hasExitCode: true,
+      exitCode: 0,
+      durationMs: 4,
+    },
+  });
+
+  const graph = await createProcessCapableGraph([failedBlock, commandOnlyBlock]);
+  onTestFinished(() => graph.dispose());
+
+  const view = render(
+    <StaveProvider graph={graph}>
+      <TerminalToolCard block={failedBlock} detailMode="STEPS_COMMANDS" />
+      <TerminalToolCard block={commandOnlyBlock} detailMode="STEPS_COMMANDS" />
+    </StaveProvider>
+  );
+
+  const failedCard = view.getByTestId("solir-terminal-tool-blk-tool-err-1");
+  const headlineSpan = failedCard.querySelector("button span.font-mono");
+  expect(headlineSpan?.textContent).toBe(longCommand);
+  expect(headlineSpan?.className).toContain("whitespace-pre-wrap");
+  expect(headlineSpan?.className).not.toContain("truncate");
+
+  const outputWrapper = failedCard.querySelector("pre")?.parentElement;
+  expect(outputWrapper?.className).toContain("max-h-64");
+  expect(outputWrapper?.className).not.toContain("flex-col-reverse");
+
+  fireEvent.click(view.getByRole("button", { name: "Show full output" }));
+  expect(outputWrapper?.className).not.toContain("max-h-64");
+  expect(view.getByRole("button", { name: "Collapse output" })).toBeTruthy();
+
+  expect(view.getAllByRole("button", { name: "Background processes" }).length).toBeGreaterThan(0);
+  const copyCmdBtn = view.getAllByRole("button", { name: "Copy command" })[0]!;
+  expect(view.getByRole("button", { name: "Copy output" })).toBeTruthy();
+  const collapseBtn = view.getByRole("button", { name: "Collapse details" });
+
+  fireEvent.focus(copyCmdBtn);
+  expect(await screen.findByRole("tooltip")).toBeTruthy();
+  fireEvent.blur(copyCmdBtn);
+
+  fireEvent.click(collapseBtn);
+  expect(headlineSpan?.className).toContain("truncate");
+
+  const expandButtons = view.getAllByRole("button", { name: "Expand details" });
+  expect(expandButtons).toHaveLength(2);
+  fireEvent.click(expandButtons[1]!);
+
+  const cmdOnlyCard = view.getByTestId("solir-terminal-tool-blk-tool-cmd-only");
+  const cmdOnlyHeadline = cmdOnlyCard.querySelector("button span.font-mono");
+  expect(cmdOnlyHeadline?.className).toContain("whitespace-pre-wrap");
 });

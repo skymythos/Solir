@@ -115,10 +115,12 @@ function HeaderText({
   block,
   web,
   failed,
+  open,
 }: {
   readonly block: StreamBlock;
   readonly web: WebActivity | null;
   readonly failed: boolean;
+  readonly open: boolean;
 }) {
   const { t } = useI18n();
   const label = block.title || block.meta?.command || t("stream.toolCall");
@@ -129,13 +131,19 @@ function HeaderText({
           {activityLabel(web.action, !!block.streaming, t)}
         </span>
       )}
-      <span title={label} className="truncate font-medium">
+      <span
+        className={cn(
+          "min-w-0 font-medium",
+          !open && "truncate",
+          open && "whitespace-pre-wrap [overflow-wrap:anywhere]"
+        )}
+      >
         {label}
       </span>
       <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">
         {formatShortDuration(block.meta?.durationMs ?? 0)}
       </span>
-      {failed && <span className="text-destructive">{t("stream.toolFailed")}</span>}
+      {failed && <span className="shrink-0 text-destructive">{t("stream.toolFailed")}</span>}
     </>
   );
 }
@@ -170,7 +178,7 @@ export function ToolActivityCard({ block }: { readonly block: StreamBlock }) {
         onClick={() => expand(!open)}
       >
         <ActivityIcon block={block} failed={failed} />
-        <HeaderText block={block} web={web} failed={failed} />
+        <HeaderText block={block} web={web} failed={failed} open={open} />
         {open && <ChevronDown className="size-3.5 shrink-0" />}
         {!open && available && <ChevronRight className="size-3.5 shrink-0" />}
       </button>

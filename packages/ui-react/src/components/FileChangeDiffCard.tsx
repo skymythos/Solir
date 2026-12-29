@@ -5,6 +5,7 @@ import { useI18n, type TranslateFn } from "../i18n";
 import { parseUnifiedPatch, type ParsedDiffLine, type DiffLineKind } from "../primitives/diffPatch";
 import { cn } from "../lib/utils";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
+import { IconTooltip } from "./ui/tooltip";
 
 const MAX_INLINE_DIFF_LINES = 5000;
 
@@ -169,15 +170,16 @@ export function FileChangeDiffCard({
             <span className="text-destructive">-{stats.deleted}</span>
           </span>
           {!block.streaming && (
-            <button
-              type="button"
-              title={t("stream.diffOpenWorkbench")}
-              aria-label={t("stream.diffOpenWorkbench")}
-              onClick={handleOpenWorkbench}
-              className="inline-flex cursor-pointer items-center rounded p-0.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-            >
-              <ExternalLink className="size-3" />
-            </button>
+            <IconTooltip label={t("stream.diffOpenWorkbench")}>
+              <button
+                type="button"
+                aria-label={t("stream.diffOpenWorkbench")}
+                onClick={handleOpenWorkbench}
+                className="inline-flex cursor-pointer items-center rounded p-0.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              >
+                <ExternalLink className="size-3" />
+              </button>
+            </IconTooltip>
           )}
         </div>
       </div>

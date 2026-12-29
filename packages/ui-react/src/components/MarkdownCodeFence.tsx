@@ -1,6 +1,6 @@
 import { WrapText } from "lucide-react";
 import { useI18n } from "../i18n";
-import { Button } from "./ui/button";
+import { TooltipIconButton } from "./ui/tooltip";
 import { lazy, Suspense, useState } from "react";
 import { CopyButton } from "./CopyButton";
 const HighlightedCodeBody = lazy(() => import("../primitives/CodeTokens"));
@@ -13,18 +13,14 @@ export function CodeFenceCard({ lang, code }: { readonly lang: string; readonly 
       <div className="flex items-center justify-between pl-3.5 pr-2 pt-1.5 text-xs text-muted-foreground">
         <span className="font-mono">{lang || "txt"}</span>
         <div className="flex items-center gap-0.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
+          <TooltipIconButton
+            label={t("stream.wrapCode")}
             aria-pressed={wrap}
-            aria-label={t("stream.wrapCode")}
-            title={t("stream.wrapCode")}
             onClick={() => setWrap(!wrap)}
             className="aria-pressed:bg-foreground/[0.08] aria-pressed:text-foreground"
           >
             <WrapText />
-          </Button>
+          </TooltipIconButton>
           <CopyButton content={code} />
         </div>
       </div>

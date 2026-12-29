@@ -1,11 +1,29 @@
 import { useState } from "react";
-import { TerminalHeaderActions } from "./TerminalToolActions";
+import {
+  TerminalDrawerBody,
+  TerminalExitFooter,
+  TerminalHeaderActions,
+} from "./TerminalToolActions";
 import type { ConversationDetailMode, StreamBlock } from "@solir/protocol";
-import { Check, Globe, Loader2, Plug, Terminal, XCircle } from "lucide-react";
+import { Globe, Loader2, Plug, Terminal, XCircle } from "lucide-react";
 import { useI18n, type TranslateFn } from "../i18n";
 import { formatToolContent } from "../lib/formatToolContent";
 import { formatShortDuration, isBlockFailed } from "../lib/turnActivityModel";
 import { cn } from "../lib/utils";
+
+const previewOutputLines = 8;
+const previewOutputChars = 480;
+
+function isLongOutputText(output: string): boolean {
+  if (output.length > previewOutputChars) return true;
+  return output.split("\n").length > previewOutputLines;
+}
+
+function hasActiveTextSelection(): boolean {
+  if (typeof window === "undefined" || typeof window.getSelection !== "function") return false;
+  const text = window.getSelection()?.toString() ?? "";
+  return text.length > 0;
+}
 
 function resolveToolIcon(toolKind: string | undefined, isRunning: boolean, isError: boolean) {
   if (isRunning) return <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />;
@@ -50,74 +68,19 @@ function resolveOutputText(block: StreamBlock): string {
   return fmt.output ?? fmt.args ?? block.content;
 }
 
-function resolveExitBadge(block: StreamBlock, isError: boolean, t: TranslateFn) {
-  if (block.meta?.hasExitCode) {
-    const code = block.meta.exitCode ?? 0;
-    if (code !== 0) return { isErr: true, label: t("stream.exitCode", { code }) };
-    return { isErr: false, label: t("stream.exitSuccess") };
-  }
-  if (isError) return { isErr: true, label: t("stream.toolFailed") };
-  return { isErr: false, label: t("stream.exitSuccess") };
-}
-
-function ExitBadgeIcon({ isErr }: { readonly isErr: boolean }) {
-  if (isErr) return <XCircle className="size-3" />;
-  return <Check className="size-3" />;
-}
-
-function TerminalExitFooter({
-  block,
-  isError,
-  t,
-}: {
-  readonly block: StreamBlock;
-  readonly isError: boolean;
-  readonly t: TranslateFn;
-}) {
-  if (block.streaming) return null;
-  const duration = formatShortDuration(block.meta?.durationMs ?? 0);
-  if (!block.meta?.hasExitCode && !duration && !isError) return null;
-  const badge = resolveExitBadge(block, isError, t);
-  let statusClass = "text-[var(--ok)]";
-  if (badge.isErr) statusClass = "text-destructive";
-
-  return (
-    <div className="flex items-center justify-between border-t border-border/55 bg-secondary/25 px-3 py-1 text-[11px] text-muted-foreground">
-      <span className={cn("inline-flex items-center gap-1 font-medium", statusClass)}>
-        <ExitBadgeIcon isErr={badge.isErr} />
-        <span>{badge.label}</span>
-      </span>
-      {duration && <span className="font-mono text-[10.5px] tabular-nums">{duration}</span>}
-    </div>
-  );
-}
-
-function TerminalDrawerBody(p: {
-  readonly detailMode: ConversationDetailMode;
-  readonly commandText: string;
-  readonly output: string;
-}) {
-  return (
-    <div className="border-t border-border/55 bg-secondary/25">
-      {p.detailMode === "STEPS_PROSE" && p.commandText && (
-        <div className="border-b border-border/45 px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
-          $ {p.commandText}
-        </div>
-      )}
-      {p.output && (
-        <div className="solir-thin-scroll flex max-h-36 flex-col-reverse overflow-y-auto px-3 py-2">
-          <pre className="m-0 w-full font-mono text-[11.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground/90">
-            {p.output}
-          </pre>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function resolveContainerTone(isError: boolean): string {
   if (isError) return "border-destructive/35 bg-destructive/[0.04]";
   return "border-border/75 bg-card/85";
+}
+
+function resolveAlignmentClass(expanded: boolean): string {
+  if (expanded) return "items-start";
+  return "items-center";
+}
+
+function resolveHeadlineTextClass(expanded: boolean): string {
+  if (expanded) return "select-text whitespace-pre-wrap [overflow-wrap:anywhere]";
+  return "truncate";
 }
 
 function resolveDefaultExpanded(
@@ -126,8 +89,8 @@ function resolveDefaultExpanded(
   isError: boolean,
   hasOutput: boolean
 ): boolean {
-  if (!hasOutput) return false;
   if (isError) return true;
+  if (!hasOutput) return false;
   return isRunning && detailMode === "STEPS_COMMANDS";
 }
 
@@ -140,6 +103,7 @@ function buildTerminalViewModel(
   const isError = isBlockFailed(block);
   const output = resolveOutputText(block).trim();
   const commandText = block.meta?.command?.trim() ?? "";
+  const canExpand = Boolean(output) || Boolean(commandText);
   return {
     isRunning,
     isError,
@@ -147,9 +111,58 @@ function buildTerminalViewModel(
     commandText,
     headline: resolveCommandHeadline(block, detailMode, isError, t),
     durationText: formatShortDuration(block.meta?.durationMs ?? 0),
-    defaultExpanded: resolveDefaultExpanded(detailMode, isRunning, isError, Boolean(output)),
-    canExpand: Boolean(output) || (detailMode === "STEPS_PROSE" && Boolean(commandText)),
+    defaultExpanded:
+      canExpand && resolveDefaultExpanded(detailMode, isRunning, isError, Boolean(output)),
+    canExpand,
   };
+}
+
+function canExpandFullOutput(
+  isRunning: boolean,
+  output: string,
+  fullOutput: boolean,
+  outputOverflow: boolean
+): boolean {
+  if (isRunning || !output) return false;
+  return fullOutput || outputOverflow || isLongOutputText(output);
+}
+
+function TerminalHeadlineButton(p: {
+  readonly toolKind: string | undefined;
+  readonly isRunning: boolean;
+  readonly isError: boolean;
+  readonly canExpand: boolean;
+  readonly expanded: boolean;
+  readonly headline: string;
+  readonly onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={!p.canExpand}
+      aria-expanded={p.canExpand && p.expanded}
+      onClick={() => {
+        if (!p.canExpand || hasActiveTextSelection()) return;
+        p.onToggle();
+      }}
+      className={cn(
+        "flex min-w-0 flex-1 cursor-pointer gap-2 py-0.5 text-left text-xs disabled:cursor-default",
+        resolveAlignmentClass(p.expanded)
+      )}
+    >
+      <span className={cn("shrink-0", p.expanded && "mt-0.5")}>
+        {resolveToolIcon(p.toolKind, p.isRunning, p.isError)}
+      </span>
+      <span
+        className={cn(
+          "min-w-0 font-mono text-[12px] leading-relaxed text-foreground/95",
+          resolveHeadlineTextClass(p.expanded)
+        )}
+      >
+        {p.headline}
+      </span>
+    </button>
+  );
 }
 
 export function TerminalToolCard({
@@ -162,7 +175,13 @@ export function TerminalToolCard({
   const { t } = useI18n();
   const vm = buildTerminalViewModel(block, detailMode, t);
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
+  const [fullOutput, setFullOutput] = useState(false);
+  const [outputOverflow, setOutputOverflow] = useState(false);
   const expanded = userExpanded ?? vm.defaultExpanded;
+  const canToggleFull = canExpandFullOutput(vm.isRunning, vm.output, fullOutput, outputOverflow);
+  const toggleExpanded = () => {
+    if (vm.canExpand) setUserExpanded(!expanded);
+  };
 
   return (
     <div
@@ -172,24 +191,21 @@ export function TerminalToolCard({
         resolveContainerTone(vm.isError)
       )}
     >
-      <div className="flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2">
-        <button
-          type="button"
-          disabled={!vm.canExpand}
-          aria-expanded={vm.canExpand && expanded}
-          onClick={() => {
-            if (vm.canExpand) setUserExpanded(!expanded);
-          }}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-xs disabled:cursor-default"
-        >
-          {resolveToolIcon(block.meta?.toolKind, vm.isRunning, vm.isError)}
-          <span
-            className="truncate font-mono text-[12px] text-foreground/95"
-            title={vm.commandText || vm.headline}
-          >
-            {vm.headline}
-          </span>
-        </button>
+      <div
+        className={cn(
+          "flex w-full min-w-0 justify-between gap-2 px-3 py-1.5",
+          resolveAlignmentClass(expanded)
+        )}
+      >
+        <TerminalHeadlineButton
+          toolKind={block.meta?.toolKind}
+          isRunning={vm.isRunning}
+          isError={vm.isError}
+          canExpand={vm.canExpand}
+          expanded={expanded}
+          headline={vm.headline}
+          onToggle={toggleExpanded}
+        />
         <TerminalHeaderActions
           block={block}
           commandText={vm.commandText}
@@ -197,6 +213,7 @@ export function TerminalToolCard({
           durationText={vm.durationText}
           expanded={expanded}
           canExpand={vm.canExpand}
+          onToggleExpand={toggleExpanded}
           t={t}
         />
       </div>
@@ -205,9 +222,22 @@ export function TerminalToolCard({
           detailMode={detailMode}
           commandText={vm.commandText}
           output={vm.output}
+          isRunning={vm.isRunning}
+          isError={vm.isError}
+          fullOutput={fullOutput}
+          onOverflowChange={setOutputOverflow}
         />
       )}
-      {expanded && <TerminalExitFooter block={block} isError={vm.isError} t={t} />}
+      {expanded && (
+        <TerminalExitFooter
+          block={block}
+          isError={vm.isError}
+          canToggleFull={canToggleFull}
+          fullOutput={fullOutput}
+          onToggleFull={() => setFullOutput(!fullOutput)}
+          t={t}
+        />
+      )}
     </div>
   );
 }

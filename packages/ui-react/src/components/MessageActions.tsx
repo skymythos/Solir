@@ -9,7 +9,7 @@ import type { StreamBlock } from "@solir/protocol";
 import { cn } from "../lib/utils";
 import { ProjectDecisionAction } from "./ProjectDecisionAction";
 import type { TranslateFn } from "../i18n";
-import { Button } from "./ui/button";
+import { TooltipIconButton } from "./ui/tooltip";
 
 type MessageProps = { readonly block: StreamBlock; readonly t: TranslateFn };
 function ViewTurn({ block, t }: MessageProps) {
@@ -22,22 +22,14 @@ function ViewTurn({ block, t }: MessageProps) {
       (entry) => entry.turnId === turnId && entry.kind === "diff"
     )
   );
+  if (!turnId || user || !hasDiff || !row?.projectId) return null;
   return (
-    <>
-      {" "}
-      {turnId && !user && hasDiff && row?.projectId && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          type="button"
-          title={t("review.viewTurn")}
-          aria-label={t("review.viewTurn")}
-          onClick={() => openTurn(dispatch, t, { id: turnId, sessionId: block.sessionId })}
-        >
-          <FileDiff />
-        </Button>
-      )}
-    </>
+    <TooltipIconButton
+      label={t("review.viewTurn")}
+      onClick={() => openTurn(dispatch, t, { id: turnId, sessionId: block.sessionId })}
+    >
+      <FileDiff />
+    </TooltipIconButton>
   );
 }
 function HistoryActions({ block, t }: MessageProps) {
@@ -59,35 +51,26 @@ function HistoryActions({ block, t }: MessageProps) {
   const active = useSlice((s) => !!s.streamingBySession[block.sessionId]);
   return (
     <>
-      {" "}
       {local && !user && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          title={t("history.rerun")}
-          aria-label={t("history.rerun")}
+        <TooltipIconButton
+          label={t("history.rerun")}
           disabled={active}
           onClick={() =>
             void dispatch({ kind: "history.action", action: "retry", blockId: block.id })
           }
         >
           <RefreshCw />
-        </Button>
+        </TooltipIconButton>
       )}
       {local && canFork && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          title={t("history.forkFrom")}
-          aria-label={t("history.forkFrom")}
+        <TooltipIconButton
+          label={t("history.forkFrom")}
           onClick={() =>
             void dispatch({ kind: "history.action", action: "fork", blockId: block.id })
           }
         >
           <GitBranch />
-        </Button>
+        </TooltipIconButton>
       )}
     </>
   );
@@ -104,30 +87,18 @@ function SideActions({
   const user = block.role === "user";
   return (
     <>
-      {" "}
       {onOpenSideChat && !row?.sideChat && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          title={t("stream.sideChatFollowup")}
-          aria-label={t("stream.sideChatFollowup")}
-          onClick={onOpenSideChat}
-        >
+        <TooltipIconButton label={t("stream.sideChatFollowup")} onClick={onOpenSideChat}>
           <MessageSquarePlus />
-        </Button>
+        </TooltipIconButton>
       )}
       {row?.sideChat && !user && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t("sidechat.copyAnswer")}
-          title={t("sidechat.copyAnswer")}
+        <TooltipIconButton
+          label={t("sidechat.copyAnswer")}
           onClick={() => void dispatch({ kind: "sidechat.append", blockId: block.id })}
         >
           <CornerUpLeft />
-        </Button>
+        </TooltipIconButton>
       )}
     </>
   );
@@ -162,46 +133,31 @@ export function MessageActions({
     >
       {variants && <ResponseChoice block={block} />}
       <CopyButton content={block.content} />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        title={t("stream.quote")}
-        aria-label={t("stream.quote")}
-        onClick={onQuote}
-      >
+      <TooltipIconButton label={t("stream.quote")} onClick={onQuote}>
         <Quote />
-      </Button>
+      </TooltipIconButton>
       <AnswerFeedback block={block} />
       <ProjectDecisionAction block={block} />
       {onEdit && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          title={t("stream.editMessage")}
-          aria-label={t("stream.editMessage")}
+        <TooltipIconButton
+          label={t("stream.editMessage")}
           data-testid="solir-user-edit-btn"
           onClick={onEdit}
         >
           <Pencil />
-        </Button>
+        </TooltipIconButton>
       )}
       <ViewTurn block={block} t={t} />
       <HistoryActions block={block} t={t} />
       <SideActions block={block} t={t} onOpenSideChat={onOpenSideChat} />
       {onRevert && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          title={t("stream.revertCheckpoint")}
-          aria-label={t("stream.revertCheckpoint")}
+        <TooltipIconButton
+          label={t("stream.revertCheckpoint")}
           data-testid="solir-user-revert-btn"
           onClick={onRevert}
         >
           <RotateCcw />
-        </Button>
+        </TooltipIconButton>
       )}
     </div>
   );

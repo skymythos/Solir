@@ -3,7 +3,7 @@ import { Braces, Table2 } from "lucide-react";
 import { useI18n, type TranslateFn } from "../i18n";
 import { toolTable, toolResult, tableCell } from "../lib/toolResult";
 import { CopyButton } from "./CopyButton";
-import { Button } from "./ui/button";
+import { TooltipIconButton } from "./ui/tooltip";
 
 function ResultText({ text }: { readonly text: string }) {
   return (
@@ -62,17 +62,10 @@ function ViewToggle({
   readonly onToggle: () => void;
 }) {
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      title={title}
-      aria-label={title}
-      onClick={onToggle}
-    >
+    <TooltipIconButton label={title} onClick={onToggle}>
       {raw && <Table2 />}
       {!raw && <Braces />}
-    </Button>
+    </TooltipIconButton>
   );
 }
 function sectionTitle(p: { readonly input?: boolean; readonly cut: boolean }, t: TranslateFn) {
