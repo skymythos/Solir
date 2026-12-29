@@ -103,10 +103,12 @@ function SidebarMenu() {
 export function SidebarTitleBar({ mobile }: { mobile: boolean }) {
   const dispatch = useDispatch();
   const { t } = useI18n();
+  let dragRegion: "deep" | undefined;
+  if (!mobile) dragRegion = "deep";
   return (
     <div
-      data-tauri-drag-region
-      className="solir-macos-sidebar-drag-strip solir-macos-drag-strip relative flex h-11 items-center justify-end px-1"
+      data-tauri-drag-region={dragRegion}
+      className="solir-macos-sidebar-drag-strip solir-macos-drag-strip relative flex h-11 select-none items-center justify-end px-1"
     >
       {!mobile && (
         <h2 className="pointer-events-none absolute inset-x-0 text-center text-[14px] font-semibold tracking-tight select-none">

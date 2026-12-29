@@ -108,7 +108,7 @@ export function TopGlassBar() {
     );
   return (
     <header
-      data-tauri-drag-region
+      data-tauri-drag-region="deep"
       data-sidebar-open={String(sidebarOpenDesktop)}
       className="solir-macos-topbar-safe solir-macos-drag-strip sticky top-0 z-30 flex h-12 shrink-0 select-none items-center justify-between gap-2 px-3 sm:px-3.5"
     >
@@ -147,7 +147,7 @@ export function TopGlassBar() {
         )}
       </div>
 
-      <div data-tauri-drag-region className="h-full min-w-2 flex-1" />
+      <div className="h-full min-w-2 flex-1" />
 
       {showUtilities && <div className="flex shrink-0 items-center gap-1">{controls}</div>}
     </header>

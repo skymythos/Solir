@@ -27,6 +27,10 @@ extern "C" {
     fn solir_glass_set_appearance(window_key: i64, mode_ptr: *const c_char) -> i32;
     fn solir_glass_unmount(window_key: i64) -> i32;
     fn solir_glass_inspect_layout(window_key: i64) -> *mut c_char;
+    fn solir_window_zoom_attach(ns_view_ptr: *mut c_void) -> i64;
+    fn solir_window_zoom_toggle(ns_view_ptr: *mut c_void) -> i32;
+    fn solir_window_zoom_is_filled(ns_view_ptr: *mut c_void) -> i32;
+    fn solir_window_zoom_unmount_all();
     fn free(ptr: *mut c_void);
 }
 
@@ -43,6 +47,7 @@ impl MacGlassState {
             if _ns_view_ptr.is_null() {
                 return 0;
             }
+            let _ = unsafe { solir_window_zoom_attach(_ns_view_ptr) };
             let mounted = unsafe { solir_glass_mount(_ns_view_ptr) };
             *guard = mounted;
             mounted
@@ -122,6 +127,7 @@ impl MacGlassState {
     pub fn unmount(&self) {
         #[cfg(target_os = "macos")]
         {
+            unsafe { solir_window_zoom_unmount_all() };
             if let Ok(mut guard) = self.key.lock() {
                 if *guard > 0 {
                     let _ = unsafe { solir_glass_unmount(*guard) };
@@ -129,6 +135,54 @@ impl MacGlassState {
                 }
             }
         }
+    }
+}
+
+pub fn is_window_work_area_zoomed(window: &tauri::Window) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let Ok(ptr) = window.ns_view() else {
+            return false;
+        };
+        if ptr.is_null() {
+            return false;
+        }
+        unsafe { solir_window_zoom_is_filled(ptr) == 1 }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        window.is_maximized().unwrap_or(false)
+    }
+}
+
+#[tauri::command]
+pub fn window_toggle_work_area_zoom(window: tauri::Window) -> Result<bool, String> {
+    if window.label() == "mini-overlay" || !window.is_resizable().unwrap_or(false) {
+        return Ok(false);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let ptr = window.ns_view().map_err(|e| e.to_string())?;
+        if ptr.is_null() {
+            return Ok(false);
+        }
+        let rc = unsafe { solir_window_zoom_toggle(ptr) };
+        if rc < 0 {
+            return Ok(false);
+        }
+        Ok(rc == 1)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        if window.is_maximized().map_err(|e| e.to_string())? {
+            window.unmaximize().map_err(|e| e.to_string())?;
+            return Ok(false);
+        }
+        if window.is_maximizable().map_err(|e| e.to_string())? {
+            window.maximize().map_err(|e| e.to_string())?;
+            return Ok(true);
+        }
+        Ok(false)
     }
 }
 

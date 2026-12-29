@@ -6,6 +6,7 @@ import { useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, FileCode2, MessageSquare, Plus, RotateCcw } from "lucide-react";
 import { detachedTabId, WORKSPACE_CHAT_HOME_TAB_ID } from "@solir/stave";
 import { useI18n } from "../../i18n";
+import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { computeKeyboardReorderedTabIds, computeReorderedTabIds } from "./workspaceTabOrder";
@@ -125,6 +126,8 @@ export function WorkspaceTabStrip({
   const sessionId = useSlice((s) => s.activeSessionId);
   const detachedTabIds = useSlice((s) => s.detachedTabIds);
   const browserTabs = useSlice((s) => s.browserTabs);
+  const full = useSlice((s) => s.workspaceLayoutMode === "full");
+  const sidebarOpenDesktop = useSlice((s) => s.sidebarOpenDesktop);
   const [draggedTabId, setDraggedTabId] = useState<string | null>(null);
   const [dropTargetTabId, setDropTargetTabId] = useState<string | null>(null);
 
@@ -150,10 +153,16 @@ export function WorkspaceTabStrip({
   return (
     <div
       data-testid="solir-workspace-tab-strip"
-      className="@container/strip flex h-12 min-w-0 shrink-0 items-center gap-1 border-b border-border/70 px-2"
+      data-tauri-drag-region="deep"
+      data-sidebar-open={String(sidebarOpenDesktop)}
+      className={cn(
+        "solir-macos-drag-strip @container/strip flex h-12 min-w-0 shrink-0 select-none items-center gap-1 border-b border-border/70 px-2",
+        full && "solir-macos-topbar-safe"
+      )}
     >
       <div
         role="tablist"
+        data-tauri-drag-region="false"
         tabIndex={-1}
         onKeyDown={moveTabFocus}
         className="flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain py-1 [scrollbar-width:none]"

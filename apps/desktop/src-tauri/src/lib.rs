@@ -230,6 +230,7 @@ pub fn run_tauri_app() {
         macos_glass::glass_set_regions,
         macos_glass::glass_set_appearance,
         macos_glass::glass_inspect_layout,
+        macos_glass::window_toggle_work_area_zoom,
         browser::browser_invoke,
         delight::detach_tab,
         delight::detached_target,

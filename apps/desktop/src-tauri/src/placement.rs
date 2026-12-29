@@ -144,6 +144,7 @@ pub fn save(app: &AppHandle) -> std::result::Result<(), Box<dyn std::error::Erro
     if std::env::var_os("SOLIR_WINDOW_BOUNDS").is_some()
         || win.is_minimized()?
         || win.is_maximized()?
+        || crate::macos_glass::is_window_work_area_zoomed(&win)
         || win.is_fullscreen()?
     {
         return Ok(());

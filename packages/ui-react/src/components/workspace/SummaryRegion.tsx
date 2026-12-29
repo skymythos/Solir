@@ -46,7 +46,7 @@ function SummaryBody({
   readonly compact?: boolean;
 }) {
   const main = useSlice(localProjectMain);
-  if (!main) return <SessionOverviewCard onNavigate={onNavigate} />;
+  if (!main) return <SessionOverviewCard onNavigate={onNavigate} compact={compact} />;
   return (
     <ProjectThreadPanel onNavigate={onNavigate} compact={compact}>
       <SessionOverviewCard onNavigate={onNavigate} embedded />

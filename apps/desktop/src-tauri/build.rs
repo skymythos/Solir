@@ -31,6 +31,8 @@ fn compile_macos_static_lib() {
     println!("cargo:rerun-if-changed={}", media.display());
     let tray = manifest_dir.join("../native/tray.swift");
     println!("cargo:rerun-if-changed={}", tray.display());
+    let window_zoom = manifest_dir.join("../native/window-zoom.swift");
+    println!("cargo:rerun-if-changed={}", window_zoom.display());
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let obj_path = out_dir.join("SolirMacGlassBacking.o");
     let lib_path = out_dir.join("libsolir_macos_glass.a");
@@ -53,7 +55,8 @@ fn compile_macos_static_lib() {
         .arg(&find)
         .args(&controls)
         .arg(&media)
-        .arg(&tray);
+        .arg(&tray)
+        .arg(&window_zoom);
     let status = swiftc
         .status()
         .expect("invoke swiftc for macOS desktop components");

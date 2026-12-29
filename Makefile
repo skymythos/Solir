@@ -39,7 +39,14 @@ test-speech-receipts:
 	swiftc -warnings-as-errors -target "$$(uname -m)-apple-macos26.0" -parse-as-library -D SPEECH_RECEIPT_CHECKS apps/desktop/native/solir-speech/Receipt.swift apps/desktop/native/tests/SpeechReceiptChecks.swift -o "$$home/check"; \
 	"$$home/check"
 
-test-swift: test-browser-storage test-speech-receipts
+.PHONY: test-window-zoom
+test-window-zoom:
+	@set -eu; home="$$(mktemp -d "$${TMPDIR:-/tmp}/solir-winzoom.XXXXXXXX")"; \
+	trap 'rm -rf -- "$$home" || exit 1' EXIT; trap 'exit 130' HUP INT TERM; \
+	swiftc -warnings-as-errors -target "$$(uname -m)-apple-macos26.0" -parse-as-library apps/desktop/native/window-zoom.swift apps/desktop/native/tests/WindowZoomChecks.swift -o "$$home/check"; \
+	"$$home/check"
+
+test-swift: test-browser-storage test-speech-receipts test-window-zoom
 	swiftc -warnings-as-errors -target "$$(uname -m)-apple-macos26.0" -typecheck -parse-as-library apps/desktop/native/macos-glass/*.swift apps/desktop/native/*.swift
 	bash scripts/build-solir-speech.sh
 	@result="$$(bin/solir-speech transcribe --locale en-US)"; test "$$?" -eq 2 && printf '%s' "$$result" | grep -q '"error":"missing_wav_path"'

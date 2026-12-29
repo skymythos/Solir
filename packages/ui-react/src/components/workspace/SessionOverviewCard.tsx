@@ -49,7 +49,12 @@ import {
 export function SessionOverviewCard({
   onNavigate,
   embedded,
-}: { readonly onNavigate?: () => void; readonly embedded?: boolean } = {}) {
+  compact,
+}: {
+  readonly onNavigate?: () => void;
+  readonly embedded?: boolean;
+  readonly compact?: boolean;
+} = {}) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const approvalsById = useSlice((s) => s.approvalsById);
@@ -67,9 +72,17 @@ export function SessionOverviewCard({
     onNavigate?.();
   };
 
+  let dragRegion: "deep" | undefined;
+  let headerClass = "flex items-center justify-between px-3.5 pb-1.5 pt-2.5";
+  if (!embedded && !compact) {
+    dragRegion = "deep";
+    headerClass =
+      "solir-macos-drag-strip flex select-none items-center justify-between px-3.5 pb-1.5 pt-2.5";
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-card">
-      <div className="flex items-center justify-between px-3.5 pb-1.5 pt-2.5">
+      <div data-tauri-drag-region={dragRegion} className={headerClass}>
         <span className="inline-flex flex-1 items-center gap-1.5 text-sm font-medium">
           {t("activity.summary")}
           {isStreaming && <span className="size-1.5 rounded-full bg-[var(--ok)]" />}

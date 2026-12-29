@@ -20,6 +20,7 @@ import {
   getWindowClose,
 } from "./tauriNativeModules";
 import { attachTauriHostSurface } from "./tauriHostSurface";
+import { attachTauriTitlebarZoom } from "./tauriTitlebarZoom";
 import { attachNativeComponentBridge, createHostComponentRegistry } from "./nativeComponentBridge";
 
 function matchMediaQuery(query: string): boolean {
@@ -81,6 +82,10 @@ export function bootstrapCanvasGraph(secondary = false): {
   });
   const detachBridge = attachNativeComponentBridge(graph, registry);
   const detachTauriSurface = !secondary && attachTauriHostSurface(graph);
+  const isOverlay =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("overlay") === "1";
+  const detachTitlebarZoom = !isOverlay && attachTauriTitlebarZoom();
 
   const ready = graph.dispatcher.dispatch({ kind: "session.bootstrap" });
 
@@ -123,6 +128,7 @@ export function bootstrapCanvasGraph(secondary = false): {
       for (const release of [
         unsubscribe,
         disconnectLinks,
+        detachTitlebarZoom,
         detachTauriSurface,
         detachBridge,
         graph.dispose,

@@ -32,8 +32,8 @@ export function DetachedTabView({ tab }: { readonly tab: WorkspaceTabDescriptor 
     >
       <header
         data-testid="solir-detached-tab-header"
-        data-tauri-drag-region
-        className="solir-macos-drag-strip flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/75 bg-card/95 pl-20 pr-3"
+        data-tauri-drag-region="deep"
+        className="solir-macos-drag-strip flex h-10 shrink-0 select-none items-center justify-between gap-2 border-b border-border/75 bg-card/95 pl-20 pr-3"
       >
         <span
           data-testid="solir-detached-tab-title"

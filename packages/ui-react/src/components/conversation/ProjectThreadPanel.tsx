@@ -15,12 +15,25 @@ const tabs = [
   ["overview", "threads.project", BookOpen],
 ] as const;
 
-function PanelHeader({ pane }: { readonly pane: ProjectPane }) {
+function PanelHeader({
+  pane,
+  compact,
+}: {
+  readonly pane: ProjectPane;
+  readonly compact?: boolean;
+}) {
   const { t } = useI18n();
   const dispatch = useDispatch();
   const viewKey = useSlice((s) => s.sessionViewKey);
+  let dragRegion: "deep" | undefined;
+  let headerClass = "flex min-h-11 shrink-0 items-center gap-1 border-b border-border/60 px-2";
+  if (!compact) {
+    dragRegion = "deep";
+    headerClass =
+      "solir-macos-drag-strip flex min-h-11 shrink-0 select-none items-center gap-1 border-b border-border/60 px-2";
+  }
   return (
-    <header className="flex min-h-11 shrink-0 items-center gap-1 border-b border-border/60 px-2">
+    <header data-tauri-drag-region={dragRegion} className={headerClass}>
       {tabs.map(([id, key, Icon]) => (
         <button
           type="button"
@@ -178,7 +191,7 @@ export function ProjectThreadPanel({
   const selected = currentAssignment(rows, view.selectedId);
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-card">
-      <PanelHeader pane={view.pane} />
+      <PanelHeader pane={view.pane} compact={compact} />
       {view.pane === "threads" && selected && (
         <ProjectThreadDetail key={selected.id} row={selected} compact={compact} />
       )}
