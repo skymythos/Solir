@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="490" viewBox="0 0 360 490" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="title">How Solir runs locally</title>
+  <desc id="desc">Desktop connects to its private solird sidecar. The slr CLI connects to a standalone solird. Both use Clef over Unix sockets. Each daemon manages its own sessions, worktrees and sandboxed agents.</desc>
+  <defs>
+    <linearGradient id="sky" x2=".3" y2="1">
+      <stop stop-color="#080e1a"/>
+      <stop offset="1" stop-color="#0a1630"/>
+    </linearGradient>
+    <pattern id="dots" width="13" height="13" patternUnits="userSpaceOnUse">
+      <circle cx="6.5" cy="6.5" r=".75" fill="#538aff"/>
+    </pattern>
+  </defs>
+  <rect width="360" height="490" fill="url(#sky)"/>
+  <rect width="360" height="490" fill="url(#dots)" opacity=".28"/>
+  <g fill="#111e36" stroke="#324c77" stroke-width="1.25">
+    <rect x="12" y="16" width="162" height="84" rx="13"/>
+    <rect x="186" y="16" width="162" height="84" rx="13"/>
+    <rect x="12" y="302" width="336" height="172" rx="13"/>
+    <path d="M28 387h304M28 430h304"/>
+  </g>
+  <g fill="#82adff" transform="translate(34 30) scale(1.24)">
+    <path d="M19.2 7.7 12 3.3 4.8 7.7v3.6l6.5 3.9v-3.5L7.9 9.6 12 7.1l4.1 2.5z"/>
+    <path d="M4.8 16.3 12 20.7l7.2-4.4v-3.6l-6.5-3.9v3.5l3.4 2.1-4.1 2.5-4.1-2.5z"/>
+  </g>
+  <path d="m222 38 7 7-7 7m11 0h8" stroke="#82adff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <g font-size="21" font-weight="630" letter-spacing="-.5" fill="#f5f8ff">
+    <text x="67" y="53">Desktop</text>
+    <text x="250" y="53">slr CLI</text>
+  </g>
+  <g fill="#192f56" stroke="#82adff" stroke-width="1.5">
+    <rect x="12" y="180" width="162" height="80" rx="13"/>
+    <rect x="186" y="180" width="162" height="80" rx="13"/>
+  </g>
+  <g fill="none" stroke="#82adff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+    <path d="M35 106v68m-5-62 5-6 5 6m-10 56 5 6 5-6M209 106v68m-5-62 5-6 5 6m-10 56 5 6 5-6"/>
+    <path d="M93 266v30m-5-6 5 6 5-6M267 266v30m-5-6 5 6 5-6"/>
+  </g>
+  <g text-anchor="middle">
+    <g font-size="15" letter-spacing="-.35" fill="#b5c8e8">
+      <text x="93" y="81">Tauri · React · Stave</text>
+      <text x="267" y="81">Commands · TUI</text>
+      <text x="105" y="159">Private socket</text>
+      <text x="279" y="159">Unix socket</text>
+      <text x="93" y="241">Desktop sidecar</text>
+      <text x="267" y="241">Standalone</text>
+    </g>
+    <g font-size="18" font-weight="600" fill="#f5f8ff">
+      <text x="105" y="135">Clef</text>
+      <text x="279" y="135">Clef</text>
+      <text x="180" y="332">Each daemon manages</text>
+    </g>
+    <g font-size="23" font-family="ui-monospace, 'SF Mono', Menlo, monospace" font-weight="600" fill="#82adff">
+      <text x="93" y="213">solird</text>
+      <text x="267" y="213">solird</text>
+    </g>
+  </g>
+  <g stroke="#82adff" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <ellipse cx="39" cy="359" rx="8" ry="3.2"/>
+    <path d="M31 359v12a8 3.2 0 0 0 16 0v-12m-16 6a8 3.2 0 0 0 16 0"/>
+    <path d="M30 403q0-2 2-2h5l3 3h6q2 0 2 2v10H30Z"/>
+    <path d="M39 442q4 3 8 3v6q0 6-8 10-8-4-8-10v-6q4 0 8-3Zm-3 9 2.5 2.5 4-5"/>
+  </g>
+  <g font-size="17" font-weight="600" fill="#f5f8ff" letter-spacing="-.3">
+    <text x="60" y="371">Sessions</text>
+    <text x="60" y="414">Projects</text>
+    <text x="60" y="457">Agents</text>
+  </g>
+  <g font-size="16" fill="#b5c8e8" text-anchor="end" letter-spacing="-.3">
+    <text x="330" y="371">Local history</text>
+    <text x="330" y="414">Git worktrees</text>
+    <text x="330" y="457">Sandbox &amp; approvals</text>
+  </g>
+</svg>

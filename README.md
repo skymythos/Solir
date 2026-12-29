@@ -88,6 +88,8 @@ Solir stores project metadata and conversation history on your computer. Review 
 ## How it works
 
 <picture>
+  <source media="(max-width: 640px) and (prefers-color-scheme: dark)" srcset=".github/assets/architecture-mobile-dark.svg">
+  <source media="(max-width: 640px)" srcset=".github/assets/architecture-mobile-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/architecture-dark.svg">
   <img src=".github/assets/architecture-light.svg" width="100%" alt="The desktop app uses a private solird process. The slr CLI uses a standalone solird process. Both use Clef over Unix sockets for sessions, projects and agent execution.">
 </picture>
