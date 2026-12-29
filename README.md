@@ -1,34 +1,116 @@
-# Solir
+<div align="center">
 
-Solir is a local-first workspace for running coding agents. Start a conversation with a runtime such as Claude Code or Codex, or select an agent profile. Keep the conversation open while reviewing changes, browsing files or running a terminal.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hero-dark.svg">
+  <img src=".github/assets/hero-light.svg" width="100%" alt="Solir — Coding agents, side by side">
+</picture>
 
-[Architecture](docs/architecture.md) · [Client invariants](docs/standards/stave-invariants.md) · [Native components](docs/native-components.md) · [Localization](docs/i18n-architecture.md) · [Design system](docs/design-system.md) · [IM channels](docs/im-plugin-guide.md) · [Relay](deploy/byo-relay/README.md) · [Open core](docs/open-core-boundary.md)
+<p>
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/License-Apache_2.0-475569?style=flat-square"></a>
+  <a href="https://github.com/skymythos/Solir/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/skymythos/Solir?style=flat-square&amp;color=1252da"></a>
+  <a href="https://skymythos.ai/docs/solir/quick-start/"><img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-263959?style=flat-square"></a>
+  <a href="https://github.com/skymythos/Solir/actions/workflows/ci.yml"><img alt="Quick CI on main" src="https://img.shields.io/github/actions/workflow/status/skymythos/Solir/ci.yml?branch=main&amp;label=CI&amp;style=flat-square"></a>
+  <img alt="Daemon: Go" src="https://img.shields.io/badge/Daemon-Go-087b9e?style=flat-square">
+  <img alt="Desktop: Tauri 2" src="https://img.shields.io/badge/Desktop-Tauri_2-196b82?style=flat-square">
+  <img alt="UI: React + TypeScript" src="https://img.shields.io/badge/UI-React_%2B_TypeScript-2766b5?style=flat-square">
+</p>
 
-## Run the daemon and CLI
+**Solir is an open-source, local-first workspace for coding agents.**
 
-Use Go 1.27.5 and a Unix domain socket. From the repository root, start the standalone daemon in one terminal.
+[**Download&nbsp;for&nbsp;macOS**](https://github.com/skymythos/Solir/releases/latest) · [Take&nbsp;a&nbsp;tour](https://skymythos.ai/solir/#tour) · [Quick&nbsp;start](#quick-start) · [Docs](https://skymythos.ai/docs/solir/) · [Build&nbsp;from&nbsp;source](#build-from-source) · [Contribute](CONTRIBUTING.md)
 
-```sh
-make run-solird
-```
+</div>
 
-In another terminal, use the same `SOLIR_HOME`. The default is `~/.solir`.
+## One fix, two coding agents
 
-```sh
-./bin/slr sessions
-./bin/slr agent list
-./bin/slr model list
-./bin/slr im list
-./bin/slr help
-```
+Your API client retries a failed request twice. Ask Codex to fix the retry policy while Claude Code writes regression tests. Each agent works in a separate Git worktree in the same local project.
 
-With a configured runtime, `./bin/slr run -tool codex "Review the project"` creates a session and submits a prompt. The receipt contains the session ID and run ID. Use `./bin/slr read <session-id>` to read recent blocks and `./bin/slr run -session <session-id> "Continue"` to follow up. `make run-tui` opens the same client interactively.
+In **Tasks Overview**, review the diff on `fix/retry` and decide whether to approve the push while tests are still running on `test/retry`.
 
-The CLI connects to `$SOLIR_HOME/run/solird.sock`. Desktop hosts launch their own sidecar with a private socket. Stop the standalone daemon before starting a desktop host with the same home, or use separate homes for separate instances.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/workspace-dark.webp">
+  <img src=".github/assets/workspace-light.png" width="100%" alt="Solir Tasks Overview for Orbit. Retry policy needs approval and Retry edge cases is running.">
+</picture>
 
-## Run the desktop client
+*Tasks Overview in the [Solir product tour](https://skymythos.ai/solir/#tour), with sample data.*
 
-Use Node.js 26.15.1 LTS, pnpm 9, Rust, Go 1.27.5 and the platform build tools. Build the macOS client with Xcode and the macOS 26 SDK or later.
+## Why Solir?
+
+| When you want to… | In Solir |
+| --- | --- |
+| Investigate before editing | Ask questions in the read-only project chat, then open a writable thread for the fix. |
+| Work on two changes at once | Check the starting point and files for each worktree. Track both branches on one board. |
+| Get a second opinion | Switch agents in the same conversation and review what context the next agent will receive. |
+| Try another approach | Branch from an earlier turn or use Side Chat to explore a question without interrupting the main thread. |
+| Check an agent's work | Keep the conversation visible while you read the diff, run tests in a terminal or inspect the result in a browser. |
+
+## Quick start
+
+### 1. Install Solir
+
+[Download the latest release](https://github.com/skymythos/Solir/releases/latest) for **macOS 26 or later**. Choose the `arm64` DMG for Apple Silicon or `x86_64` for Intel. Open the disk image and drag Solir into Applications.
+
+### 2. Connect a coding agent
+
+Install a supported CLI such as Codex or Claude Code. Open Solir, select **Connect a tool** and follow the sign-in prompts. If the tool is missing, open **Settings → Safety & Isolation → Local Agent CLI Discovery** and specify its executable path.
+
+### 3. Open your first project
+
+Choose **Add local project**, select a repository and click **Review access**. Check the root directory, branch and coordinator before selecting **Open project**.
+
+Choose a connected agent and start in **Read only** mode. Try this in any repository.
+
+> Find the main entry point and trace one request through the code. Show me which test covers it and where I should look next.
+
+Follow the file references in the reply. When you're ready to make changes, choose **New Thread → Can edit** on the project row. Review the starting point and included files before creating the worktree.
+
+[Installation walkthrough](https://skymythos.ai/docs/solir/quick-start/) · [Workspace and tasks](https://skymythos.ai/docs/solir/workspace-and-clis/) · [Sandbox and approvals](https://skymythos.ai/docs/solir/sandbox-and-approvals/)
+
+## Key features
+
+### Conversations and handoffs
+
+- Queue a follow-up or steer a running agent. Review the context before handing the conversation to another agent.
+- Edit an earlier prompt, compare answers or start a branch from a saved turn. Switching answers leaves files on disk unchanged.
+- Bring a Side Chat answer back to your draft and edit it before sending.
+
+### Workbench and code review
+
+- Arrange the editor, terminal, browser and diff beside a conversation. Pin tabs or move a tool to a separate window.
+- Inspect changes by turn, file or hunk. Stage selected changes and review what will go into your commit.
+- Switch between the board and grouped list in **Tasks Overview** to find active work and pending approvals.
+
+### Local history and permissions
+
+Solir stores project metadata and conversation history on your computer. Review the requested action and its scope before granting access. Your connected agent may send messages, files or code to its model provider.
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/architecture-dark.svg">
+  <img src=".github/assets/architecture-light.svg" width="100%" alt="The desktop app uses a private solird process. The slr CLI uses a standalone solird process. Both use Clef over Unix sockets for sessions, projects and agent execution.">
+</picture>
+
+The desktop app starts its own `solird` process. The command-line client connects to a separately started daemon. Both use **Clef**, a Protobuf protocol that carries requests, events and terminal data over a Unix socket.
+
+When you send a prompt, `solird` records it in the session log and returns a run ID. A runtime adapter connects the session to the selected agent. The desktop workspace keeps drafts, open tools and panel layouts separate as you switch conversations.
+
+[Architecture](docs/architecture.md) · [Native components](docs/native-components.md) · [Client invariants](docs/standards/stave-invariants.md)
+
+## Supported agents
+
+| Integration | Coding agents |
+| --- | --- |
+| Native adapters | OpenAI Codex, Claude Code |
+| Agent Client Protocol (ACP) | Antigravity, DeepSeek Harness, Gemini CLI, Grok Build, OpenCode, Pi Coding Agent, Qwen Code |
+
+Available models, tools and controls depend on your installed CLI, account and platform. This README describes the `main` branch. Check the [release notes](https://github.com/skymythos/Solir/releases) for your build.
+
+## Build from source
+
+### macOS desktop
+
+From the repository root, use [Go](go.mod) 1.27.5, [Node.js](.node-version) 26.15.1, [pnpm](package.json) 9, Rust, Xcode and the macOS 26 SDK or later.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -36,14 +118,73 @@ make build-macos
 open dist/Solir.app
 ```
 
-`make run-tauri` launches the Rust host with the embedded canvas. `make package-dmg` packages the signed application. `make build-updater` builds the standalone update verifier. See [desktop setup](apps/desktop/README.md) for storage and platform details.
+Use `make run-tauri` to launch the desktop host with the embedded canvas. For UI development, `pnpm dev` runs the canvas with an in-memory development connection. `pnpm build` also produces a preview at `dist/preview/index.html`. The production canvas requires a native host.
 
-Use `pnpm dev` to work on the local UI. `pnpm build` also produces a standalone preview at `dist/preview/index.html`. The preview uses an in-memory development link. The production canvas requires a native host.
+See [desktop setup](apps/desktop/README.md) for storage and platform details. `make package-dmg` creates a disk image and checksum. `make build-updater` builds the standalone update verifier.
 
-## Verify changes
+### Standalone daemon and CLI
 
-See the [product workflow](docs/workflow.md), [contributor checks](CONTRIBUTING.md) and [repository rules](AGENTS.md).
+Use Go 1.27.5 on a system with Unix domain sockets. **Quit the desktop app first** if both instances use the same `SOLIR_HOME` (default `~/.solir`). To run them concurrently, give each instance its own home.
+
+Start the daemon in one terminal.
+
+```sh
+make run-solird
+```
+
+In another terminal at the repository root, use the same `SOLIR_HOME`. The CLI connects to `$SOLIR_HOME/run/solird.sock`.
+
+```sh
+./bin/slr projects
+./bin/slr sessions
+./bin/slr agent list
+./bin/slr model list
+./bin/slr im list
+./bin/slr help
+```
+
+With Codex configured, replace `PROJECT_ID` with an ID from `slr projects`.
+
+```sh
+./bin/slr run -project PROJECT_ID -tool codex "Explain the project entry points"
+```
+
+The receipt includes `session=` and `run=` IDs. Replace `SESSION_ID` with the session ID to read the latest output or continue the conversation.
+
+```sh
+./bin/slr read SESSION_ID
+./bin/slr run -session SESSION_ID "Which tests cover those entry points?"
+```
+
+Use `make run-tui` for an interactive client. Stop the standalone daemon before reopening the desktop app with the same home.
+
+## Repository structure
+
+| Path | What lives here |
+| --- | --- |
+| [apps/desktop](apps/desktop) · [apps/canvas](apps/canvas) | Tauri desktop host and React application entry |
+| [packages/ui-react](packages/ui-react) · [packages/stave](packages/stave) | Workspace components, interaction state and controllers |
+| [cmd/solird](cmd/solird) · [cmd/slr](cmd/slr) | Daemon and CLI entry points |
+| [internal](internal) | Sessions, runtime adapters, worktrees and sandboxed execution |
+| [proto](proto) · [packages/protocol](packages/protocol) | Clef message definitions and client protocol |
+| [formal](formal) · [tests](tests) | Formal models and end-to-end tests |
+
+## Documentation
+
+- **User guides** · [English](https://skymythos.ai/docs/solir/) · [Chinese](https://skymythos.ai/zh/docs/solir/)
+- **Interface** · [Design system](docs/design-system.md) · [Localization](docs/i18n-architecture.md)
+- **Connections** · [IM channels](docs/im-plugin-guide.md) · [Self-hosted relay](deploy/byo-relay/README.md)
+
+## Contributing and verification
+
+Start with the [contributor guide](CONTRIBUTING.md), [workflow](docs/workflow.md) and [repository rules](AGENTS.md). Run `make check-fast` for a local edit in a clean, single-task checkout. See the contributor guide for feature checks and integration requirements.
+
+## SkyMythos ecosystem
+
+Use [Solir](https://skymythos.ai/solir/) for local development. [Skyloom](https://github.com/skymythos/skyloom) powers SkyMythos Harness for shared workflows and managed agents. [AI-Gateway](https://skymythos.ai/ai-gateway/) routes model requests and tracks usage.
+
+See the [open-core boundary](docs/open-core-boundary.md) for details on local and managed capabilities.
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+Solir is licensed under the [Apache License 2.0](LICENSE).
