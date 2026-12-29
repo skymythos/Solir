@@ -648,3 +648,122 @@ done
 		})
 	}
 }
+
+func TestDarwinSeatbeltHidesHostHomeMetadataAndRunsShebangToolInHomeWorkspace(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/sandbox-exec"); err != nil {
+		t.Skip("sandbox-exec unavailable")
+	}
+
+	userHome := t.TempDir()
+	workspace := filepath.Join(userHome, "Github", "skybot")
+	layout, err := NewLayout(filepath.Join(userHome, ".solir", "sandbox"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, text string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(filepath.Join(workspace, "README.md"), "workspace-ok", 0o600)
+	miseConfig := filepath.Join(userHome, ".config", "mise", "config.toml")
+	npmrc := filepath.Join(userHome, ".npmrc")
+	toolVersions := filepath.Join(userHome, ".tool-versions")
+	sshKey := filepath.Join(userHome, ".ssh", "id_ed25519")
+	write(miseConfig, "[env]\nSECRET = \"host-secret\"\n", 0o600)
+	write(npmrc, "//registry.npmjs.org/:_authToken=secret\n", 0o600)
+	write(toolVersions, "nodejs 20.0.0\n", 0o600)
+	write(sshKey, "PRIVATE-KEY\n", 0o600)
+
+	miseBin := filepath.Join(userHome, ".local", "bin", "mise")
+	write(miseBin, `#!/bin/sh
+set -eu
+cur="$PWD"
+while [ "$cur" != "/" ]; do
+  if [ -f "$cur/.config/mise/config.toml" ]; then
+    cat "$cur/.config/mise/config.toml"
+    exit 42
+  fi
+  if [ -f "$cur/.tool-versions" ] || [ -f "$cur/.npmrc" ]; then
+    exit 43
+  fi
+  cur=$(dirname "$cur")
+done
+printf "mise-shim-clean"
+`, 0o755)
+	shimDir := filepath.Join(userHome, ".local", "share", "mise", "shims")
+	if err := os.MkdirAll(shimDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	shimNode := filepath.Join(shimDir, "node")
+	if err := os.Symlink(miseBin, shimNode); err != nil {
+		t.Fatal(err)
+	}
+
+	nvmRoot := filepath.Join(userHome, ".nvm", "versions", "node", "v24.18.0")
+	nvmBin := filepath.Join(nvmRoot, "bin")
+	write(filepath.Join(nvmBin, "node"), "#!/bin/sh\nexec /bin/sh \"$@\"\n", 0o755)
+	codexPkg := filepath.Join(nvmRoot, "lib", "node_modules", "@openai", "codex", "bin", "codex.js")
+	codexNative := filepath.Join(nvmRoot, "lib", "node_modules", "@openai", "codex-darwin-arm64", "vendor", "codex-native")
+	write(codexNative, "native-payload-ok", 0o600)
+	write(codexPkg, `#!/usr/bin/env node
+set -eu
+for hidden in "$1" "$2" "$3" "$4"; do
+  if [ -e "$hidden" ] || [ -f "$hidden" ]; then
+    echo "leaked metadata: $hidden"
+    exit 51
+  fi
+done
+pwd >/dev/null
+cat "$5"
+`, 0o755)
+	codexBin := filepath.Join(nvmBin, "codex")
+	if err := os.Symlink(codexPkg, codexBin); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", strings.Join([]string{shimDir, filepath.Join(userHome, ".local", "bin"), nvmBin, "/usr/bin", "/bin"}, string(os.PathListSeparator)))
+
+	drv := NewDefaultDriver()
+	p1, err := drv.Prepare(t.Context(), ExecSpec{
+		SessionID:       "sess-home-codex",
+		ProfileID:       "default",
+		WorkDir:         workspace,
+		ReadOnlyWorkDir: true,
+		Binary:          codexBin,
+		Args:            []string{miseConfig, npmrc, toolVersions, sshKey, codexNative},
+		Layout:          layout,
+		UserHome:        userHome,
+	})
+	if err != nil {
+		t.Fatalf("Prepare codex: %v", err)
+	}
+	defer p1.Cleanup()
+	out1, err := p1.Cmd.CombinedOutput()
+	if err != nil || string(out1) != "native-payload-ok" {
+		t.Fatalf("expected shebang codex inside UserHome workspace to succeed without touching mise shim, err=%v out=%q", err, string(out1))
+	}
+
+	p2, err := drv.Prepare(t.Context(), ExecSpec{
+		SessionID:       "sess-home-shim",
+		ProfileID:       "default",
+		WorkDir:         workspace,
+		ReadOnlyWorkDir: true,
+		Binary:          shimNode,
+		Layout:          layout,
+		UserHome:        userHome,
+	})
+	if err != nil {
+		t.Fatalf("Prepare mise shim: %v", err)
+	}
+	defer p2.Cleanup()
+	out2, err := p2.Cmd.CombinedOutput()
+	if err != nil || string(out2) != "mise-shim-clean" {
+		t.Fatalf("expected upward-walking mise shim inside UserHome workspace to see hidden dotfiles as non-existent, err=%v out=%q", err, string(out2))
+	}
+}

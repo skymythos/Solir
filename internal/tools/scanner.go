@@ -97,22 +97,26 @@ func (m *Manager) collectToolCandidates(
 	allowHost bool,
 ) []RuntimeCandidate {
 	var raw []RuntimeCandidate
+	var probeDirs []string
+	if allowHost {
+		probeDirs = hostDirs
+	}
 	if customPath != "" && isExecutableFile(customPath) {
-		raw = append(raw, buildRunnableCandidate(sp, SourceCustomPath, "Custom Path", customPath))
+		raw = append(raw, buildRunnableCandidate(sp, SourceCustomPath, "Custom Path", customPath, probeDirs))
 	} else if envBin := ExplicitEnvToolPath(sp.ID, m.userHome); envBin != "" {
-		raw = append(raw, buildRunnableCandidate(sp, SourceCustomPath, "Custom Path", envBin))
+		raw = append(raw, buildRunnableCandidate(sp, SourceCustomPath, "Custom Path", envBin, probeDirs))
 	}
 
 	if sandboxBinDir != "" {
 		sbBin := filepath.Join(sandboxBinDir, sp.BinName)
 		if isExecutableFile(sbBin) {
-			raw = append(raw, buildRunnableCandidate(sp, SourceSandbox, "Solir Sandbox", sbBin))
+			raw = append(raw, buildRunnableCandidate(sp, SourceSandbox, "Solir Sandbox", sbBin, probeDirs))
 		}
 	}
 
 	if allowHost {
 		raw = append(raw, m.collectStandaloneCandidates(sp, hostDirs)...)
-		raw = append(raw, m.collectDesktopAppCandidates(sp)...)
+		raw = append(raw, m.collectDesktopAppCandidates(sp, hostDirs)...)
 		raw = append(raw, m.collectDesktopBridgeCandidates(sp)...)
 	}
 
@@ -121,12 +125,12 @@ func (m *Manager) collectToolCandidates(
 	return deduped
 }
 
-func buildRunnableCandidate(sp ToolSpec, src ToolSource, origin, binPath string) RuntimeCandidate {
+func buildRunnableCandidate(sp ToolSpec, src ToolSource, origin, binPath string, extraPathDirs []string) RuntimeCandidate {
 	return RuntimeCandidate{
 		Source:         src,
 		OriginLabel:    origin,
 		BinaryPath:     binPath,
-		Version:        probeBinaryVersion(binPath, sp.VersionArgs),
+		Version:        probeBinaryVersion(binPath, sp.VersionArgs, extraPathDirs),
 		CapabilityTier: sp.CapabilityTier,
 		Runnable:       true,
 	}
@@ -134,10 +138,11 @@ func buildRunnableCandidate(sp ToolSpec, src ToolSource, origin, binPath string)
 
 func (m *Manager) collectStandaloneCandidates(sp ToolSpec, hostDirs []string) []RuntimeCandidate {
 	var out []RuntimeCandidate
+	searchDirs := hostDirs
 	if sp.ID == "grok" && m.userHome != "" {
-		hostDirs = append(slices.Clone(hostDirs), filepath.Join(m.userHome, ".grok", "bin"))
+		searchDirs = append(slices.Clone(hostDirs), filepath.Join(m.userHome, ".grok", "bin"))
 	}
-	for _, dir := range hostDirs {
+	for _, dir := range searchDirs {
 		if isDesktopBundleDir(dir) {
 			continue
 		}
@@ -145,12 +150,12 @@ func (m *Manager) collectStandaloneCandidates(sp ToolSpec, hostDirs []string) []
 		if !isExecutableFile(cand) {
 			continue
 		}
-		out = append(out, buildRunnableCandidate(sp, SourceHost, "Standalone CLI", cand))
+		out = append(out, buildRunnableCandidate(sp, SourceHost, "Standalone CLI", cand, hostDirs))
 	}
 	if sp.ID == "claude" && m.userHome != "" {
 		versionsDir := filepath.Join(m.userHome, ".local", "share", "claude", "versions")
 		for _, bin := range findVersionedBinaries(versionsDir, "") {
-			out = append(out, buildRunnableCandidate(sp, SourceHost, "Standalone CLI", bin))
+			out = append(out, buildRunnableCandidate(sp, SourceHost, "Standalone CLI", bin, hostDirs))
 		}
 	}
 	return out
@@ -161,18 +166,18 @@ type desktopCandidateSpec struct {
 	path   string
 }
 
-func (m *Manager) collectDesktopAppCandidates(sp ToolSpec) []RuntimeCandidate {
+func (m *Manager) collectDesktopAppCandidates(sp ToolSpec, hostDirs []string) []RuntimeCandidate {
 	var out []RuntimeCandidate
 	for _, spec := range m.desktopAppSpecs(sp.ID) {
 		if !isExecutableFile(spec.path) {
 			continue
 		}
-		out = append(out, buildRunnableCandidate(sp, SourceDesktopApp, spec.origin, spec.path))
+		out = append(out, buildRunnableCandidate(sp, SourceDesktopApp, spec.origin, spec.path, hostDirs))
 	}
 	if sp.ID == "claude" && m.userHome != "" {
 		ccRoot := filepath.Join(m.userHome, "Library", "Application Support", "Claude", "claude-code")
 		for _, bin := range findVersionedBinaries(ccRoot, "claude") {
-			out = append(out, buildRunnableCandidate(sp, SourceDesktopApp, "Claude Desktop", bin))
+			out = append(out, buildRunnableCandidate(sp, SourceDesktopApp, "Claude Desktop", bin, hostDirs))
 		}
 	}
 	return out
@@ -384,17 +389,17 @@ func (m *Manager) collectHostSearchDirs() []string {
 		seen[clean] = true
 		out = append(out, clean)
 	}
-	if m.userHome != "" {
-		add(filepath.Join(m.userHome, ".local", "share", "mise", "shims"))
-		add(filepath.Join(m.userHome, ".local", "bin"))
-		add(filepath.Join(m.userHome, ".claude", "local"))
-		add(filepath.Join(m.userHome, ".bun", "bin"))
-		add(filepath.Join(m.userHome, ".volta", "bin"))
-		add(filepath.Join(m.userHome, ".cargo", "bin"))
-		add(filepath.Join(m.userHome, ".npm-global", "bin"))
+	for _, dir := range sandbox.HostUserToolchainBinDirs(m.userHome) {
+		add(dir)
 	}
+	var envShims []string
 	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
-		add(d)
+		clean := filepath.Clean(strings.TrimSpace(d))
+		if strings.HasSuffix(filepath.ToSlash(clean), "/shims") {
+			envShims = append(envShims, clean)
+			continue
+		}
+		add(clean)
 	}
 	for _, std := range []string{
 		"/opt/homebrew/bin",
@@ -409,6 +414,12 @@ func (m *Manager) collectHostSearchDirs() []string {
 		add(filepath.Join(root, "Codex.app", "Contents", "Resources", "codex-cli", "bin"))
 		add(filepath.Join(root, "Claude.app", "Contents", "Resources"))
 		add(filepath.Join(root, "Gemini.app", "Contents", "Helpers"))
+	}
+	for _, shimDir := range sandbox.HostToolchainShimDirs(m.userHome) {
+		add(shimDir)
+	}
+	for _, shimDir := range envShims {
+		add(shimDir)
 	}
 	return out
 }

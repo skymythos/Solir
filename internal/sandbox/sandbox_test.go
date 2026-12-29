@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -284,5 +285,99 @@ func TestBuildSandboxEnvOverridesToolTempDirs(t *testing.T) {
 		if got[key] != tmpDir {
 			t.Fatalf("expected %s=%q, got %q", key, tmpDir, got[key])
 		}
+	}
+}
+
+func TestBuildSandboxEnvDemotesShimsAndBindsToolchainRoots(t *testing.T) {
+	userHome := t.TempDir()
+	workspace := filepath.Join(userHome, "Github", "repo")
+	miseShims := filepath.Join(userHome, ".local", "share", "mise", "shims")
+	miseGoVer := filepath.Join(userHome, ".local", "share", "mise", "installs", "go", "1.27.5")
+	miseGoBin := filepath.Join(miseGoVer, "bin")
+	nvmOldBin := filepath.Join(userHome, ".nvm", "versions", "node", "v9.11.2", "bin")
+	nvmNewBin := filepath.Join(userHome, ".nvm", "versions", "node", "v24.18.0", "bin")
+	npmGlobalBin := filepath.Join(userHome, ".npm-global", "bin")
+	npmCodexJS := filepath.Join(userHome, ".npm-global", "lib", "node_modules", "@openai", "codex", "bin", "codex.js")
+	rustupDir := filepath.Join(userHome, ".rustup")
+	uvPythonDir := filepath.Join(userHome, ".local", "share", "uv", "python")
+
+	for _, dir := range []string{workspace, miseShims, miseGoBin, nvmOldBin, nvmNewBin, npmGlobalBin, filepath.Dir(npmCodexJS), rustupDir, uvPythonDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(miseGoVer, filepath.Join(filepath.Dir(miseGoVer), "global")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(npmCodexJS, []byte("#!/usr/bin/env node\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	codexLink := filepath.Join(npmGlobalBin, "codex")
+	if err := os.Symlink(npmCodexJS, codexLink); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", strings.Join([]string{miseShims, "/usr/bin", "/bin"}, string(os.PathListSeparator)))
+
+	layout, err := NewLayout(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	profileHome := layout.ProfileHome("default")
+	cfgDir, tmpDir, _, err := layout.EnsureSessionDirs("sess-toolchain-env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := buildSandboxEnv(ExecSpec{
+		Layout:   layout,
+		UserHome: userHome,
+		WorkDir:  workspace,
+		Binary:   codexLink,
+	}, profileHome, cfgDir, tmpDir)
+
+	got := make(map[string]string, len(env))
+	for _, entry := range env {
+		if k, v, ok := strings.Cut(entry, "="); ok {
+			got[k] = v
+		}
+	}
+
+	pathEntries := filepath.SplitList(got["PATH"])
+	idxOf := func(target string) int {
+		resolved := ResolveWithExistingAncestor(target)
+		return slices.IndexFunc(pathEntries, func(p string) bool {
+			return p == target || ResolveWithExistingAncestor(p) == resolved
+		})
+	}
+	binIdx := idxOf(layout.BinDir())
+	companionIdx := idxOf(npmGlobalBin)
+	goIdx := idxOf(miseGoBin)
+	nvmNewIdx := idxOf(nvmNewBin)
+	nvmOldIdx := idxOf(nvmOldBin)
+	shimIdx := idxOf(miseShims)
+	if binIdx < 0 || companionIdx < 0 || goIdx < 0 || nvmNewIdx < 0 || nvmOldIdx < 0 || shimIdx < 0 {
+		t.Fatalf("missing expected toolchain dirs in sandbox PATH: %v", pathEntries)
+	}
+	if binIdx >= companionIdx || companionIdx >= shimIdx || goIdx >= shimIdx || nvmNewIdx >= nvmOldIdx || nvmOldIdx >= shimIdx {
+		t.Fatalf("unexpected PATH priority order: %v", pathEntries)
+	}
+
+	if got["XDG_STATE_HOME"] != filepath.Join(profileHome, ".local", "state") {
+		t.Fatalf("unexpected XDG_STATE_HOME: %q", got["XDG_STATE_HOME"])
+	}
+	if got["MISE_DATA_DIR"] != filepath.Join(userHome, ".local", "share", "mise") {
+		t.Fatalf("unexpected MISE_DATA_DIR: %q", got["MISE_DATA_DIR"])
+	}
+	if got["MISE_IGNORED_CONFIG_PATHS"] != filepath.Join(userHome, ".config", "mise") {
+		t.Fatalf("unexpected MISE_IGNORED_CONFIG_PATHS: %q", got["MISE_IGNORED_CONFIG_PATHS"])
+	}
+	if got["MISE_CEILING_PATHS"] != workspace {
+		t.Fatalf("unexpected MISE_CEILING_PATHS: %q", got["MISE_CEILING_PATHS"])
+	}
+	if got["RUSTUP_HOME"] != rustupDir {
+		t.Fatalf("unexpected RUSTUP_HOME: %q", got["RUSTUP_HOME"])
+	}
+	if got["UV_PYTHON_INSTALL_DIR"] != uvPythonDir {
+		t.Fatalf("unexpected UV_PYTHON_INSTALL_DIR: %q", got["UV_PYTHON_INSTALL_DIR"])
 	}
 }

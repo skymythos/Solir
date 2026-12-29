@@ -85,6 +85,7 @@ func buildSandboxEnv(spec ExecSpec, profileHome, configDir, tmpDir string) []str
 	base["USERPROFILE"] = profileHome
 	base["XDG_CONFIG_HOME"] = filepath.Join(profileHome, ".config")
 	base["XDG_DATA_HOME"] = filepath.Join(profileHome, ".local", "share")
+	base["XDG_STATE_HOME"] = filepath.Join(profileHome, ".local", "state")
 	base["XDG_CACHE_HOME"] = filepath.Join(profileHome, ".cache")
 	base["XDG_RUNTIME_DIR"] = tmpDir
 	base["TMPDIR"] = tmpDir
@@ -96,9 +97,15 @@ func buildSandboxEnv(spec ExecSpec, profileHome, configDir, tmpDir string) []str
 	base["SOLIR_SANDBOX_ROOT"] = spec.Layout.Root
 	base["SOLIR_SESSION_CONFIG_DIR"] = configDir
 	base["AI_AGENT"] = "solir"
+	var frontDirs []string
 	if spec.Layout != nil {
-		base["PATH"] = spec.Layout.BinDir() + string(os.PathListSeparator) + base["PATH"]
+		frontDirs = append(frontDirs, spec.Layout.BinDir())
 	}
+	if !spec.offline {
+		frontDirs = append(frontDirs, BinaryCompanionBinDirs(spec.Binary)...)
+	}
+	base["PATH"] = BuildCommandPath(frontDirs, base["PATH"], spec.UserHome, !spec.offline)
+	applyHostToolchainEnv(base, spec, profileHome)
 	if spec.ProxyURL != "" {
 		base["HTTP_PROXY"] = spec.ProxyURL
 		base["HTTPS_PROXY"] = spec.ProxyURL

@@ -215,3 +215,67 @@ func TestProviderDiscoveryAndProfileBoundLogin(t *testing.T) {
 		t.Fatal("isolated profile login not found")
 	}
 }
+
+func TestOptInDiscoveryResolvesNVMAndMiseInstallsUnderBareDockPath(t *testing.T) {
+	solirHome, userHome := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", "/usr/bin:/bin")
+	for _, key := range []string{"SOLIR_CODEX_BIN", "SOLIR_OPENCODE_BIN"} {
+		t.Setenv(key, "")
+	}
+
+	nvmBin := filepath.Join(userHome, ".nvm", "versions", "node", "v24.18.0", "bin")
+	npmBin := filepath.Join(userHome, ".npm-global", "bin")
+	miseInstallVer := filepath.Join(userHome, ".local", "share", "mise", "installs", "opencode", "1.4.2")
+	miseInstallBin := filepath.Join(miseInstallVer, "bin")
+	miseShims := filepath.Join(userHome, ".local", "share", "mise", "shims")
+	for _, dir := range []string{nvmBin, npmBin, miseInstallBin, miseShims} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(miseInstallVer, filepath.Join(filepath.Dir(miseInstallVer), "global")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nvmBin, "solir-test-node"), []byte("#!/bin/sh\necho codex-cli 0.179.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(npmBin, "codex"), []byte("#!/usr/bin/env solir-test-node\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	realOpencode := filepath.Join(miseInstallBin, "opencode")
+	if err := os.WriteFile(realOpencode, []byte("#!/bin/sh\necho opencode 1.4.2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(miseShims, "opencode"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	policy, err := sandbox.OpenPolicyStore(solirHome, userHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := OpenManager(solirHome, userHome, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.systemAppsDir = filepath.Join(t.TempDir(), "Applications")
+
+	before := mgr.List()
+	if findToolEntry(t, before, "codex").Installed || findToolEntry(t, before, "opencode").Installed {
+		t.Fatal("host toolchains scanned before opt-in DiscoveryAccess")
+	}
+
+	if _, err := policy.SetDiscovery(true, false); err != nil {
+		t.Fatal(err)
+	}
+	invalidateVersionProbeCache()
+	after := mgr.List()
+	codexEntry := findToolEntry(t, after, "codex")
+	if !codexEntry.Installed || codexEntry.Version != "0.179.0" {
+		t.Fatalf("expected shebang codex to resolve solir-test-node from nvm under bare Dock PATH, got %+v", codexEntry)
+	}
+	opencodeEntry := findToolEntry(t, after, "opencode")
+	if !opencodeEntry.Installed || sandbox.ResolveWithExistingAncestor(opencodeEntry.BinaryPath) != sandbox.ResolveWithExistingAncestor(realOpencode) || opencodeEntry.Version != "1.4.2" {
+		t.Fatalf("expected real mise install binary to win over broken mise shim, got %+v", opencodeEntry)
+	}
+}

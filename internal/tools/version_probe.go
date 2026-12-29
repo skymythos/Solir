@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
 const (
@@ -33,7 +35,7 @@ type versionCacheKey struct {
 	size        int64
 }
 
-func probeBinaryVersion(path string, args []string) string {
+func probeBinaryVersion(path string, args []string, extraPathDirs []string) string {
 	clean := filepath.Clean(strings.TrimSpace(path))
 	if clean == "" {
 		return ""
@@ -64,7 +66,9 @@ func probeBinaryVersion(path string, args []string) string {
 	}
 	ctx, cancel := versionProbeBudget.bind(context.Background())
 	defer cancel()
-	out, cmdErr := exec.CommandContext(ctx, clean, probeArgs...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, clean, probeArgs...)
+	cmd.Env = buildVersionProbeEnv(clean, extraPathDirs)
+	out, cmdErr := cmd.CombinedOutput()
 	ver := ""
 	if cmdErr == nil || len(out) > 0 {
 		ver = extractSemverString(string(out))
@@ -76,6 +80,14 @@ func probeBinaryVersion(path string, args []string) string {
 		versionCacheMu.Unlock()
 	}
 	return ver
+}
+
+func buildVersionProbeEnv(cleanBin string, extraPathDirs []string) []string {
+	front := append(sandbox.BinaryCompanionBinDirs(cleanBin), extraPathDirs...)
+	front = append(front, sandbox.HostSystemToolchainBinDirs()...)
+	front = append(front, "/usr/bin", "/bin")
+	mergedPath := sandbox.BuildCommandPath(front, os.Getenv("PATH"), "", false)
+	return replaceEnvVar(os.Environ(), "PATH", mergedPath)
 }
 
 func invalidateVersionProbeCache() {
