@@ -128,4 +128,70 @@ describe("Tauri approval cards", () => {
       vi.useRealTimers();
     }
   });
+
+  it("flips the remember menu upward when clipped by a scroll container or composer dock", async () => {
+    const originalHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 900 });
+    const invoke = vi.fn();
+    const cards = createTauriApproval({ invoke });
+    const { frame, prompt } = request("domain-clip", true);
+    const scroller = document.createElement("div");
+    scroller.style.overflowY = "auto";
+    scroller.getBoundingClientRect = () =>
+      DOMRect.fromRect({ x: 240, y: 52, width: 960, height: 696 });
+    const host = document.createElement("div");
+    const attach = vi.spyOn(host, "attachShadow");
+    host.dataset.solirApproval = prompt.approvalId;
+    scroller.append(host);
+    cards.observe(frame);
+    const answer = cards.authorize(prompt);
+    document.body.append(scroller);
+    await Promise.resolve();
+    try {
+      const root = attach.mock.results[0]?.value;
+      if (!(root instanceof ShadowRoot)) throw new Error("Missing approval controls");
+      const menu = root.querySelector("details");
+      const toggle = root.querySelector("summary");
+      const remember = menu?.querySelector("button");
+      if (!menu || !toggle || !remember) throw new Error("Missing remember menu elements");
+      remember.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 620, y: 730, width: 280, height: 76 });
+      toggle.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 876, y: 696, width: 24, height: 28 });
+      menu.open = true;
+      menu.dispatchEvent(new Event("toggle"));
+      expect(menu.classList.contains("above")).toBe(true);
+
+      menu.open = false;
+      toggle.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 876, y: 112, width: 24, height: 28 });
+      menu.open = true;
+      menu.dispatchEvent(new Event("toggle"));
+      expect(menu.classList.contains("above")).toBe(false);
+
+      scroller.style.overflowY = "visible";
+      const composer = document.createElement("div");
+      composer.className = "solir-composer-glass";
+      composer.getBoundingClientRect = () =>
+        DOMRect.fromRect({ x: 280, y: 754, width: 720, height: 128 });
+      document.body.append(composer);
+      try {
+        menu.open = false;
+        toggle.getBoundingClientRect = () =>
+          DOMRect.fromRect({ x: 876, y: 706, width: 24, height: 28 });
+        menu.open = true;
+        menu.dispatchEvent(new Event("toggle"));
+        expect(menu.classList.contains("above")).toBe(true);
+      } finally {
+        composer.remove();
+      }
+      const styleText = root.querySelector("style")?.textContent ?? "";
+      expect(styleText).toContain("footer details button:last-child:hover {opacity:1;");
+    } finally {
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: originalHeight });
+      cards.observe(cancel("domain-clip"));
+      await expect(answer).rejects.toThrow("Approval closed");
+      scroller.remove();
+    }
+  });
 });
