@@ -14,13 +14,12 @@ mod placement;
 mod runtime_commands;
 pub mod sidecar;
 mod thread_links;
+mod tray_menu;
 mod workspace_menu;
 
 use std::sync::{Arc, Mutex};
 
 use tauri::ipc::{InvokeBody, Request, Response as IpcResponse};
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::TrayIconBuilder;
 use tauri::window::{Color, Effect, EffectState, EffectsBuilder};
 use tauri::{
     http::Response, AppHandle, LogicalPosition, Manager, RunEvent, TitleBarStyle, WebviewUrl,
@@ -33,7 +32,6 @@ pub use bridge::{
     DesktopTargetOS, KeychainVault, NonEmptyPath, SolirAttachmentHandle, SolirSchemeUri,
     SUPPORTED_NATIVE_METHODS,
 };
-use i18n_gen::SolirTextKey;
 use i18n_store::{DesktopI18nStore, NativeI18nSyncPacket};
 use sidecar::{ComputerUseSidecar, SolirdSidecar};
 
@@ -44,6 +42,7 @@ pub use runtime_commands::{
 struct AppDesktopState {
     runtime: Mutex<DesktopShellRuntime>,
     i18n: Mutex<DesktopI18nStore>,
+    tray_snapshot: Mutex<tray_menu::TraySnapshot>,
     sidecar: Arc<SolirdSidecar>,
     computer_use: Arc<Mutex<ComputerUseSidecar>>,
 }
@@ -123,44 +122,20 @@ fn mount_main_window_glass(app: &tauri::App, main_win: &tauri::WebviewWindow) {
     }
 }
 
-fn focus_or_toggle_main_window(app: &AppHandle, toggle_if_focused: bool) {
+pub(crate) fn focus_or_toggle_main_window(app: &AppHandle, toggle_if_focused: bool) {
     if let Some(window) = app.get_window("main") {
         if toggle_if_focused && window.is_focused().unwrap_or(false) {
             let _ = window.hide();
-        } else {
-            let _ = window.show();
-            let _ = window.unminimize();
-            let _ = window.set_focus();
+            return;
         }
+        #[cfg(target_os = "macos")]
+        if !placement::background_launch() {
+            let _ = app.show();
+        }
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
     }
-}
-
-fn build_localized_tray_menu(
-    app: &AppHandle,
-    store: &DesktopI18nStore,
-) -> tauri::Result<Menu<tauri::Wry>> {
-    let show_item = MenuItem::with_id(
-        app,
-        "show",
-        store.t(SolirTextKey::TrayShow),
-        true,
-        None::<&str>,
-    )?;
-    let hide_item = MenuItem::with_id(
-        app,
-        "hide",
-        store.t(SolirTextKey::TrayHide),
-        true,
-        None::<&str>,
-    )?;
-    let quit_item = MenuItem::with_id(
-        app,
-        "quit",
-        store.t(SolirTextKey::TrayQuit),
-        true,
-        None::<&str>,
-    )?;
-    Menu::with_items(app, &[&show_item, &hide_item, &quit_item])
 }
 
 #[tauri::command]
@@ -197,54 +172,31 @@ fn sync_native_i18n(
     state: tauri::State<'_, AppDesktopState>,
     packet: NativeI18nSyncPacket,
 ) -> Result<serde_json::Value, String> {
-    let runtime = state.lock_runtime()?;
-    let mut i18n = state.i18n.lock().map_err(|_| "i18n lock poisoned")?;
-    let updated = i18n.apply_sync(&runtime, &packet);
+    let (updated, locale, revision) = {
+        let runtime = state.lock_runtime()?;
+        let mut i18n = state.i18n.lock().map_err(|_| "i18n lock poisoned")?;
+        let updated = i18n.apply_sync(&runtime, &packet);
+        if updated {
+            #[cfg(target_os = "macos")]
+            browser::localize(&app, &i18n).map_err(|error| error.to_string())?;
+        }
+        (updated, i18n.locale, i18n.revision.clone())
+    };
     if updated {
-        #[cfg(target_os = "macos")]
-        browser::localize(&app, &i18n).map_err(|error| error.to_string())?;
-        if let Some(tray) = app.tray_by_id("solir-tray") {
-            if let Ok(menu) = build_localized_tray_menu(&app, &i18n) {
-                let _ = tray.set_menu(Some(menu));
-            }
+        if let Err(err) = tray_menu::refresh_tray(&app) {
+            eprintln!("Tray i18n refresh failed: {err}");
         }
     }
     Ok(serde_json::json!({
         "updated": updated,
-        "locale": i18n.locale,
-        "revision": i18n.revision,
+        "locale": locale,
+        "revision": revision,
     }))
 }
 
-fn setup_native_tray(app: &tauri::App) -> tauri::Result<()> {
-    let state = app.state::<AppDesktopState>();
-    let menu = {
-        let i18n = state.i18n.lock().expect("i18n lock");
-        #[cfg(target_os = "macos")]
-        browser::localize(app.handle(), &i18n)?;
-        build_localized_tray_menu(app.handle(), &i18n)?
-    };
-
-    let mut tray_builder = TrayIconBuilder::with_id("solir-tray")
-        .tooltip("Solir")
-        .menu(&menu)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "show" => focus_or_toggle_main_window(app, false),
-            "hide" => {
-                if let Some(window) = app.get_window("main") {
-                    let _ = window.hide();
-                }
-            }
-            "quit" => app.exit(0),
-            _ => {}
-        });
-
-    if let Some(icon) = app.default_window_icon() {
-        tray_builder = tray_builder.icon(icon.clone());
-    }
-    let _ = tray_builder.build(app)?;
-    Ok(())
-}
+#[cfg(any(target_os = "macos", test))]
+pub(crate) const MACOS_TRAY_TEMPLATE_ICON: tauri::image::Image<'static> =
+    tauri::include_image!("icons/tray-template@2x.png");
 
 pub fn run_tauri_app() {
     let byo_relay = std::env::var("SOLIR_IROH_RELAY_URL").ok();
@@ -313,6 +265,7 @@ pub fn run_tauri_app() {
         .manage(AppDesktopState {
             runtime: Mutex::new(runtime),
             i18n: Mutex::new(i18n_store),
+            tray_snapshot: Mutex::new(tray_menu::TraySnapshot::default()),
             sidecar,
             computer_use,
         })
@@ -397,7 +350,7 @@ pub fn run_tauri_app() {
         .menu(workspace_menu::build)
         .setup(move |app| {
             if !bg {
-                let _ = setup_native_tray(app);
+                let _ = tray_menu::setup_native_tray(app);
                 let _ = app.global_shortcut().register("CmdOrCtrl+Shift+S");
             }
 
@@ -475,6 +428,7 @@ pub fn run_tauri_app() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n_gen::SolirTextKey;
 
     #[test]
     fn desktop_i18n_store_enforces_orthogonal_clocks_and_redb_persistence() {
@@ -521,5 +475,36 @@ mod tests {
             store.t(SolirTextKey::TrayQuit),
             i18n_gen::ZH_CN_TABLE[SolirTextKey::TrayQuit as usize]
         );
+    }
+
+    #[test]
+    fn macos_tray_template_and_bundle_icons_remain_transparent_and_monochrome() {
+        let tray_icon = MACOS_TRAY_TEMPLATE_ICON;
+        assert_eq!(tray_icon.width(), 36);
+        assert_eq!(tray_icon.height(), 44);
+        let rgba = tray_icon.rgba();
+        let stride = 36 * 4;
+        for (x, y) in [(0, 0), (35, 0), (0, 43), (35, 43)] {
+            assert_eq!(rgba[y * stride + x * 4 + 3], 0);
+        }
+        let mut opaque_count = 0usize;
+        let mut transparent_count = 0usize;
+        for px in rgba.as_chunks::<4>().0 {
+            assert_eq!((px[0], px[1], px[2]), (0, 0, 0));
+            if px[3] == 255 {
+                opaque_count += 1;
+            }
+            if px[3] == 0 {
+                transparent_count += 1;
+            }
+        }
+        assert!(opaque_count >= 200);
+        assert!(transparent_count >= 800);
+
+        const BUNDLE_ICON_32: tauri::image::Image<'static> =
+            tauri::include_image!("icons/32x32.png");
+        assert_eq!(BUNDLE_ICON_32.width(), 32);
+        assert_eq!(BUNDLE_ICON_32.height(), 32);
+        assert_eq!(BUNDLE_ICON_32.rgba()[3], 0);
     }
 }

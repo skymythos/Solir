@@ -91,5 +91,16 @@
   "browser.enablePrompt": "启用 {{name}} 吗？",
   "browser.publisher": "开发者团队 {{id}}",
   "browser.pageAccess": "只有你手动运行扩展时，它才能访问当前页面。扩展无法访问私密预览。",
-  "browser.enableExtension": "启用扩展"
+  "browser.enableExtension": "启用扩展",
+  "tray.statusReady": "Solir · 就绪",
+  "tray.statusRunning_one": "{{count}} 个会话运行中",
+  "tray.statusRunning_other": "{{count}} 个会话运行中",
+  "tray.pendingApprovals_one": "处理 {{count}} 个待审批操作…",
+  "tray.pendingApprovals_other": "处理 {{count}} 个待审批操作…",
+  "tray.quickPrompt": "快速提问…",
+  "tray.newChat": "新建会话",
+  "tray.recentHeader": "最近会话",
+  "tray.recentEmpty": "暂无最近会话",
+  "tray.untitledSession": "未命名会话",
+  "tray.settings": "设置…"
 }

@@ -1,6 +1,6 @@
 {
   "bundledSeq": 2,
-  "schemaHash": "62c655dfe1fc524c",
+  "schemaHash": "18698147dd5545c9",
   "keys": [
     "nav.automation",
     "toolbar.openDrawer",
@@ -94,6 +94,17 @@
     "browser.enablePrompt",
     "browser.publisher",
     "browser.pageAccess",
-    "browser.enableExtension"
+    "browser.enableExtension",
+    "tray.statusReady",
+    "tray.statusRunning_one",
+    "tray.statusRunning_other",
+    "tray.pendingApprovals_one",
+    "tray.pendingApprovals_other",
+    "tray.quickPrompt",
+    "tray.newChat",
+    "tray.recentHeader",
+    "tray.recentEmpty",
+    "tray.untitledSession",
+    "tray.settings"
   ]
 }

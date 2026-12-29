@@ -91,5 +91,16 @@
   "browser.enablePrompt": "Enable {{name}}?",
   "browser.publisher": "Developer team {{id}}",
   "browser.pageAccess": "Page access requires a manual action. Private previews are excluded.",
-  "browser.enableExtension": "Enable Extension"
+  "browser.enableExtension": "Enable Extension",
+  "tray.statusReady": "Solir · Ready",
+  "tray.statusRunning_one": "{{count}} Active Run",
+  "tray.statusRunning_other": "{{count}} Active Runs",
+  "tray.pendingApprovals_one": "Review {{count}} Pending Approval…",
+  "tray.pendingApprovals_other": "Review {{count}} Pending Approvals…",
+  "tray.quickPrompt": "Quick Prompt…",
+  "tray.newChat": "New Chat",
+  "tray.recentHeader": "Recent Conversations",
+  "tray.recentEmpty": "No Recent Conversations",
+  "tray.untitledSession": "Untitled Conversation",
+  "tray.settings": "Settings…"
 }

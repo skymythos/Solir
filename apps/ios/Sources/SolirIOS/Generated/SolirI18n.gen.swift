@@ -95,13 +95,24 @@ public enum SolirTextKey: Int, CaseIterable, Sendable {
     case browserPublisher = 90
     case browserPageAccess = 91
     case browserEnableExtension = 92
+    case trayStatusReady = 93
+    case trayStatusRunningOne = 94
+    case trayStatusRunningOther = 95
+    case trayPendingApprovalsOne = 96
+    case trayPendingApprovalsOther = 97
+    case trayQuickPrompt = 98
+    case trayNewChat = 99
+    case trayRecentHeader = 100
+    case trayRecentEmpty = 101
+    case trayUntitledSession = 102
+    case traySettings = 103
 }
 
 public enum SolirBundledI18n {
     public static let bundledSeq: Int = 2
-    public static let schemaHash: String = "62c655dfe1fc524c"
-    public static let revision: String = "d46569403243527f"
-    public static let keyCount: Int = 93
+    public static let schemaHash: String = "18698147dd5545c9"
+    public static let revision: String = "1d7ab920919d5e93"
+    public static let keyCount: Int = 104
 
     public static let enUS: [String] = [
         "Automation",
@@ -197,6 +208,17 @@ public enum SolirBundledI18n {
         "Developer team {{id}}",
         "Page access requires a manual action. Private previews are excluded.",
         "Enable Extension",
+        "Solir · Ready",
+        "{{count}} Active Run",
+        "{{count}} Active Runs",
+        "Review {{count}} Pending Approval…",
+        "Review {{count}} Pending Approvals…",
+        "Quick Prompt…",
+        "New Chat",
+        "Recent Conversations",
+        "No Recent Conversations",
+        "Untitled Conversation",
+        "Settings…",
     ]
 
     public static let zhCN: [String] = [
@@ -293,6 +315,17 @@ public enum SolirBundledI18n {
         "开发者团队 {{id}}",
         "只有你手动运行扩展时，它才能访问当前页面。扩展无法访问私密预览。",
         "启用扩展",
+        "Solir · 就绪",
+        "{{count}} 个会话运行中",
+        "{{count}} 个会话运行中",
+        "处理 {{count}} 个待审批操作…",
+        "处理 {{count}} 个待审批操作…",
+        "快速提问…",
+        "新建会话",
+        "最近会话",
+        "暂无最近会话",
+        "未命名会话",
+        "设置…",
     ]
 
     public static func normalizeLocale(_ raw: String) -> String {

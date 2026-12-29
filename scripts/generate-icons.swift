@@ -39,18 +39,22 @@ func loadMasterIcon(at path: String) -> CGImage? {
     return CGImageSourceCreateImageAtIndex(src, 0, nil)
 }
 
-func iconContext(size: Int) -> (CGContext, CGColorSpace)? {
+func iconCanvas(width: Int, height: Int) -> (CGContext, CGColorSpace)? {
     let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     guard let ctx = CGContext(
         data: nil,
-        width: size,
-        height: size,
+        width: width,
+        height: height,
         bitsPerComponent: 8,
         bytesPerRow: 0,
         space: cs,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     ) else { return nil }
     return (ctx, cs)
+}
+
+func iconContext(size: Int) -> (CGContext, CGColorSpace)? {
+    return iconCanvas(width: size, height: size)
 }
 
 func resizeImage(_ image: CGImage, size: Int) -> CGImage? {
@@ -142,6 +146,25 @@ func drawSolirVectorIcon(size: Int, isDark: Bool) -> CGImage? {
     return ctx.makeImage()
 }
 
+func drawTrayTemplateIcon(width: Int, height: Int) -> CGImage? {
+    guard let (ctx, cs) = iconCanvas(width: width, height: height) else { return nil }
+
+    ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
+    ctx.translateBy(x: 0, y: CGFloat(height))
+    ctx.scaleBy(x: 1, y: -1)
+
+    let scale = CGFloat(height) / 24.0
+    let tx = CGFloat(width) / 2.0 - 12.0 * scale
+    let ty = CGFloat(height) / 2.0 - 12.0 * scale
+    let markTx = CGAffineTransform(translationX: tx, y: ty).scaledBy(x: scale, y: scale)
+
+    ctx.setFillColor(CGColor(colorSpace: cs, components: [0.0, 0.0, 0.0, 1.0])!)
+    ctx.addPath(makeSolirPrismSPath(transform: markTx))
+    ctx.fillPath()
+
+    return ctx.makeImage()
+}
+
 func renderIcon(size: Int, master: CGImage?, isDark: Bool) -> CGImage {
     let img = master.flatMap { resizeImage($0, size: size) } ?? drawSolirVectorIcon(size: size, isDark: isDark)
     guard let rendered = img else {
@@ -192,7 +215,6 @@ let outURL = URL(fileURLWithPath: outPath)
 let resourcesDir = outURL.deletingLastPathComponent()
 try fm.createDirectory(at: resourcesDir, withIntermediateDirectories: true)
 
-// 1. Build fallback AppIcon.icns (Dark master)
 let iconsetURL = fm.temporaryDirectory.appendingPathComponent("Solir_\(UUID().uuidString).iconset")
 try fm.createDirectory(at: iconsetURL, withIntermediateDirectories: true)
 defer { try? fm.removeItem(at: iconsetURL) }
@@ -212,7 +234,6 @@ if proc.terminationStatus != 0 {
 }
 print("Generated \(outURL.path)")
 
-// 2. Build dual-appearance Assets.xcassets/AppIcon.appiconset for macOS Light/Dark automatic icon switching
 let xcassetsURL = resourcesDir.appendingPathComponent("Assets.xcassets")
 let appiconsetURL = xcassetsURL.appendingPathComponent("AppIcon.appiconset")
 if fm.fileExists(atPath: xcassetsURL.path) {
@@ -259,3 +280,17 @@ let appiconContents: [String: Any] = [
 let appiconData = try JSONSerialization.data(withJSONObject: appiconContents, options: [.prettyPrinted, .sortedKeys])
 try appiconData.write(to: appiconsetURL.appendingPathComponent("Contents.json"))
 print("Generated \(appiconsetURL.path) (Light + Dark 20 slots)")
+
+for bundleSize in [32, 128] {
+    let pngURL = resourcesDir.appendingPathComponent("\(bundleSize)x\(bundleSize).png")
+    let img = renderIcon(size: bundleSize, master: darkMaster, isDark: true)
+    try writePNG(img, to: pngURL)
+    print("Generated \(pngURL.path)")
+}
+
+guard let trayTemplate = drawTrayTemplateIcon(width: 36, height: 44) else {
+    fatalError("Failed to generate tray template icon")
+}
+let trayURL = resourcesDir.appendingPathComponent("tray-template@2x.png")
+try writePNG(trayTemplate, to: trayURL)
+print("Generated \(trayURL.path)")

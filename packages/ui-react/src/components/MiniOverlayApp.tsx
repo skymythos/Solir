@@ -1,5 +1,5 @@
 import { approvalStatus } from "@solir/protocol";
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Activity, ArrowUp, ShieldAlert } from "lucide-react";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice, useStaveGraph } from "../primitives/StaveContext";
@@ -42,11 +42,14 @@ function pendingApprovalsBadgeVariant(count: number): "warn" | "outline" {
 
 export function MiniOverlayApp() {
   const dispatch = useDispatch();
-  const { submitOverlayPrompt } = useStaveGraph().desktop;
+  const { submitOverlayPrompt, toggleMiniOverlay } = useStaveGraph().desktop;
   const { t } = useI18n();
   const activeRuns = useSlice((s) => countActiveRuns(s.streamingBySession, s.isStreaming));
   const pendingApprovals = useSlice((s) => countPendingApprovals(s.approvalsById));
   const [prompt, setPrompt] = useState("");
+  const focusInput = useCallback((element: HTMLInputElement | null) => {
+    element?.focus();
+  }, []);
 
   const submitCurrentPrompt = () => {
     const trimmed = prompt.trim();
@@ -65,7 +68,13 @@ export function MiniOverlayApp() {
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.key !== "Enter") return;
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      void toggleMiniOverlay?.();
+      return;
+    }
+    if (event.key !== "Enter") return;
     event.preventDefault();
     submitCurrentPrompt();
   };
@@ -102,6 +111,7 @@ export function MiniOverlayApp() {
         </div>
         <form onSubmit={handleSubmit} className="flex items-center gap-2">
           <Input
+            ref={focusInput}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={handleKeyDown}

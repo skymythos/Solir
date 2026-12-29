@@ -198,8 +198,12 @@ function desktopActions(tauri: TauriInternals): DesktopDelightBridge {
     restoreTab: (tabId) => invoke("restore_tab", { tabId }),
     toggleMiniOverlay: () => invoke("toggle_mini_overlay"),
     submitOverlayPrompt: (prompt) => invoke("submit_overlay_prompt", { prompt }),
-    updateTrayStatus(activeRuns, pendingApprovals) {
-      void invoke("update_tray", { activeRuns, pendingApprovals });
+    updateTrayStatus(activeRuns, pendingApprovals, recentSessions) {
+      void invoke("update_tray", {
+        activeRuns,
+        pendingApprovals,
+        recentSessions: recentSessions ?? [],
+      });
     },
     captureAppshot: (mode, targetTitle) => invoke("capture_appshot", { mode, targetTitle }),
     getDictationStatus: () => invoke("dictation_status"),

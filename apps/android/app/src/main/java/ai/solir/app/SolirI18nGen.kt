@@ -95,13 +95,24 @@ enum class SolirTextKey(val index: Int) {
     BROWSER_PUBLISHER(90),
     BROWSER_PAGE_ACCESS(91),
     BROWSER_ENABLE_EXTENSION(92),
+    TRAY_STATUS_READY(93),
+    TRAY_STATUS_RUNNING_ONE(94),
+    TRAY_STATUS_RUNNING_OTHER(95),
+    TRAY_PENDING_APPROVALS_ONE(96),
+    TRAY_PENDING_APPROVALS_OTHER(97),
+    TRAY_QUICK_PROMPT(98),
+    TRAY_NEW_CHAT(99),
+    TRAY_RECENT_HEADER(100),
+    TRAY_RECENT_EMPTY(101),
+    TRAY_UNTITLED_SESSION(102),
+    TRAY_SETTINGS(103),
 }
 
 object SolirBundledI18n {
     const val BUNDLED_SEQ: Int = 2
-    const val SCHEMA_HASH: String = "62c655dfe1fc524c"
-    const val REVISION: String = "d46569403243527f"
-    const val KEY_COUNT: Int = 93
+    const val SCHEMA_HASH: String = "18698147dd5545c9"
+    const val REVISION: String = "1d7ab920919d5e93"
+    const val KEY_COUNT: Int = 104
 
     val enUS: List<String> = listOf(
         "Automation",
@@ -197,6 +208,17 @@ object SolirBundledI18n {
         "Developer team {{id}}",
         "Page access requires a manual action. Private previews are excluded.",
         "Enable Extension",
+        "Solir · Ready",
+        "{{count}} Active Run",
+        "{{count}} Active Runs",
+        "Review {{count}} Pending Approval…",
+        "Review {{count}} Pending Approvals…",
+        "Quick Prompt…",
+        "New Chat",
+        "Recent Conversations",
+        "No Recent Conversations",
+        "Untitled Conversation",
+        "Settings…",
     )
 
     val zhCN: List<String> = listOf(
@@ -293,6 +315,17 @@ object SolirBundledI18n {
         "开发者团队 {{id}}",
         "只有你手动运行扩展时，它才能访问当前页面。扩展无法访问私密预览。",
         "启用扩展",
+        "Solir · 就绪",
+        "{{count}} 个会话运行中",
+        "{{count}} 个会话运行中",
+        "处理 {{count}} 个待审批操作…",
+        "处理 {{count}} 个待审批操作…",
+        "快速提问…",
+        "新建会话",
+        "最近会话",
+        "暂无最近会话",
+        "未命名会话",
+        "设置…",
     )
 
     fun normalizeLocale(raw: String): String =

@@ -1,3 +1,5 @@
+import { approvalStatus } from "@solir/protocol";
+import type { TrayStatusSnapshot } from "@solir/native-spec";
 import {
   focusedTerminalCommand,
   resolveWorkspaceTabCommand,
@@ -5,6 +7,7 @@ import {
 } from "@solir/ui-react";
 import type { StaveObjectGraph } from "@solir/stave";
 import { getTauriInternals, listenHost } from "./tauriNativeModules";
+import { buildTrayStatusSnapshot } from "./trayProjection";
 
 type ParsedHostEvent =
   | {
@@ -68,10 +71,21 @@ function toggleWorkbenchOrSwitch(graph: StaveObjectGraph, tab: "terminal" | "bro
 }
 
 function dispatchOpenApprovals(graph: StaveObjectGraph): void {
-  const pending = Object.values(graph.getState().approvalsById).find((a) => a.status === "pending");
-  if (pending) {
-    void graph.dispatcher.dispatch({ kind: "approval.openModal", approvalId: pending.id });
+  const state = graph.getState();
+  const pending = Object.values(state.approvalsById).find(
+    (item) => item.status === approvalStatus.pending
+  );
+  if (!pending) return;
+  void graph.dispatcher.dispatch({ kind: "nav.setTab", tab: "chat" });
+  const sessionId = pending.sessionId.trim();
+  const target = state.sessions.find(
+    (item) =>
+      item.id === sessionId && !item.archived && !item.sshHostId && item.executionEnv !== "remote"
+  );
+  if (target && state.activeSessionId !== target.id) {
+    void graph.dispatcher.dispatch({ kind: "session.select", sessionId: target.id });
   }
+  void graph.dispatcher.dispatch({ kind: "approval.openModal", approvalId: pending.id });
 }
 
 function dispatchTabCommand(graph: StaveObjectGraph, command: WorkspaceTabCommand) {
@@ -177,26 +191,29 @@ function handleHostSurfaceEvent(graph: StaveObjectGraph, rawEvent: unknown): voi
 function subscribeHostWorkSync(
   graph: StaveObjectGraph,
   reportWork: ((activeRuns: number, activePtys: number) => void) | undefined,
-  updateTray: ((activeRuns: number, pendingApprovals: number) => void) | null
+  updateTray: ((snapshot: TrayStatusSnapshot) => void) | null
 ): () => void {
   if (typeof reportWork !== "function" && updateTray === null) return noop;
   let lastRuns = -1;
   let lastPtys = -1;
-  let lastApprovals = -1;
+  let lastTrayKey = "";
   const syncCounts = () => {
     const st = graph.getState();
-    const runs = Object.values(st.streamingBySession).filter(Boolean).length;
+    const snapshot = buildTrayStatusSnapshot(st);
     const ptys = Object.values(st.ptySessionsById).filter((p) => p.running).length;
-    const approvals = Object.values(st.approvalsById).filter((a) => a.status === "pending").length;
-    if (typeof reportWork === "function" && (runs !== lastRuns || ptys !== lastPtys)) {
-      reportWork(runs, ptys);
+    if (
+      typeof reportWork === "function" &&
+      (snapshot.activeRuns !== lastRuns || ptys !== lastPtys)
+    ) {
+      reportWork(snapshot.activeRuns, ptys);
     }
-    if (updateTray !== null && (runs !== lastRuns || approvals !== lastApprovals)) {
-      updateTray(runs, approvals);
+    const trayKey = JSON.stringify(snapshot);
+    if (updateTray !== null && trayKey !== lastTrayKey) {
+      updateTray(snapshot);
+      lastTrayKey = trayKey;
     }
-    lastRuns = runs;
+    lastRuns = snapshot.activeRuns;
     lastPtys = ptys;
-    lastApprovals = approvals;
   };
   syncCounts();
   return graph.subscribe(syncCounts);
@@ -217,8 +234,12 @@ export function attachTauriHostSurface(graph: StaveObjectGraph): () => void {
     (activeRuns, activePtys) => {
       void tauri.invoke("report_work", { activeRuns, activePtys });
     },
-    (activeRuns, pendingApprovals) => {
-      void tauri.invoke("update_tray", { activeRuns, pendingApprovals });
+    (snapshot) => {
+      void tauri.invoke("update_tray", {
+        activeRuns: snapshot.activeRuns,
+        pendingApprovals: snapshot.pendingApprovals,
+        recentSessions: snapshot.recentSessions,
+      });
     }
   );
   return () => {

@@ -2,13 +2,11 @@ use std::sync::Mutex;
 use tauri::{Manager, Webview};
 
 pub(crate) const SESSION_ID_LIMIT: usize = 255;
-#[cfg(any(test, target_os = "macos"))]
 const FRAGMENT_LIMIT: usize = 1024;
 
 #[derive(Default)]
 pub struct Pending(Mutex<Option<String>>);
 
-#[cfg(any(test, target_os = "macos"))]
 fn accepted(url: &tauri::Url) -> bool {
     if url.scheme() != "solir"
         || url.host_str() != Some("thread")
@@ -39,26 +37,35 @@ fn accepted(url: &tauri::Url) -> bool {
     })
 }
 
+pub fn open_thread_url(app: &tauri::AppHandle, url: &tauri::Url) {
+    if !accepted(url) {
+        return;
+    }
+    if let Ok(mut pending) = app.state::<Pending>().0.lock() {
+        *pending = Some(url.to_string());
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        if let Err(error) = main.eval("window.dispatchEvent(new Event('solir:thread-link'))") {
+            eprintln!("Conversation link: {error}");
+        }
+    }
+    crate::focus_or_toggle_main_window(app, false);
+}
+
+pub fn open_session(app: &tauri::AppHandle, session_id: &str) {
+    let raw = format!("solir://thread/{session_id}");
+    let Ok(url) = tauri::Url::parse(&raw) else {
+        return;
+    };
+    open_thread_url(app, &url);
+}
+
 #[cfg(target_os = "macos")]
 pub fn opened(app: &tauri::AppHandle, urls: &[tauri::Url]) {
     let Some(link) = urls.iter().rev().find(|url| accepted(url)) else {
         return;
     };
-    if let Ok(mut pending) = app.state::<Pending>().0.lock() {
-        *pending = Some(link.to_string());
-    }
-    if let Some(main) = app.get_webview_window("main") {
-        if let Err(error) = main.eval("window.dispatchEvent(new Event('solir:thread-link'))") {
-            eprintln!("Conversation link: {error}")
-        }
-        if let Err(error) = main
-            .show()
-            .and_then(|()| main.unminimize())
-            .and_then(|()| main.set_focus())
-        {
-            eprintln!("Show conversation: {error}")
-        }
-    }
+    open_thread_url(app, link);
 }
 
 #[tauri::command]

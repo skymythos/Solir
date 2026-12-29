@@ -263,12 +263,15 @@ pub fn restore_tab(app: AppHandle, tab_id: String) -> Result<bool> {
     Ok(true)
 }
 
-#[tauri::command]
-pub async fn toggle_mini_overlay(app: AppHandle) -> Result<bool> {
+pub fn toggle_overlay_window(app: &AppHandle) -> Result<bool> {
     if let Some(win) = app.get_window("mini-overlay") {
         if win.is_visible().unwrap_or(false) {
             win.hide().map_err(|e| e.to_string())?;
             return Ok(false);
+        }
+        #[cfg(target_os = "macos")]
+        if !crate::placement::background_launch() {
+            let _ = app.show();
         }
         win.show().map_err(|e| e.to_string())?;
         if !crate::placement::background_launch() {
@@ -276,14 +279,27 @@ pub async fn toggle_mini_overlay(app: AppHandle) -> Result<bool> {
         }
         return Ok(true);
     }
-    canvas_window(&app, "mini-overlay", "index.html?overlay=1", 640.0, 120.0)
+    #[cfg(target_os = "macos")]
+    if !crate::placement::background_launch() {
+        let _ = app.show();
+    }
+    let win = canvas_window(app, "mini-overlay", "index.html?overlay=1", 640.0, 120.0)
         .title("Solir")
         .decorations(false)
         .always_on_top(true)
         .resizable(false)
         .build()
         .map_err(|e| e.to_string())?;
+    if !crate::placement::background_launch() {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
     Ok(true)
+}
+
+#[tauri::command]
+pub async fn toggle_mini_overlay(app: AppHandle) -> Result<bool> {
+    toggle_overlay_window(&app)
 }
 
 #[tauri::command]
@@ -326,16 +342,18 @@ pub fn report_dirty(
 }
 
 #[tauri::command]
-pub fn update_tray(app: AppHandle, active_runs: u32, pending_approvals: u32) -> Result<()> {
-    let Some(tray) = app.tray_by_id("solir-tray") else {
-        return Ok(());
-    };
-    let title = match (active_runs, pending_approvals) {
-        (_, n) if n > 0 => format!("! {n}"),
-        (0, _) => String::new(),
-        (n, _) => format!("▶ {n}"),
-    };
-    tray.set_title(Some(&title)).map_err(|e| e.to_string())
+pub fn update_tray(
+    app: AppHandle,
+    active_runs: u32,
+    pending_approvals: u32,
+    recent_sessions: Option<Vec<crate::tray_menu::RawTraySession>>,
+) -> Result<()> {
+    crate::tray_menu::update_tray_snapshot(
+        &app,
+        active_runs,
+        pending_approvals,
+        recent_sessions.unwrap_or_default(),
+    )
 }
 
 fn needs_confirmation(app: &AppHandle, label: &str, action: Action) -> bool {

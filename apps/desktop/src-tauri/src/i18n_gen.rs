@@ -2,9 +2,9 @@
 #![allow(dead_code)]
 
 pub const NATIVE_I18N_BUNDLED_SEQ: u64 = 2;
-pub const NATIVE_I18N_SCHEMA_HASH: &str = "62c655dfe1fc524c";
-pub const NATIVE_I18N_REVISION: &str = "d46569403243527f";
-pub const NATIVE_I18N_KEY_COUNT: usize = 93;
+pub const NATIVE_I18N_SCHEMA_HASH: &str = "18698147dd5545c9";
+pub const NATIVE_I18N_REVISION: &str = "1d7ab920919d5e93";
+pub const NATIVE_I18N_KEY_COUNT: usize = 104;
 
 #[repr(usize)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,9 +102,20 @@ pub enum SolirTextKey {
     BrowserPublisher = 90,
     BrowserPageAccess = 91,
     BrowserEnableExtension = 92,
+    TrayStatusReady = 93,
+    TrayStatusRunningOne = 94,
+    TrayStatusRunningOther = 95,
+    TrayPendingApprovalsOne = 96,
+    TrayPendingApprovalsOther = 97,
+    TrayQuickPrompt = 98,
+    TrayNewChat = 99,
+    TrayRecentHeader = 100,
+    TrayRecentEmpty = 101,
+    TrayUntitledSession = 102,
+    TraySettings = 103,
 }
 
-pub const EN_US_TABLE: [&str; 93] = [
+pub const EN_US_TABLE: [&str; 104] = [
     "Automation",
     "Open navigation drawer",
     "Expand sidebar",
@@ -198,9 +209,20 @@ pub const EN_US_TABLE: [&str; 93] = [
     "Developer team {{id}}",
     "Page access requires a manual action. Private previews are excluded.",
     "Enable Extension",
+    "Solir · Ready",
+    "{{count}} Active Run",
+    "{{count}} Active Runs",
+    "Review {{count}} Pending Approval…",
+    "Review {{count}} Pending Approvals…",
+    "Quick Prompt…",
+    "New Chat",
+    "Recent Conversations",
+    "No Recent Conversations",
+    "Untitled Conversation",
+    "Settings…",
 ];
 
-pub const ZH_CN_TABLE: [&str; 93] = [
+pub const ZH_CN_TABLE: [&str; 104] = [
     "自动化",
     "打开导航抽屉",
     "展开侧栏",
@@ -294,6 +316,17 @@ pub const ZH_CN_TABLE: [&str; 93] = [
     "开发者团队 {{id}}",
     "只有你手动运行扩展时，它才能访问当前页面。扩展无法访问私密预览。",
     "启用扩展",
+    "Solir · 就绪",
+    "{{count}} 个会话运行中",
+    "{{count}} 个会话运行中",
+    "处理 {{count}} 个待审批操作…",
+    "处理 {{count}} 个待审批操作…",
+    "快速提问…",
+    "新建会话",
+    "最近会话",
+    "暂无最近会话",
+    "未命名会话",
+    "设置…",
 ];
 
 pub fn normalize_locale(raw: &str) -> &'static str {
@@ -304,7 +337,7 @@ pub fn normalize_locale(raw: &str) -> &'static str {
     }
 }
 
-pub fn bundled_table(locale: &str) -> &'static [&'static str; 93] {
+pub fn bundled_table(locale: &str) -> &'static [&'static str; 104] {
     if normalize_locale(locale) == "zh-CN" {
         &ZH_CN_TABLE
     } else {

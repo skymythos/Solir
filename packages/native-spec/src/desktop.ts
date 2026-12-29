@@ -8,9 +8,19 @@ export interface DetachedTabTarget {
   readonly targetId?: string;
 }
 
+export interface TrayRecentSession {
+  readonly sessionId: string;
+  readonly title: string;
+  readonly projectName?: string;
+  readonly active: boolean;
+  readonly running: boolean;
+  readonly pendingApproval: boolean;
+}
+
 export interface TrayStatusSnapshot {
   readonly activeRuns: number;
   readonly pendingApprovals: number;
+  readonly recentSessions: readonly TrayRecentSession[];
 }
 
 export type AppshotCaptureMode = "screenshot" | "ax_tree" | "both";
@@ -77,7 +87,11 @@ export interface DesktopDelightBridge {
   restoreTab(tabId: string): Promise<boolean>;
   toggleMiniOverlay(): Promise<boolean>;
   submitOverlayPrompt(prompt: string): Promise<void>;
-  updateTrayStatus(activeRuns: number, pendingApprovals: number): void;
+  updateTrayStatus(
+    activeRuns: number,
+    pendingApprovals: number,
+    recentSessions?: readonly TrayRecentSession[]
+  ): void;
   captureAppshot(mode: AppshotCaptureMode, targetTitle?: string): Promise<AppshotCapturePayload>;
   getDictationStatus(): Promise<OfflineDictationStatus>;
   setDictationDictionary(
