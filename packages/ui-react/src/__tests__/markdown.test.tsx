@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
@@ -22,6 +22,30 @@ import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec
 import { createObjectGraph } from "@solir/stave";
 import { MarkdownContent } from "../components/MarkdownContent";
 import { StaveProvider } from "../primitives/StaveContext";
+
+let mockMermaidPrimaryColor = "#f6f6f7";
+
+vi.mock("mermaid", () => ({
+  default: {
+    initialize(cfg: { themeVariables?: { primaryColor?: string } }) {
+      mockMermaidPrimaryColor = cfg.themeVariables?.primaryColor ?? "#f6f6f7";
+    },
+    async parse(code: string) {
+      if (code.includes("???")) return false;
+      return { diagramType: "flowchart-v2" };
+    },
+    async render(id: string, code: string) {
+      const scratch = document.createElement("div");
+      scratch.id = `d${id}`;
+      document.body.appendChild(scratch);
+      if (code.includes("???")) throw new Error("Parse error");
+      const escaped = code.replace(/[<>&]/g, " ");
+      return {
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120"><rect fill="${mockMermaidPrimaryColor}" width="320" height="120"/><foreignObject width="300" height="80"><div xmlns="http://www.w3.org/1999/xhtml"><span>Line1<br>${escaped}</span></div></foreignObject></svg>`,
+      };
+    },
+  },
+}));
 
 function renderStaticMarkdown(content: string): string {
   const i18n = createSolirI18n("en-US");
@@ -351,5 +375,194 @@ describe("MarkdownContent GFM & link rendering", () => {
 
     cleanup();
     graph.dispose();
+  });
+
+  it("keeps unclosed streaming mermaid and svg fences as plain code cards until closed", () => {
+    const i18n = createSolirI18n("en-US");
+    const streamingMermaid = ["```mermaid", "flowchart TB", "  Admin --> CP"].join("\n");
+    const view = render(
+      <I18nextProvider i18n={i18n}>
+        <MarkdownContent content={streamingMermaid} />
+      </I18nextProvider>
+    );
+
+    expect(view.queryByTestId("solir-diagram-card")).toBeNull();
+    expect(view.getByText("mermaid")).toBeTruthy();
+
+    view.rerender(
+      <I18nextProvider i18n={i18n}>
+        <MarkdownContent content={`${streamingMermaid}\n\`\`\``} />
+      </I18nextProvider>
+    );
+
+    expect(view.getByTestId("solir-diagram-card")).toBeTruthy();
+    cleanup();
+  });
+
+  it("sanitizes closed svg fences, toggles Diagram/Code mode, and supports zoom dialog", async () => {
+    const i18n = createSolirI18n("en-US");
+    const sampleSvg = [
+      "```svg",
+      '<svg viewBox="0 0 320 120">',
+      "  <script>window.__xss = true;</script>",
+      '  <rect x="8" y="8" width="304" height="104" rx="12" onclick="alert(1)" />',
+      '  <image href="https://tracker.example/beacon.png" width="10" height="10" />',
+      '  <text x="24" y="64">pole-control-plane</text>',
+      "</svg>",
+      "```",
+    ].join("\n");
+
+    const view = render(
+      <I18nextProvider i18n={i18n}>
+        <MarkdownContent content={sampleSvg} />
+      </I18nextProvider>
+    );
+
+    const svgContainer = view.getByTestId("solir-svg-diagram");
+    const img = svgContainer.querySelector("img");
+    expect(img).toBeTruthy();
+    const src = img?.getAttribute("src") ?? "";
+    expect(src.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
+    const decoded = decodeURIComponent(src.slice("data:image/svg+xml;charset=utf-8,".length));
+    expect(decoded).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(decoded).toContain('width="320"');
+    expect(decoded).toContain('height="120"');
+    expect(decoded).toContain("pole-control-plane");
+    expect(decoded).not.toContain("<script");
+    expect(decoded).not.toContain("onclick");
+    expect(decoded).not.toContain("tracker.example");
+
+    fireEvent.click(view.getByRole("button", { name: "Code" }));
+    expect(view.queryByTestId("solir-svg-diagram")).toBeNull();
+    await waitFor(() => {
+      expect(view.getByTestId("solir-diagram-card").textContent).toContain("pole-control-plane");
+    });
+
+    fireEvent.click(view.getByRole("button", { name: "Diagram" }));
+    expect(view.getByTestId("solir-svg-diagram")).toBeTruthy();
+
+    fireEvent.click(view.getByRole("button", { name: "Expand diagram" }));
+    expect(view.getByTestId("solir-diagram-zoom-stage")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Reset zoom" }).textContent).toBe("100%");
+    fireEvent.click(view.getByRole("button", { name: "Zoom in" }));
+    expect(view.getByRole("button", { name: "Reset zoom" }).textContent).toBe("125%");
+    fireEvent.click(view.getByRole("button", { name: "Close" }));
+    await waitFor(() => {
+      expect(view.queryByTestId("solir-diagram-zoom-stage")).toBeNull();
+    });
+
+    cleanup();
+  });
+
+  it("falls back cleanly to source view when an svg fence has malformed XML", () => {
+    const i18n = createSolirI18n("en-US");
+    const brokenSvg = ["```svg", "<svg><g><rect></svg>", "```"].join("\n");
+
+    const view = render(
+      <I18nextProvider i18n={i18n}>
+        <MarkdownContent content={brokenSvg} />
+      </I18nextProvider>
+    );
+
+    expect(view.queryByTestId("solir-svg-diagram")).toBeNull();
+    expect(view.getByTestId("solir-diagram-fallback-badge").textContent).toBe("Syntax fallback");
+    cleanup();
+  });
+
+  it("renders closed mermaid and mmd fences, follows theme changes, and falls back on syntax error", async () => {
+    const proto = SVGElement.prototype as SVGElement & { getBBox?: () => DOMRect };
+    const prevGetBBox = proto.getBBox;
+    proto.getBBox = () =>
+      ({
+        x: 0,
+        y: 0,
+        width: 140,
+        height: 40,
+        top: 0,
+        right: 140,
+        bottom: 40,
+        left: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    document.documentElement.dataset.theme = "light";
+
+    try {
+      const i18n = createSolirI18n("en-US");
+      const opsLabel = SOLIR_I18N_RESOURCES["zh-CN"].native["workbench.tabFiles"];
+      const sample = [
+        "```mermaid",
+        "flowchart TB",
+        `  Admin[${opsLabel}<br>Dev] --> CP`,
+        "  subgraph CP[Control Plane pole-control-plane]",
+        "    Registry[Service Registry]",
+        "  end",
+        "```",
+        "",
+        "```mmd",
+        "flowchart LR",
+        "  SDK --> Sidecar[pole-sidecar]",
+        "```",
+      ].join("\n");
+
+      const view = render(
+        <I18nextProvider i18n={i18n}>
+          <MarkdownContent content={sample} />
+        </I18nextProvider>
+      );
+
+      await waitFor(
+        () => {
+          const diagrams = view.getAllByTestId("solir-mermaid-diagram");
+          expect(diagrams).toHaveLength(2);
+          expect(diagrams[0]?.querySelector("svg")).toBeTruthy();
+          expect(diagrams[1]?.querySelector("svg")).toBeTruthy();
+        },
+        { timeout: 8000 }
+      );
+      const renderedHtml = view.container.innerHTML;
+      expect(renderedHtml).toContain("pole-control-plane");
+      expect(renderedHtml).toContain("pole-sidecar");
+      expect(renderedHtml).toContain("#f6f6f7");
+
+      document.documentElement.dataset.theme = "dark";
+      await waitFor(
+        () => {
+          expect(view.container.innerHTML).toContain("#2a2a2d");
+        },
+        { timeout: 5000 }
+      );
+
+      const invalidMermaid = ["```mermaid", "flowchart TB", "  A --> --> ???", "```"].join("\n");
+      view.rerender(
+        <I18nextProvider i18n={i18n}>
+          <MarkdownContent content={invalidMermaid} />
+        </I18nextProvider>
+      );
+
+      await waitFor(
+        () => {
+          expect(view.getByTestId("solir-diagram-fallback-badge")).toBeTruthy();
+        },
+        { timeout: 5000 }
+      );
+      expect(view.getByTestId("solir-mermaid-fallback")).toBeTruthy();
+      expect(document.querySelector('[id^="dsolir-mermaid-"]')).toBeNull();
+    } finally {
+      delete document.documentElement.dataset.theme;
+      if (prevGetBBox) proto.getBBox = prevGetBBox;
+      else delete proto.getBBox;
+      cleanup();
+    }
+  });
+
+  it("preserves nested mermaid fences inside 4-backtick outer markdown blocks as literal code", () => {
+    const sample = ["````markdown", "```mermaid", "flowchart LR", "  A --> B", "```", "````"].join(
+      "\n"
+    );
+
+    const html = renderStaticMarkdown(sample);
+    expect(html).not.toContain('data-testid="solir-diagram-card"');
+    expect(html).toContain("markdown");
+    expect(html).toContain("flowchart LR");
   });
 });

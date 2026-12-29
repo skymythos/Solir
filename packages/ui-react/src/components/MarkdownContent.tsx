@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { tokenizeMarkdownInline, type MarkdownInlineToken } from "../lib/markdownInline";
 import {
+  parseDiagramFenceKind,
   parseMarkdownBlocks,
   type MarkdownBlock,
   type MarkdownListItem,
@@ -9,6 +10,7 @@ import {
 } from "../lib/markdownParser";
 import { cn } from "../lib/utils";
 import { CodeFenceCard } from "./MarkdownCodeFence";
+import { MarkdownDiagramCard } from "./MarkdownDiagramCard";
 import { MarkdownInlineLink } from "./MarkdownInlineLink";
 import { InlineCodeOrThread, InlineTextWithThreads } from "./ThreadShortcutButton";
 
@@ -204,7 +206,13 @@ const BLOCK_RENDERERS: {
     key: number
   ) => ReactNode;
 } = {
-  code: (blk, key) => <CodeFenceCard key={key} lang={blk.lang} code={blk.code} />,
+  code: (blk, key) => {
+    const diagramKind = parseDiagramFenceKind(blk.lang);
+    if (diagramKind && blk.closed) {
+      return <MarkdownDiagramCard key={key} kind={diagramKind} lang={blk.lang} code={blk.code} />;
+    }
+    return <CodeFenceCard key={key} lang={blk.lang} code={blk.code} />;
+  },
   table: (blk, key) => <MarkdownTableCard key={key} {...blk} />,
   hr: (_blk, key) => <hr key={key} className="my-3 border-border" />,
   heading: (blk, key) => {

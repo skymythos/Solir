@@ -2492,5 +2492,13 @@
   "transcript.thinking": "Summary",
   "transcript.tool_call": "Tool",
   "appFrame.linkFailed": "The link could not be opened in this conversation. Try again or dismiss the request.",
-  "repo.openFailed": "Couldn’t open this source in the browser. Try again."
+  "repo.openFailed": "Couldn’t open this source in the browser. Try again.",
+  "preview.diagramTab": "Diagram",
+  "preview.sourceTab": "Code",
+  "preview.diagramExpand": "Expand diagram",
+  "preview.diagramZoomIn": "Zoom in",
+  "preview.diagramZoomOut": "Zoom out",
+  "preview.diagramZoomReset": "Reset zoom",
+  "preview.diagramSyntaxFallback": "Syntax fallback",
+  "preview.svgAlt": "SVG diagram preview"
 }

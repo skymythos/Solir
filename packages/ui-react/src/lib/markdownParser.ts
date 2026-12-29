@@ -4,6 +4,19 @@ const maximumListDepth = 2;
 
 export type { TableAlign } from "./markdownTable";
 
+export type DiagramFenceKind = "mermaid" | "svg";
+
+const DIAGRAM_FENCE_KINDS: Readonly<Record<string, DiagramFenceKind>> = {
+  mermaid: "mermaid",
+  mmd: "mermaid",
+  svg: "svg",
+};
+
+export function parseDiagramFenceKind(lang: string): DiagramFenceKind | null {
+  const normalized = lang.trim().toLowerCase();
+  return DIAGRAM_FENCE_KINDS[normalized] ?? null;
+}
+
 export interface MarkdownListItem {
   readonly text: string;
   readonly checked?: boolean;
@@ -11,7 +24,12 @@ export interface MarkdownListItem {
 }
 
 export type MarkdownBlock =
-  | { readonly type: "code"; readonly lang: string; readonly code: string }
+  | {
+      readonly type: "code";
+      readonly lang: string;
+      readonly code: string;
+      readonly closed: boolean;
+    }
   | {
       readonly type: "table";
       readonly headers: readonly string[];
@@ -68,12 +86,12 @@ function consumeCodeFence(
   while (i < lines.length) {
     const line = lines[i] ?? "";
     if (isFenceClose(line.trim(), fenceLen)) {
-      return { block: { type: "code", lang, code: body.join("\n") }, next: i + 1 };
+      return { block: { type: "code", lang, code: body.join("\n"), closed: true }, next: i + 1 };
     }
     body.push(line);
     i += 1;
   }
-  return { block: { type: "code", lang, code: body.join("\n") }, next: i };
+  return { block: { type: "code", lang, code: body.join("\n"), closed: false }, next: i };
 }
 
 function measureIndentLevel(rawLine: string): number {

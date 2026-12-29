@@ -1,7 +1,6 @@
 import { ImageRichPreview, type ImageRichPreviewProps } from "../../../primitives/ImageRichPreview";
 import { MarkdownContent } from "../../MarkdownContent";
 import { DelimitedTablePreview } from "../../../primitives/DelimitedTablePreview";
-import { MermaidDiagram } from "../../../primitives/MermaidDiagram";
 import { PdfCanvasPreview } from "../../../primitives/PdfCanvasPreview";
 
 export type RichPreviewKind = "markdown" | "csv" | "tsv" | "pdf" | "image" | "svg";
@@ -26,7 +25,6 @@ const EXTENSION_PREVIEW_KIND: Readonly<Record<string, RichPreviewKind>> = {
 };
 
 const DEFAULT_PREVIEW_KINDS: ReadonlySet<RichPreviewKind> = new Set(["pdf", "image", "svg"]);
-const MERMAID_FENCE_RE = /```mermaid[ \t]*\r?\n([\s\S]*?)```/g;
 
 function lowerExtension(filePath: string): string {
   const base = filePath.split("/").pop() ?? "";
@@ -61,39 +59,13 @@ export function isDefaultPreviewKind(kind: RichPreviewKind | null): boolean {
   return DEFAULT_PREVIEW_KINDS.has(kind);
 }
 
-interface MarkdownSegment {
-  readonly kind: "markdown" | "mermaid";
-  readonly body: string;
-}
-
-function splitMarkdownMermaid(content: string): readonly MarkdownSegment[] {
-  const segments: MarkdownSegment[] = [];
-  let cursor = 0;
-  for (const match of content.matchAll(MERMAID_FENCE_RE)) {
-    const start = match.index ?? 0;
-    const before = content.slice(cursor, start).trim();
-    if (before.length > 0) segments.push({ kind: "markdown", body: before });
-    segments.push({ kind: "mermaid", body: (match[1] ?? "").trim() });
-    cursor = start + match[0].length;
-  }
-  const tail = content.slice(cursor).trim();
-  if (tail.length > 0) segments.push({ kind: "markdown", body: tail });
-  return segments;
-}
-
 function MarkdownRichPreview({ content }: { readonly content: string }) {
-  const segments = splitMarkdownMermaid(content);
   return (
     <div
       data-testid="solir-markdown-preview"
       className="solir-thin-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3"
     >
-      {segments.map((seg, idx) => {
-        if (seg.kind === "mermaid") {
-          return <MermaidDiagram key={`m-${idx}`} code={seg.body} />;
-        }
-        return <MarkdownContent key={`md-${idx}`} content={seg.body} />;
-      })}
+      <MarkdownContent content={content} />
     </div>
   );
 }
