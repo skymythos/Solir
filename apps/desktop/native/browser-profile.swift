@@ -3,6 +3,10 @@ import WebKit
 
 private let hostLengthLimit = 255
 private let sitePreferenceLimit = 128
+private let safariVersionLengthLimit = 16
+private let safariVersionPartLimit = 4
+private let minimumSafariVersionParts = 2
+private let maximumSafariVersionParts = 3
 
 struct BrowserRules: Codable {
     static let initial = ["browse":"allow", "download":"allow", "upload":"ask", "camera":"ask", "microphone":"ask", "tools":"allow", "debug":"allow"]
@@ -78,13 +82,66 @@ final class BrowserProfile {
         extensions.changed = { [weak self] in self?.publish() }
     }
 
-    static func configuration(_ id: UUID) -> UnsafeMutableRawPointer {
+    private static let defaultSafariApplicationName: String = {
+        let bundleVersion = NSWorkspace.shared
+            .urlForApplication(withBundleIdentifier: "com.apple.Safari")
+            .flatMap(Bundle.init(url:))?
+            .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        return safariApplicationName(
+            bundleVersion: bundleVersion,
+            osVersion: ProcessInfo.processInfo.operatingSystemVersion
+        )
+    }()
+
+    nonisolated static func normalizedSafariVersion(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty, trimmed.count <= safariVersionLengthLimit else { return nil }
+        let parts = trimmed.split(separator: ".", omittingEmptySubsequences: false)
+        guard (minimumSafariVersionParts...maximumSafariVersionParts).contains(parts.count),
+              parts.allSatisfy({ part in
+                  !part.isEmpty && part.count <= safariVersionPartLimit && part.allSatisfy({ $0.isASCII && $0.isNumber })
+              })
+        else { return nil }
+        return trimmed
+    }
+
+    nonisolated static func safariApplicationName(
+        bundleVersion: String?,
+        osVersion: OperatingSystemVersion
+    ) -> String {
+        if let version = normalizedSafariVersion(bundleVersion) {
+            return "Version/\(version) Safari/605.1.15"
+        }
+        let major = max(1, osVersion.majorVersion)
+        let minor = max(0, osVersion.minorVersion)
+        return "Version/\(major).\(minor) Safari/605.1.15"
+    }
+
+    static func makeConfiguration(
+        dataStore: WKWebsiteDataStore,
+        extensionController: WKWebExtensionController?
+    ) -> WKWebViewConfiguration {
+        let config = WKWebViewConfiguration()
+        config.applicationNameForUserAgent = defaultSafariApplicationName
+        config.websiteDataStore = dataStore
+        config.webExtensionController = extensionController
+        return config
+    }
+
+    static func webConfiguration(_ id: UUID, preview: Bool) -> WKWebViewConfiguration {
+        if preview {
+            return makeConfiguration(dataStore: .nonPersistent(), extensionController: nil)
+        }
         let profile = current ?? BrowserProfile(profile: id)
         current = profile
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = WKWebsiteDataStore(forIdentifier: id)
-        config.webExtensionController = profile.extensions.controller
-        return Unmanaged.passRetained(config).toOpaque()
+        return makeConfiguration(
+            dataStore: WKWebsiteDataStore(forIdentifier: id),
+            extensionController: profile.extensions.controller
+        )
+    }
+
+    static func configuration(_ id: UUID, preview: Bool) -> UnsafeMutableRawPointer {
+        Unmanaged.passRetained(webConfiguration(id, preview: preview)).toOpaque()
     }
 
     func attach(_ access: BrowserAccess) {
@@ -174,11 +231,13 @@ final class BrowserProfile {
 }
 
 @_cdecl("solir_browser_configuration")
-func browserConfiguration(_ bytes: UnsafeRawPointer) -> UnsafeMutableRawPointer? {
+func browserConfiguration(_ bytes: UnsafeRawPointer, _ preview: Bool) -> UnsafeMutableRawPointer? {
     let id = UUID(uuid: bytes.loadUnaligned(as: uuid_t.self))
     if Thread.isMainThread {
-        let address = MainActor.assumeIsolated { UInt(bitPattern: BrowserProfile.configuration(id)) }
+        let address = MainActor.assumeIsolated {
+            UInt(bitPattern: BrowserProfile.configuration(id, preview: preview))
+        }
         return UnsafeMutableRawPointer(bitPattern: address)
     }
-    return DispatchQueue.main.sync { BrowserProfile.configuration(id) }
+    return DispatchQueue.main.sync { BrowserProfile.configuration(id, preview: preview) }
 }

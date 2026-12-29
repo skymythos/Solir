@@ -190,12 +190,22 @@ test("the new-tab launcher selects only the direct fixture URL button", () => {
 });
 
 test("an embedded navigation needs a fresh loopback request and matching rendered title", () => {
-  const fixture = { getHits: () => 1 };
+  const fixture = {
+    getHits: () => 1,
+    getUserAgent: () =>
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+  };
+  const bareWebKit = {
+    getHits: () => 1,
+    getUserAgent: () =>
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+  };
   const address = control("AXTextField", "Browser address bar");
   const reload = control("AXButton", "Reload page");
   const title = control("AXRadioButton", "Solir Local Browser Proof #1");
   const stale = control("AXRadioButton", "Solir Local Browser Proof #10");
   assert.equal(loadedPage([address, title, reload], fixture, 1), false);
+  assert.equal(loadedPage([address, title, reload], bareWebKit, 0), false);
   assert.equal(loadedPage([address, stale, reload], fixture, 0), false);
   assert.equal(loadedPage([address, reload], fixture, 0), false);
   assert.equal(loadedPage([address, title], fixture, 0), false);

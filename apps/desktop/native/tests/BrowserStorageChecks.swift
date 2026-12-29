@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import WebKit
 
 private final class ForwardedProbe: NSObject {
     @objc func didReceiveNavigation() {}
@@ -8,6 +10,7 @@ private final class ForwardedProbe: NSObject {
 struct BrowserStorageChecks {
     static func main() throws {
         checkDelegateForwarding()
+        checkSafariUserAgentConfiguration()
         try checkDownloadPolicy()
         var rules = BrowserRules()
         precondition(rules.askLocation)
@@ -60,6 +63,57 @@ struct BrowserStorageChecks {
         precondition(proxy.forwardingTarget(for: selector) as? ForwardedProbe === probe)
         proxy.stopForwarding()
         precondition(!proxy.responds(to: selector) && proxy.forwardingTarget(for: selector) == nil)
+    }
+
+    @MainActor
+    static func checkSafariUserAgentConfiguration() {
+        let fallback = OperatingSystemVersion(majorVersion: 26, minorVersion: 4, patchVersion: 1)
+        precondition(
+            BrowserProfile.safariApplicationName(bundleVersion: "27.3", osVersion: fallback)
+                == "Version/27.3 Safari/605.1.15"
+        )
+        precondition(
+            BrowserProfile.safariApplicationName(bundleVersion: "18.4.1", osVersion: fallback)
+                == "Version/18.4.1 Safari/605.1.15"
+        )
+        for invalid in [nil, "", "27", "27..3", "27.3-beta", "27.3\r\nInjected: 1", "12345.1"] {
+            precondition(
+                BrowserProfile.safariApplicationName(bundleVersion: invalid, osVersion: fallback)
+                    == "Version/26.4 Safari/605.1.15"
+            )
+        }
+        _ = NSApplication.shared
+        precondition(BrowserProfile.current == nil)
+        let previewConfig = BrowserProfile.webConfiguration(UUID(), preview: true)
+        precondition(BrowserProfile.current == nil)
+        precondition(!previewConfig.websiteDataStore.isPersistent)
+        precondition(previewConfig.webExtensionController == nil)
+        guard let appName = previewConfig.applicationNameForUserAgent else {
+            preconditionFailure("Missing Safari applicationNameForUserAgent on configuration")
+        }
+        precondition(appName.hasPrefix("Version/") && appName.hasSuffix(" Safari/605.1.15"))
+
+        let ua = evaluateUserAgent(configuration: previewConfig)
+        precondition(ua.hasPrefix("Mozilla/5.0 (Macintosh;"))
+        precondition(ua.contains("AppleWebKit/605.1.15 (KHTML, like Gecko) Version/"))
+        precondition(ua.hasSuffix(" Safari/605.1.15"))
+    }
+
+    @MainActor
+    private static func evaluateUserAgent(configuration: WKWebViewConfiguration) -> String {
+        let web = WKWebView(frame: .zero, configuration: configuration)
+        var resolved: String?
+        web.evaluateJavaScript("navigator.userAgent") { value, _ in
+            resolved = value as? String ?? ""
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while resolved == nil && Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+        }
+        guard let ua = resolved, !ua.isEmpty else {
+            preconditionFailure("Timed out reading WKWebView navigator.userAgent")
+        }
+        return ua
     }
 
     static func checkDownloadPolicy() throws {

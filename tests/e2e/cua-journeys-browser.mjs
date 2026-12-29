@@ -11,9 +11,14 @@ export function fixtureLink(url) {
   return { role: "AXButton", text: new RegExp("^Open " + RegExp.escape(url) + "$") };
 }
 
+const SAFARI_WEBKIT_UA =
+  /\bAppleWebKit\/605\.1\.15\b.*\bVersion\/\d+\.\d+(?:\.\d+)?\s+Safari\/605\.1\.15$/u;
+
 export function loadedPage(els, fixture, previousHits) {
   const hits = fixture.getHits();
   if (hits <= previousHits) return false;
+  if (typeof fixture.getUserAgent === "function" && !SAFARI_WEBKIT_UA.test(fixture.getUserAgent()))
+    return false;
   return Boolean(
     findElement(els, ADDRESS) &&
     findElement(els, { role: "AXButton", text: /^Reload page$/i }) &&

@@ -13,7 +13,7 @@ extern "C" {
         permitted: extern "C" fn(*const c_void, *const c_char, bool) -> bool,
     );
     fn solir_browser_prompts(strings: *const c_char);
-    fn solir_browser_configuration(profile: *const u8) -> *mut c_void;
+    fn solir_browser_configuration(profile: *const u8, preview: bool) -> *mut c_void;
     fn solir_browser_action(view: *mut c_void, action: *const c_char);
 }
 
@@ -96,13 +96,10 @@ pub(super) fn configure(
     builder: tauri::webview::WebviewBuilder<tauri::Wry>,
     preview: bool,
 ) -> Result<tauri::webview::WebviewBuilder<tauri::Wry>> {
-    if preview {
-        return Ok(builder);
-    }
     let id = crate::delight::profile("browser");
     let config = unsafe {
         objc2::rc::Retained::<objc2_web_kit::WKWebViewConfiguration>::from_raw(
-            solir_browser_configuration(id.as_ptr()).cast(),
+            solir_browser_configuration(id.as_ptr(), preview).cast(),
         )
     }
     .ok_or_else(|| "Cannot create browser profile".to_string())?;

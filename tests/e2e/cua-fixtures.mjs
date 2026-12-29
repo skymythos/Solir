@@ -199,12 +199,14 @@ export function createFakeClaudeBinary(home) {
 
 export async function startLocalBrowserFixture() {
   let hits = 0;
+  let lastUserAgent = "";
   const server = createServer((req, res) => {
     if (req.method !== "GET" || req.url !== "/proof") {
       res.writeHead(404).end();
       return;
     }
     hits += 1;
+    lastUserAgent = String(req.headers["user-agent"] ?? "");
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     res.end(
       "<!doctype html><html><head><title>Solir Local Browser Proof #" +
@@ -224,6 +226,7 @@ export async function startLocalBrowserFixture() {
     url: "http://127.0.0.1:" + port + "/proof",
     port,
     getHits: () => hits,
+    getUserAgent: () => lastUserAgent,
     close: () =>
       new Promise((resolve, reject) => {
         server.close((error) => {
