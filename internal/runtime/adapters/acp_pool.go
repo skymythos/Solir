@@ -147,6 +147,29 @@ func (p *ACPPool) HasThread(sessionID string) bool {
 	return false
 }
 
+func (p *ACPPool) HasResidentWorker(toolID string) bool {
+	norm := normalizeToolID(toolID)
+	if !p.SupportsTool(norm) {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return false
+	}
+	for key, w := range p.workers {
+		if key.toolID == norm && w != nil && !w.broken.Load() {
+			return true
+		}
+	}
+	for key := range p.starting {
+		if key.toolID == norm {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *ACPPool) DropSession(sessionID string) {
 	p.dropSessionExcept(sessionID, nil)
 }

@@ -720,3 +720,116 @@ func TestOptionalProfileImageDoesNotInterruptAntigravity(t *testing.T) {
 		t.Fatal("stale runtime matched")
 	}
 }
+
+type residentCodexTestAdapter struct {
+	*stubCodexStreamAdapter
+	resident bool
+}
+
+func (r *residentCodexTestAdapter) HasResidentWorker(toolID string) bool {
+	return r.resident && strings.EqualFold(strings.TrimSpace(toolID), "codex")
+}
+
+func TestCodexBackgroundAssetDomainDoesNotInterruptActiveOrResidentCodex(t *testing.T) {
+	for _, validHost := range []string{
+		"sdmntpreastus3.oaiusercontent.com",
+		"sdmntprwestus2.oaiusercontent.com",
+		"SDMNTPREASTUS3.OAIUSERCONTENT.COM.",
+	} {
+		if !isCodexBackgroundAssetHost(validHost) {
+			t.Fatalf("expected %q recognized as Codex background asset host", validHost)
+		}
+	}
+	for _, otherHost := range []string{
+		"oaiusercontent.com",
+		"sdmntpr.oaiusercontent.com",
+		"files.oaiusercontent.com",
+		"sub.sdmntpreastus3.oaiusercontent.com",
+		"sdmntpreastus3.oaiusercontent.com.evil.test",
+	} {
+		if isCodexBackgroundAssetHost(otherHost) {
+			t.Fatalf("expected %q rejected by isCodexBackgroundAssetHost", otherHost)
+		}
+	}
+
+	gw := openStageATestGateway(t, t.TempDir(), t.TempDir())
+	defer func() {
+		if err := gw.Close(); err != nil {
+			t.Errorf("close gateway: %v", err)
+		}
+	}()
+	residentStub := &residentCodexTestAdapter{stubCodexStreamAdapter: newStubCodexStreamAdapter()}
+	installTestAdapter(t, gw, residentStub)
+
+	harness := startSecurityApprovalHarness(t, gw, clefpb.GrantScope_GRANT_SCOPE_ONCE)
+	defer harness.close()
+
+	const sedimentHost = "sdmntpreastus3.oaiusercontent.com"
+	scopeIdle, err := gw.handleDomainElevation(t.Context(), sedimentHost, "")
+	if err != nil || scopeIdle != sandbox.ScopeOnce || harness.requestCount() != 1 {
+		t.Fatalf("expected escalation when Codex is neither active nor resident: scope=%v err=%v count=%d", scopeIdle, err, harness.requestCount())
+	}
+
+	gw.stateMu.Lock()
+	gw.sessionsMeta["sess-codex"] = &clefpb.Session{Id: "sess-codex", ToolId: "codex", ProjectId: "proj-codex"}
+	gw.stateMu.Unlock()
+
+	finishActive := gw.beginSessionRun("sess-codex", "run-codex-1")
+	scopeActive, err := gw.handleDomainElevation(t.Context(), sedimentHost, "")
+	finishActive()
+	if err != nil || scopeActive != sandbox.ScopeDeny || harness.requestCount() != 1 {
+		t.Fatalf("expected silent deny during active Codex turn: scope=%v err=%v count=%d", scopeActive, err, harness.requestCount())
+	}
+
+	residentStub.resident = true
+	scopeResident, err := gw.handleDomainElevation(t.Context(), sedimentHost, "")
+	if err != nil || scopeResident != sandbox.ScopeDeny || harness.requestCount() != 1 {
+		t.Fatalf("expected silent deny while idle resident Codex worker lives: scope=%v err=%v count=%d", scopeResident, err, harness.requestCount())
+	}
+	if gotReceipts := len(gw.guardian.ListReceipts(10, "")); gotReceipts != 1 {
+		t.Fatalf("expected suppressed background checks not to spam audit receipts, got %d", gotReceipts)
+	}
+
+	residentStub.resident = false
+	harness.setScope(clefpb.GrantScope_GRANT_SCOPE_PROJECT)
+	scopeRemember, err := gw.handleDomainElevation(t.Context(), sedimentHost, "")
+	if err != nil || scopeRemember != sandbox.ScopeOnce || harness.requestCount() != 2 {
+		t.Fatalf("expected explicit project remember to succeed: scope=%v err=%v count=%d", scopeRemember, err, harness.requestCount())
+	}
+	residentStub.resident = true
+	scopeTrusted, err := gw.handleDomainElevation(t.Context(), sedimentHost, "")
+	if err != nil || scopeTrusted != sandbox.ScopeOnce || harness.requestCount() != 2 {
+		t.Fatalf("expected explicitly remembered domain to remain allowed without re-prompting: scope=%v err=%v count=%d", scopeTrusted, err, harness.requestCount())
+	}
+}
+
+func TestConcurrentDomainElevationSerializesAndReusesRememberedGrant(t *testing.T) {
+	gw := openStageATestGateway(t, t.TempDir(), t.TempDir())
+	defer func() {
+		if err := gw.Close(); err != nil {
+			t.Errorf("close gateway: %v", err)
+		}
+	}()
+	harness := startSecurityApprovalHarness(t, gw, clefpb.GrantScope_GRANT_SCOPE_PROJECT)
+	defer harness.close()
+
+	const workers = 6
+	var wg sync.WaitGroup
+	scopes := make([]sandbox.GrantScope, workers)
+	errs := make([]error, workers)
+	for idx := range workers {
+		wg.Go(func() {
+			scopes[idx], errs[idx] = gw.handleDomainElevation(t.Context(), "api.concurrent-elevation.example", "proj-c1")
+		})
+	}
+	wg.Wait()
+
+	for idx := range workers {
+		if errs[idx] != nil || scopes[idx] != sandbox.ScopeOnce {
+			t.Fatalf("worker %d unexpected result: scope=%v err=%v", idx, scopes[idx], errs[idx])
+		}
+	}
+	if got := harness.requestCount(); got != 1 {
+		t.Fatalf("expected 1 serialized human prompt across %d concurrent requests, got %d", workers, got)
+	}
+}

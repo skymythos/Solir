@@ -146,6 +146,53 @@ func TestScopeAntigravityWorker(t *testing.T) {
 	}
 }
 
+func TestCodexTurnPreparationReusesPersistentWorkerAcrossRuns(t *testing.T) {
+	gw := openStageATestGateway(t, t.TempDir(), t.TempDir())
+	defer func() {
+		if err := gw.Close(); err != nil {
+			t.Errorf("close gateway: %v", err)
+		}
+	}()
+	setupCodexBinaryAndAuth(t, gw, true)
+	projectDir := t.TempDir()
+	gw.stateMu.Lock()
+	gw.projectsMeta["proj-codex"] = &clefpb.Project{Id: "proj-codex", Name: "Lattice", Dir: projectDir, CoordinatorTool: "codex"}
+	gw.sessionsMeta["sess-codex"] = &clefpb.Session{Id: "sess-codex", ProjectId: "proj-codex", WorktreeMode: "direct", ToolId: "codex"}
+	gw.stateMu.Unlock()
+
+	sendReq := &clefpb.SendPromptRequest{
+		SessionId:     "sess-codex",
+		ToolId:        "codex",
+		WorkspaceMode: "inspect",
+		Prompt:        "inspect services",
+	}
+	turn1, err := gw.prepareTurnRequest(t.Context(), "run-codex-1", sendReq)
+	if err != nil {
+		t.Fatalf("prepareTurnRequest run 1: %v", err)
+	}
+	turn2, err := gw.prepareTurnRequest(t.Context(), "run-codex-2", sendReq)
+	if err != nil {
+		t.Fatalf("prepareTurnRequest run 2: %v", err)
+	}
+	if turn1.WorkerIsolationKey == "" || turn1.WorkerIsolationKey != turn2.WorkerIsolationKey {
+		t.Fatalf("expected identical WorkerIsolationKey across consecutive Codex runs, got %q vs %q", turn1.WorkerIsolationKey, turn2.WorkerIsolationKey)
+	}
+	if len(turn1.ExecSpecBase.Grants) != 0 || turn1.Env["SOLIR_EPHEMERAL_RUN_DIR"] != "" || turn1.Env["SOLIR_CODEX_MCP_CONFIG"] != "" {
+		t.Fatalf("expected unused ephemeral run dir omitted from persistent Codex worker: grants=%+v env=%+v", turn1.ExecSpecBase.Grants, turn1.Env)
+	}
+
+	coordA := coordRunConfig{SocketPath: "/tmp/coord.sock", SessionID: "sess-codex", Token: "tok-a"}
+	coordB := coordRunConfig{SocketPath: "/tmp/coord.sock", SessionID: "sess-codex", Token: "tok-b"}
+	if computeCodexWorkerIsolationKey("default", coordA, "/tmp/h", nil, nil, 1) == computeCodexWorkerIsolationKey("default", coordB, "/tmp/h", nil, nil, 1) {
+		t.Fatal("expected coordinator token rotation to rotate Codex worker isolation key")
+	}
+	scopeA := codexWorkerHomeScope(map[string]string{"CODEX_HOME": "/tmp/h", "SOLIR_MAAS_API_KEY": "sk-1"})
+	scopeB := codexWorkerHomeScope(map[string]string{"CODEX_HOME": "/tmp/h", "SOLIR_MAAS_API_KEY": "sk-2"})
+	if scopeA == scopeB {
+		t.Fatal("expected MaaS API key rotation to rotate Codex worker home scope")
+	}
+}
+
 func TestThreadGrantsDoNotExposeSiblingAttachments(t *testing.T) {
 	paths := []string{"/run/config", "/uploads/a.png", "/uploads/b.png"}
 	got := threadGrants(paths[0], paths[1:])

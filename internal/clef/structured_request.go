@@ -99,7 +99,7 @@ func (g *Gateway) prepareTurnRequest(
 		return adapters.TurnRequest{}, errors.New(authMsg)
 	}
 
-	execGrants := append(threadGrants(prep.RunDir, attachments.paths), mountedGrants...)
+	execGrants := append(threadGrants(ephemeralGrantForTool(toolID, prep.RunDir, envOverlay), attachments.paths), mountedGrants...)
 	permMode := g.currentPermissionMode()
 	turn := adapters.TurnRequest{
 		Prediction:         g.predictionForTurn(ctx, sendReq, entry),
@@ -114,7 +114,7 @@ func (g *Gateway) prepareTurnRequest(
 		PermissionMode:     structuredPermissionModeName(permMode),
 		SystemPrompt:       systemPrompt,
 		GeneratedImageHome: fallbackStr(envOverlay["CODEX_HOME"], filepath.Join(layout.ProfileHome(profileID), ".codex")),
-		WorkerIsolationKey: computeCodexWorkerIsolationKey(layout.ProfileHome(profileID), coordCfg, envOverlay["CODEX_HOME"], extraArgs, execGrants, g.pluginToolsRevision()),
+		WorkerIsolationKey: computeCodexWorkerIsolationKey(layout.ProfileHome(profileID), coordCfg, codexWorkerHomeScope(envOverlay), extraArgs, execGrants, g.pluginToolsRevision()),
 		ExtraArgs:          extraArgs,
 		Attachments:        attachments.paths,
 		Images:             attachments.images,
@@ -259,6 +259,45 @@ func codexApprovalPolicyForMode(mode clefpb.PermissionMode) string {
 	return "on-request"
 }
 
+func ephemeralGrantForTool(toolID, runDir string, envOverlay map[string]string) string {
+	if !strings.EqualFold(strings.TrimSpace(toolID), "codex") {
+		return runDir
+	}
+	delete(envOverlay, "SOLIR_EPHEMERAL_RUN_DIR")
+	delete(envOverlay, "SOLIR_CODEX_MCP_CONFIG")
+	return ""
+}
+
+func codexWorkerHomeScope(envOverlay map[string]string) string {
+	home := envOverlay["CODEX_HOME"]
+	digest := codexWorkerEnvDigest(envOverlay)
+	if digest == "" {
+		return home
+	}
+	return home + "|" + digest
+}
+
+func codexWorkerEnvDigest(env map[string]string) string {
+	if len(env) == 0 {
+		return ""
+	}
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		if k == "SOLIR_MAAS_API_KEY" || strings.HasPrefix(k, "SOLIR_TOOL_RELAY_") {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return ""
+	}
+	slices.Sort(keys)
+	h := sha256.New()
+	for _, k := range keys {
+		writeHashParts(h, k, env[k])
+	}
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
 func computeCodexWorkerIsolationKey(
 	profileID string,
 	coordCfg coordRunConfig,
@@ -272,6 +311,10 @@ func computeCodexWorkerIsolationKey(
 	writeHashParts(h, "codexHome", codexHome)
 	writeHashParts(h, "coordSock", coordCfg.SocketPath)
 	writeHashParts(h, "coordSess", coordCfg.SessionID)
+	if coordCfg.Token != "" {
+		tokSum := sha256.Sum256([]byte(coordCfg.Token))
+		writeHashParts(h, "coordTok", hex.EncodeToString(tokSum[:12]))
+	}
 	writeHashParts(h, "readOnly", fmt.Sprintf("%t", coordCfg.IsMainChat))
 	for _, arg := range extraArgs {
 		writeHashParts(h, "arg", arg)

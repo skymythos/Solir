@@ -148,6 +148,8 @@ type Gateway struct {
 
 	approvalWaitersMu sync.Mutex
 	approvalWaiters   map[string]chan approvalWaitResult
+	domainGatesMu     sync.Mutex
+	domainGates       map[string]*domainElevationGate
 
 	sshClientsMu sync.Mutex
 	sshClients   map[string]*clefclient.Client

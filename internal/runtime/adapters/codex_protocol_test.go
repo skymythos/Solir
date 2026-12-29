@@ -58,6 +58,9 @@ func TestCodexWorkerIsolationKeySeparatesWorkersAndDropSessionClearsThread(t *te
 	if adapter.HasThread("sess-iso-1") {
 		t.Fatal("expected DropSession to remove cached thread mapping")
 	}
+	if !adapter.HasResidentWorker("codex") || adapter.HasResidentWorker("claude") {
+		t.Fatal("expected resident codex worker state reported accurately while idle")
+	}
 }
 
 func TestCodex0177ProtocolHelpersAndApprovalNormalization(t *testing.T) {

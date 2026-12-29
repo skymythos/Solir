@@ -195,6 +195,23 @@ func (a *CodexAppServerAdapter) HasThread(sessionID string) bool {
 	return id != ""
 }
 
+func (a *CodexAppServerAdapter) HasResidentWorker(toolID string) bool {
+	if !a.SupportsTool(toolID) {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return false
+	}
+	for _, w := range a.workers {
+		if w != nil && !w.broken.Load() {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *CodexAppServerAdapter) DropSession(sessionID string) {
 	sid := strings.TrimSpace(sessionID)
 	if sid == "" {

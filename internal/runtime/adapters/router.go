@@ -37,6 +37,22 @@ func (r *Router) adapterForTool(toolID string) (StructuredAdapter, bool) {
 	return nil, false
 }
 
+type ResidentWorkerProvider interface {
+	HasResidentWorker(toolID string) bool
+}
+
+func (r *Router) HasResidentWorker(toolID string) bool {
+	if r == nil || r.isClosed() {
+		return false
+	}
+	adapter, ok := r.adapterForTool(toolID)
+	if !ok {
+		return false
+	}
+	provider, ok := adapter.(ResidentWorkerProvider)
+	return ok && provider.HasResidentWorker(normalizeToolID(toolID))
+}
+
 func (r *Router) TierForTool(toolID string) AdapterTier {
 	if _, ok := r.adapterForTool(toolID); ok {
 		return TierStructured

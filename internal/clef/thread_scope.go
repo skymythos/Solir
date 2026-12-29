@@ -236,6 +236,9 @@ func (g *Gateway) promptForTurn(in *clefpb.SendPromptRequest, turn *adapters.Tur
 func threadGrants(ephemeral string, attachments []string) []sandbox.PathGrant {
 	grants := make([]sandbox.PathGrant, 0, 1+len(attachments))
 	for _, path := range append([]string{ephemeral}, attachments...) {
+		if path == "" {
+			continue
+		}
 		grants = append(grants, sandbox.PathGrant{Path: path, Access: sandbox.AccessReadOnly, Scope: sandbox.ScopeOnce})
 	}
 	return grants

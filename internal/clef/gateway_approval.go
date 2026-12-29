@@ -236,7 +236,47 @@ func buildApprovalRecord(
 	}
 }
 
-func (g *Gateway) activeAntigravity(projectID string) bool {
+type domainElevationGate struct {
+	ch   chan struct{}
+	refs int
+}
+
+func (g *Gateway) acquireDomainElevationGate(ctx context.Context, projectID, host string) (func(), error) {
+	key := projectID + "\x00" + host
+	g.domainGatesMu.Lock()
+	if g.domainGates == nil {
+		g.domainGates = make(map[string]*domainElevationGate)
+	}
+	gate := g.domainGates[key]
+	if gate == nil {
+		gate = &domainElevationGate{ch: make(chan struct{}, 1)}
+		g.domainGates[key] = gate
+	}
+	gate.refs++
+	g.domainGatesMu.Unlock()
+
+	select {
+	case gate.ch <- struct{}{}:
+		return func() {
+			<-gate.ch
+			g.releaseDomainElevationGateRef(key, gate)
+		}, nil
+	case <-ctx.Done():
+		g.releaseDomainElevationGateRef(key, gate)
+		return nil, ctx.Err()
+	}
+}
+
+func (g *Gateway) releaseDomainElevationGateRef(key string, gate *domainElevationGate) {
+	g.domainGatesMu.Lock()
+	defer g.domainGatesMu.Unlock()
+	gate.refs--
+	if gate.refs <= 0 && g.domainGates[key] == gate {
+		delete(g.domainGates, key)
+	}
+}
+
+func (g *Gateway) activeRuntime(toolID, projectID string) bool {
 	g.runStateMu.RLock()
 	running := map[string]string{}
 	for id, activity := range g.sessionActivity {
@@ -249,14 +289,88 @@ func (g *Gateway) activeAntigravity(projectID string) bool {
 	defer g.stateMu.RUnlock()
 	for id, tool := range running {
 		sess := g.sessionsMeta[id]
-		if fallbackStr(tool, sess.GetToolId()) == "agy" && (projectID == "" || sess.GetProjectId() == projectID) {
+		if fallbackStr(tool, sess.GetToolId()) == toolID && (projectID == "" || sess.GetProjectId() == projectID) {
 			return true
 		}
 	}
 	return false
 }
 
-func (g *Gateway) handleDomainElevation(ctx context.Context, host, projectID string) (sandbox.GrantScope, error) {
+func (g *Gateway) activeAntigravity(projectID string) bool {
+	return g.activeRuntime("agy", projectID)
+}
+
+func (g *Gateway) activeOrResidentRuntime(toolID, projectID string) bool {
+	if g.activeRuntime(toolID, projectID) {
+		return true
+	}
+	return g.adapters != nil && g.adapters.HasResidentWorker(toolID)
+}
+
+func isCodexBackgroundAssetHost(rawHost string) bool {
+	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(rawHost)), ".")
+	region, ok := strings.CutPrefix(host, "sdmntpr")
+	if !ok {
+		return false
+	}
+	region, ok = strings.CutSuffix(region, ".oaiusercontent.com")
+	if !ok || region == "" || strings.Contains(region, ".") {
+		return false
+	}
+	for i := range len(region) {
+		ch := region[i]
+		isLower := ch >= 'a' && ch <= 'z'
+		isDigit := ch >= '0' && ch <= '9'
+		if !isLower && !isDigit && ch != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func domainAccessApprovalRequest(approvalID, projectID, host string) *clefpb.ApprovalRequest {
+	return &clefpb.ApprovalRequest{
+		ApprovalId:     approvalID,
+		ProjectId:      projectID,
+		Kind:           clefpb.ApprovalKind_APPROVAL_KIND_DOMAIN_ACCESS,
+		RiskLevel:      clefpb.RiskLevel_RISK_LEVEL_CRITICAL,
+		TargetResource: host,
+		ImpactScope:    "Network access",
+	}
+}
+
+func (g *Gateway) isRememberedDomainTrusted(host, projectID string) bool {
+	conn := g.anyActivePeer()
+	if conn == nil {
+		return false
+	}
+	rule := g.approvalRule(conn, domainAccessApprovalRequest("", projectID, host), "sandbox", "domain", nil)
+	return rule.Status == auth.TrustStatusTrusted
+}
+
+func (g *Gateway) shouldSuppressOptionalDomainPrompt(host, projectID string) bool {
+	if host == "lh3.googleusercontent.com" {
+		return g.activeOrResidentRuntime("agy", projectID)
+	}
+	if isCodexBackgroundAssetHost(host) {
+		return g.activeOrResidentRuntime("codex", projectID)
+	}
+	return false
+}
+
+func (g *Gateway) handleDomainElevation(ctx context.Context, rawHost, projectID string) (sandbox.GrantScope, error) {
+	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(rawHost)), ".")
+	if g.shouldSuppressOptionalDomainPrompt(host, projectID) && !g.isRememberedDomainTrusted(host, projectID) {
+		return sandbox.ScopeDeny, nil
+	}
+	releaseGate, err := g.acquireDomainElevationGate(ctx, projectID, host)
+	if err != nil {
+		return sandbox.ScopeDeny, err
+	}
+	defer releaseGate()
+	if g.cfg.Policy != nil && g.cfg.Policy.IsDomainAllowed(host, projectID) {
+		return sandbox.ScopeOnce, nil
+	}
 	receipt, decision := g.evaluateGuardianDecision(auth.GuardianActionInput{
 		ProjectID:      projectID,
 		ActionKind:     "network_elevation",
@@ -266,17 +380,11 @@ func (g *Gateway) handleDomainElevation(ctx context.Context, host, projectID str
 	if decision == auth.GuardianDeny {
 		return sandbox.ScopeDeny, fmt.Errorf("guardian denied outbound access to %s: %s", host, receipt.Rationale)
 	}
-	if host == "lh3.googleusercontent.com" && g.activeAntigravity(projectID) {
+	if g.shouldSuppressOptionalDomainPrompt(host, projectID) && !g.isRememberedDomainTrusted(host, projectID) {
 		return sandbox.ScopeDeny, nil
 	}
-	reply, _, err := g.requestApproval(ctx, nil, &clefpb.ApprovalRequest{
-		ApprovalId:     fmt.Sprintf("ap-dom-%d", time.Now().UnixNano()),
-		ProjectId:      projectID,
-		Kind:           clefpb.ApprovalKind_APPROVAL_KIND_DOMAIN_ACCESS,
-		RiskLevel:      clefpb.RiskLevel_RISK_LEVEL_CRITICAL,
-		TargetResource: host,
-		ImpactScope:    "Network access",
-	}, "sandbox", "domain")
+	approvalID := fmt.Sprintf("ap-dom-%d-%d", time.Now().UnixNano(), g.reqSeq.Add(1))
+	reply, _, err := g.requestApproval(ctx, nil, domainAccessApprovalRequest(approvalID, projectID, host), "sandbox", "domain")
 	if err != nil {
 		return sandbox.ScopeDeny, err
 	}
