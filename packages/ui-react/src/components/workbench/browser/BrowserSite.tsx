@@ -1,5 +1,6 @@
+import { useProfileCopy } from "./BrowserProfileMenu";
 import { useState } from "react";
-import { webScheme, bookmarkUrl, type BrowserPartitionMode } from "@solir/stave";
+import { webScheme, bookmarkUrl } from "@solir/stave";
 import {
   Copy,
   ExternalLink,
@@ -43,56 +44,52 @@ function Connection({ site, tab }: { site: URL; tab: NonNullable<BrowserSurface[
   );
 }
 
-function siteTriggerMeta(
-  tab: NonNullable<BrowserSurface["tab"]>,
-  t: ReturnType<typeof useI18n>["t"]
-) {
-  if (tab.failure?.reason === "certificate") {
-    return {
-      label: t("page.siteInfo"),
-      testId: undefined,
-      className: "text-destructive hover:text-destructive @min-[540px]:w-[104px]",
-      icon: "warning" as const,
-    };
-  }
-  if (tab.mode !== "user") {
-    return {
-      label: t("browser.siteInfoPreview"),
-      testId: "solir-browser-preview-badge",
-      className:
-        "ms-0.5 bg-secondary/80 text-muted-foreground hover:bg-secondary hover:text-foreground @min-[480px]:h-6 @min-[480px]:w-auto @min-[480px]:px-2",
-      icon: "preview" as const,
-    };
-  }
-  return {
-    label: t("page.siteInfo"),
-    testId: undefined,
-    className: hover,
-    icon: "standard" as const,
-  };
+function siteLabel(t: ReturnType<typeof useI18n>["t"], warning: boolean, preview: boolean) {
+  if (warning) return t("page.insecure");
+  if (preview) return t("browser.siteInfoPreview");
+  return t("page.siteInfo");
 }
 
-function SiteTriggerBody({ icon }: { icon: "warning" | "preview" | "standard" }) {
+function SiteTrigger({ tab }: { tab: BrowserSurface["tab"] }) {
   const { t } = useI18n();
-  if (icon === "warning") {
-    return (
-      <>
-        <TriangleAlert />
-        <span className="@max-[540px]:hidden">{t("page.insecure")}</span>
-      </>
-    );
-  }
-  if (icon === "preview") {
-    return (
-      <>
-        <Shield />
-        <span className="text-[11px] font-medium @max-[480px]:hidden">
-          {t("browser.modePreviewBadge")}
-        </span>
-      </>
-    );
-  }
-  return <SlidersHorizontal />;
+  const warning = tab.failure?.reason === "certificate";
+  const preview = tab.mode === "sandbox_preview";
+  const standard = !(preview || warning);
+  const label = siteLabel(t, warning, preview);
+  return (
+    <PopoverTrigger asChild>
+      <ToolButton
+        label={label}
+        className={cn(
+          standard && hover,
+          preview && "w-auto gap-1 bg-secondary/80 px-1.5",
+          warning && "w-auto px-1.5 text-destructive hover:text-destructive"
+        )}
+      >
+        {warning && (
+          <>
+            <TriangleAlert />
+            <span className="@max-[540px]:hidden">{t("page.insecure")}</span>
+          </>
+        )}
+        {preview && <PrivateBadge />}
+        {standard && <SlidersHorizontal />}
+      </ToolButton>
+    </PopoverTrigger>
+  );
+}
+
+function PrivateBadge() {
+  const { t } = useI18n();
+  return (
+    <span
+      data-testid="solir-browser-preview-badge"
+      className="inline-flex items-center gap-1 text-[11px] font-medium"
+    >
+      <Shield />
+      <span className="@max-[480px]:hidden">{t("browser.modePreviewBadge")}</span>
+    </span>
+  );
 }
 
 export function BrowserSite({ m }: { m: BrowserSurface }) {
@@ -100,24 +97,15 @@ export function BrowserSite({ m }: { m: BrowserSurface }) {
   const menu = useTabMenu();
   const [open, change] = useState(false);
   const tab = m.tab;
-  if (!tab) return null;
+  const copy = useProfileCopy(m);
   const address = bookmarkUrl(tab.url);
   if (!address) return null;
   const site = new URL(address);
-  const trigger = siteTriggerMeta(tab, t);
   let mode = t("browser.modeUser");
-  if (tab.mode !== "user") mode = t("browser.modePreview");
+  if (tab.mode === "sandbox_preview") mode = t("browser.modePreview");
   return (
     <Popover open={open} onOpenChange={change}>
-      <PopoverTrigger asChild>
-        <ToolButton
-          label={trigger.label}
-          data-testid={trigger.testId}
-          className={trigger.className}
-        >
-          <SiteTriggerBody icon={trigger.icon} />
-        </ToolButton>
-      </PopoverTrigger>
+      <SiteTrigger tab={tab} />
       <PopoverContent
         {...menu}
         aria-label={t("page.siteInfo")}
@@ -144,8 +132,18 @@ export function BrowserSite({ m }: { m: BrowserSurface }) {
           <Shield className="size-3.5" />
           {mode}
         </div>
+        <ToolButton
+          label={copy.label}
+          className="w-full justify-start gap-2 px-1 text-foreground"
+          onClick={() => {
+            change(false);
+            copy.open();
+          }}
+        >
+          <Copy />
+          {copy.label}
+        </ToolButton>
         <SiteSettings m={m} close={() => change(false)} />
-        <ModeSwitchAction m={m} tabUrl={tab.url} tabMode={tab.mode} close={() => change(false)} />
         {m.documentUrl && (
           <ToolButton
             label={t("page.external")}
@@ -174,40 +172,6 @@ export function BrowserExternal({ m }: { m: BrowserSurface }) {
       onClick={() => m.documentAction("openExternal")}
     >
       <ExternalLink />
-    </ToolButton>
-  );
-}
-
-function ModeSwitchAction({
-  m,
-  tabUrl,
-  tabMode,
-  close,
-}: {
-  m: BrowserSurface;
-  tabUrl: string;
-  tabMode: BrowserPartitionMode;
-  close: () => void;
-}) {
-  const { t } = useI18n();
-  let targetMode: BrowserPartitionMode = "user";
-  let targetLabel = t("browser.modeUser");
-  if (tabMode === "user") {
-    targetMode = "sandbox_preview";
-    targetLabel = t("browser.modePreview");
-  }
-  const label = t("browser.modeSwitchAria", { mode: targetLabel });
-  return (
-    <ToolButton
-      label={label}
-      className="w-full justify-start gap-2 px-1 text-foreground"
-      onClick={() => {
-        close();
-        m.open(tabUrl, true, targetMode);
-      }}
-    >
-      <Shield />
-      {label}
     </ToolButton>
   );
 }

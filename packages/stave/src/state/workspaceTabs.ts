@@ -250,12 +250,17 @@ export function insertNewTab(state: StaveState, afterId?: string) {
   };
 }
 
+export function isWorkspaceLauncher(tab?: WorkspaceTabDescriptor) {
+  if (tab?.kind === WORKSPACE_NEW_TAB_KIND) return true;
+  return tab?.kind === "browser" && !tab.targetId && !tab.initialUrl;
+}
+
 export function selectWorkspaceTabs(state: StaveState, tabId: string, replaceTabId?: string) {
   if (!replaceTabId) return state.workspaceTabs;
   if (replaceTabId !== state.activeWorkspaceTabId || tabId === replaceTabId) return;
   const current = state.workspaceTabs.find((tab) => tab.id === replaceTabId);
   if (
-    current?.kind !== WORKSPACE_NEW_TAB_KIND ||
+    !isWorkspaceLauncher(current) ||
     state.detachedTabIds.includes(detachedTabId(state.activeSessionId, replaceTabId))
   )
     return;

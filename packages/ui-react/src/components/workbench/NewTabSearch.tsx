@@ -1,6 +1,8 @@
-import { useId, useMemo, useState, useCallback, type KeyboardEvent } from "react";
+import { useRef, useId, useMemo, useState, useCallback, type KeyboardEvent } from "react";
 import { ArrowUpRight, Search } from "lucide-react";
 import { useI18n } from "../../i18n";
+import { useToolKeys } from "../ui/ToolChrome";
+import { BrowserProfileMenu, type BrowserProfileChoice } from "./browser/BrowserProfileMenu";
 import { cn } from "../../lib/utils";
 import {
   searchLauncher,
@@ -81,7 +83,28 @@ function isComposing(event: KeyboardEvent<HTMLInputElement>) {
   return event.nativeEvent.isComposing || event.keyCode === 229;
 }
 
-export function NewTabSearch({ context, onChoose }: SearchProps) {
+function useSearchFocus() {
+  const field = useRef<HTMLInputElement | null>(null);
+  const keys = useToolKeys((event) => {
+    if ((!event.metaKey && !event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "l")
+      return false;
+    field.current?.focus();
+    field.current?.select();
+    return true;
+  });
+  const focus = useCallback((input: HTMLInputElement | null) => {
+    field.current = input;
+    if (document.activeElement?.getAttribute("role") !== "tab")
+      input?.focus({ preventScroll: true });
+  }, []);
+  return { field, keys, focus };
+}
+
+export function NewTabSearch({
+  context,
+  onChoose,
+  profile,
+}: SearchProps & { profile?: BrowserProfileChoice }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -115,16 +138,13 @@ export function NewTabSearch({ context, onChoose }: SearchProps) {
     setHighlight(next);
     setOpen(true);
   };
-  const focus = useCallback((input: HTMLInputElement | null) => {
-    if (document.activeElement?.getAttribute("role") !== "tab")
-      input?.focus({ preventScroll: true });
-  }, []);
+  const { field, keys, focus } = useSearchFocus();
   let controls: string | undefined;
   if (show) controls = listId;
   let activeId: string | undefined;
   if (show && selected >= 0) activeId = listId + "-" + selected;
   return (
-    <div className="relative min-w-0">
+    <div ref={keys} className="relative min-w-0">
       <div className="flex h-12 items-center gap-2 rounded-full border border-border bg-card pr-4 pl-3.25 shadow-[0_2px_8px_rgba(0,0,0,0.04)] transition-colors focus-within:border-border-strong dark:bg-secondary">
         <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <input
@@ -151,6 +171,7 @@ export function NewTabSearch({ context, onChoose }: SearchProps) {
             setOpen(true);
           }}
         />
+        {profile && <BrowserProfileMenu {...profile} focus={() => field.current?.focus()} />}
       </div>
       {show && (
         <SearchResults

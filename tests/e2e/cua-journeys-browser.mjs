@@ -30,9 +30,18 @@ export function loadedPage(els, fixture, previousHits) {
 }
 
 async function loadFixture(ctx, fixture) {
-  const input = await waitPress(ctx, SHOW_TABS, "Open Workbench launcher", (els) =>
-    findElement(els, SEARCH)
+  await waitPress(ctx, SHOW_TABS, "Open Workbench launcher", (els) => findElement(els, SEARCH));
+  takeShot(ctx, "22-browser-launcher");
+  const input = await waitPress(
+    ctx,
+    { role: "AXButton", text: /^Browser$/ },
+    "Open empty browser",
+    (els) =>
+      !findElement(els, ADDRESS) &&
+      findElement(els, { role: ["AXButton", "AXPopUpButton"], text: /^Private Sandbox$/ }) &&
+      findElement(els, SEARCH)
   );
+  takeShot(ctx, "22-browser-new-tab");
   const before = fixture.getHits();
   ctx.win.typeText(input.result.row, fixture.url);
   await waitPress(ctx, fixtureLink(fixture.url), "Navigate to local browser fixture", (els) =>

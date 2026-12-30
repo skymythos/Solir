@@ -58,7 +58,7 @@ export function BrowserOmnibox({ m }: { m: BrowserSurface }) {
         if (item) choose(item.url);
       }}
     >
-      {!editing && <BrowserSite key={current} m={m} />}
+      {(!editing || m.mode === "sandbox_preview") && <BrowserSite key={current} m={m} />}
       <div className="relative min-w-0 flex-1">
         {!editing && (
           <span className="pointer-events-none absolute inset-0 truncate px-2.5 text-center text-xs leading-7 text-foreground/80">

@@ -5,7 +5,6 @@ import {
   browserLimits,
   currentWebDocument,
   type BrowserPageAction,
-  type BrowserPartitionMode,
   type BrowserSlotTab,
 } from "@solir/stave";
 import { useDispatch, useSlice } from "../../../primitives/StaveContext";
@@ -13,32 +12,27 @@ import { useToolKeys, useToolView } from "../../ui/ToolChrome";
 import { useDevice } from "./useDevice";
 import { useToolFind } from "../../ui/ToolFind";
 
-export interface BrowserProps {
-  tab: BrowserSlotTab | null;
-  preferred: BrowserPartitionMode;
-}
 function retryActor(agent: boolean) {
   if (agent) return "agent";
   return "user";
 }
 
-function displayTab(tab: BrowserSlotTab | null) {
-  if (!tab?.failure) return tab;
+function displayTab(tab: BrowserSlotTab) {
+  if (!tab.failure) return tab;
   return { ...tab, url: tab.failure.url, title: tab.failure.host };
 }
 
-function usePageActions({ tab: active, preferred }: BrowserProps) {
+function usePageActions(active: BrowserSlotTab) {
   const tab = displayTab(active);
 
   const documentUrl = currentWebDocument(tab);
   const dispatch = useDispatch();
   const { options, adjust } = useToolView();
   const address = useRef<HTMLInputElement | null>(null);
-  const mode = tab?.mode ?? preferred;
-  const tabId = tab?.tabId;
+  const { mode, tabId } = tab;
   const command = useCallback(
     (value: BrowserPageAction) => {
-      if (tabId) void dispatch({ kind: "browser.pageAction", tabId, command: value });
+      void dispatch({ kind: "browser.pageAction", tabId, command: value });
     },
     [dispatch, tabId]
   );
@@ -46,11 +40,10 @@ function usePageActions({ tab: active, preferred }: BrowserProps) {
     if (documentUrl) command({ action, url: documentUrl });
   }
   function go(url: string, newTab = false, targetMode = mode) {
-    if (!tabId || newTab) return void dispatch({ kind: "browser.openTab", url, mode: targetMode });
+    if (newTab) return void dispatch({ kind: "browser.openTab", url, mode: targetMode });
     void dispatch({ kind: "browser.navigate", tabId, url });
   }
   function reload(force = false) {
-    if (!tab) return;
     if (tab.failure)
       return void dispatch({
         kind: "browser.navigate",
@@ -63,15 +56,15 @@ function usePageActions({ tab: active, preferred }: BrowserProps) {
     void dispatch({ kind: "browser.reload", tabId });
   }
   function navigate(back: boolean) {
-    if (back && tab?.canGoBack) return void dispatch({ kind: "browser.goBack", tabId });
-    if (!back && tab?.canGoForward) void dispatch({ kind: "browser.goForward", tabId });
+    if (back && tab.canGoBack) return void dispatch({ kind: "browser.goBack", tabId });
+    if (!back && tab.canGoForward) void dispatch({ kind: "browser.goForward", tabId });
   }
   function zoom(delta = 0) {
     let factor = 1;
     if (delta)
       factor = Math.min(
         browserLimits.maximumZoom,
-        Math.max(browserLimits.minimumZoom, Math.round(((tab?.zoom ?? 1) + delta) * 100) / 100)
+        Math.max(browserLimits.minimumZoom, Math.round(((tab.zoom ?? 1) + delta) * 100) / 100)
       );
     command({ action: "zoom", factor });
   }
@@ -112,7 +105,7 @@ function usePageFind(m: PageActions) {
     });
   }
   function showFind() {
-    if (!m.tab || m.tab.webKit === false) return;
+    if (m.tab.webKit === false) return;
     find.show();
     if (find.flags.query) query();
   }
@@ -133,8 +126,8 @@ function usePageFind(m: PageActions) {
   };
 }
 
-function useBrowserModel(props: BrowserProps) {
-  const m = usePageActions(props);
+function useBrowserModel(tab: BrowserSlotTab) {
+  const m = usePageActions(tab);
   const device = useDevice(m);
   const lib = useLibrary(m.tab);
   const controls = useWebProfile(m.tab);
@@ -150,12 +143,12 @@ function useBrowserModel(props: BrowserProps) {
     m.go(url, newTab, mode);
   }
   function annotate() {
-    if (m.tab?.failure && !annotation) return;
+    if (m.tab.failure && !annotation) return;
     panel(null);
     void m.dispatch({
       kind: "browser.setAnnotationMode",
       enabled: !annotation,
-      tabId: m.tab?.tabId,
+      tabId: m.tab.tabId,
     });
   }
   function toggleDevice() {
@@ -221,14 +214,13 @@ function runShortcut(m: BrowserModel, key: string, shift: boolean) {
 }
 
 function handleKey(m: BrowserModel, key: string, shift: boolean) {
-  if (!m.tab && key !== "l") return false;
   if (m.panel && key !== "l") return false;
   if (m.annotation && key !== ".") return false;
   return runShortcut(m, key, shift);
 }
 
-export function useBrowserSurface(props: BrowserProps) {
-  const m = useBrowserModel(props);
+export function useBrowserSurface(tab: BrowserSlotTab) {
+  const m = useBrowserModel(tab);
   const keys = useToolKeys((event) => {
     if (event.altKey || !(event.ctrlKey || event.metaKey)) return false;
     if (event.code === "Period") return handleKey(m, ".", event.shiftKey);
@@ -237,8 +229,7 @@ export function useBrowserSurface(props: BrowserProps) {
   const native = (event: Event) => {
     if (!(event instanceof CustomEvent)) return;
     const data = event.detail;
-    if (data?.type === "shortcut" && data.tabId === m.tab?.tabId)
-      handleKey(m, data.key, data.shift);
+    if (data?.type === "shortcut" && data.tabId === m.tab.tabId) handleKey(m, data.key, data.shift);
   };
   const attach = (node: HTMLDivElement | null) => {
     if (!node) return;

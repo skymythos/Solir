@@ -1,12 +1,12 @@
 import { BrowserComposer } from "./BrowserComposer";
-import { BrowserEmptyState } from "./BrowserEmptyState";
 import { BrowserManagement, ProfileNotice } from "./BrowserManagement";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 import { Bot, ShieldAlert } from "lucide-react";
-import { isBoundResource, type BrowserPartitionMode } from "@solir/stave";
+import { isBoundResource, type BrowserSlotTab } from "@solir/stave";
 import { useI18n } from "../../../i18n";
 import { useDispatch, useSlice } from "../../../primitives/StaveContext";
 import { Badge } from "../../ui/badge";
+import { WorkbenchNewTabView } from "../WorkbenchNewTabView";
 import { BrowserFailurePage } from "./BrowserFailurePage";
 import { BrowserAnnotationEditor } from "./BrowserAnnotationTray";
 import { BrowserCookieDialog } from "./BrowserCookieDialog";
@@ -17,7 +17,7 @@ import { BrowserAnnotationTools } from "./BrowserAnnotationTools";
 import { DeviceHandles } from "./DeviceHandles";
 import { useTabMenu } from "../../ui/useTabMenu";
 import { DeviceToolbar } from "./DeviceToolbar";
-import { useBrowserSurface, type BrowserSurface, type BrowserProps } from "./useBrowserSurface";
+import { useBrowserSurface, type BrowserSurface } from "./useBrowserSurface";
 import { BrowserAddressBar, BrowserFind } from "./BrowserSlotToolbar";
 
 function annotationScale(m: BrowserSurface) {
@@ -160,7 +160,9 @@ export function EmbeddedBrowserSlotView() {
     if (!id || !isBoundResource(s, "browser", id)) return null;
     return s.browserTabs.find((tab) => tab.tabId === id) ?? null;
   });
-  const workspaceTab = useSlice((s) => s.activeWorkspaceTabId);
+  const workspaceTab = useSlice((s) =>
+    s.workspaceTabs.find((tab) => tab.id === s.activeWorkspaceTabId)
+  );
 
   if (!browserAvailable) {
     return (
@@ -170,14 +172,19 @@ export function EmbeddedBrowserSlotView() {
     );
   }
 
-  if (activeBrowserTabId && !activeTab)
-    return <output className="m-auto text-sm text-muted-foreground">{t("browser.expired")}</output>;
-  return <BrowserContent key={activeTab?.tabId ?? workspaceTab} tab={activeTab} />;
+  if (activeTab) return <BrowserContent key={activeTab.tabId} tab={activeTab} />;
+  if (
+    !activeBrowserTabId &&
+    workspaceTab?.kind === "browser" &&
+    !workspaceTab.targetId &&
+    !workspaceTab.initialUrl
+  )
+    return <WorkbenchNewTabView tab={workspaceTab} />;
+  return <output className="m-auto text-sm text-muted-foreground">{t("browser.expired")}</output>;
 }
 
-function BrowserContent({ tab }: Pick<BrowserProps, "tab">) {
-  const [preferred, setPreferred] = useState<BrowserPartitionMode>("sandbox_preview");
-  const m = useBrowserSurface({ tab, preferred });
+function BrowserContent({ tab }: { tab: BrowserSlotTab }) {
+  const m = useBrowserSurface(tab);
   return (
     <div
       ref={m.attach}
@@ -190,14 +197,7 @@ function BrowserContent({ tab }: Pick<BrowserProps, "tab">) {
         <>
           <DeviceToolbar m={m} />
           <BrowserFind m={m} />
-          {!tab && (
-            <BrowserEmptyState
-              mode={preferred}
-              onChange={setPreferred}
-              onFocusAddress={() => m.address.current?.focus()}
-            />
-          )}
-          {tab && <BrowserViewportSlot m={m} />}
+          <BrowserViewportSlot m={m} />
         </>
       )}
       <BrowserComposer m={m} />

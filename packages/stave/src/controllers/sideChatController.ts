@@ -8,7 +8,7 @@ import { sideChatStore } from "../state/sideChatView";
 import { acceptsComposerSelection } from "../state/cliSelection";
 import type { StaveState } from "../state/types";
 import type { WorkspaceTabDescriptor } from "../types/workspace";
-import { upsertWorkspaceTabLocal } from "../state/workspaceTabs";
+import { isWorkspaceLauncher, upsertWorkspaceTabLocal } from "../state/workspaceTabs";
 import { handleSessionSteer } from "./followUpController";
 import { createBranch } from "./sessionBranch";
 import { clearSentDraft, composerMcps } from "./sendDraft";
@@ -31,7 +31,8 @@ export function canStartSideChat(s: StaveState) {
 }
 
 function canReplace(tab?: WorkspaceTabDescriptor) {
-  return tab && ["newtab", "sidechat"].includes(tab.kind) && tab.sideStatus !== "opening";
+  if (tab?.kind === "sidechat") return tab.sideStatus !== "opening";
+  return isWorkspaceLauncher(tab);
 }
 function nextTab(state: StaveState, replace?: WorkspaceTabDescriptor) {
   return {

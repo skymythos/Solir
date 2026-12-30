@@ -1,3 +1,4 @@
+import { useProfileCopy } from "./BrowserProfileMenu";
 import { ManagementItems } from "./BrowserManagement";
 import {
   MessagesSquare,
@@ -128,13 +129,7 @@ function ProfileItems({ m }: { m: BrowserSurface }) {
   const { t } = useI18n();
   const dispatch = useDispatch();
   const tab = m.tab;
-  if (!tab) return null;
-  let label = t("browser.modeUser");
-  let mode: BrowserSurface["mode"] = "user";
-  if (tab.mode === "user") {
-    label = t("browser.modePreview");
-    mode = "sandbox_preview";
-  }
+  const copy = useProfileCopy(m);
   return (
     <>
       <DropdownMenuSeparator />
@@ -158,8 +153,8 @@ function ProfileItems({ m }: { m: BrowserSurface }) {
           )}
         </>
       )}
-      <ToolItem icon={<Shield />} run={() => m.open(tab.url, true, mode)}>
-        {t("browser.modeSwitchAria", { mode: label })}
+      <ToolItem icon={<Shield />} run={copy.open}>
+        {copy.label}
       </ToolItem>
       <DropdownMenuSeparator />
       <ToolItem

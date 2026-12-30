@@ -22,7 +22,6 @@ import {
 } from "@solir/protocol";
 import type { Capabilities, LinkModule, NativeModules } from "@solir/native-spec";
 import { createObjectGraph, type BrowserSlotBridge } from "@solir/stave";
-import { EmbeddedBrowserSlotView } from "../components/workbench/browser/EmbeddedBrowserSlotView";
 import { ToolBoundary } from "../components/workbench/ToolBoundary";
 import { TerminalTabView } from "../components/workbench/TerminalTabView";
 import { WorkbenchPanel } from "../components/workbench/WorkbenchPanel";
@@ -262,6 +261,43 @@ function makeTestGraph(options: {
   return { graph, killedIds, browserRequests, emitBrowserEvent };
 }
 
+async function browserLauncherFixture() {
+  const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: true });
+  const { graph } = env;
+  const { dispatch } = graph.dispatcher;
+  await dispatch({ kind: "session.bootstrap" });
+  await dispatch({ kind: "session.select", sessionId: "test" });
+  await dispatch({ kind: "ui.toggleWorkbench" });
+  const view = render(
+    <StaveProvider graph={graph}>
+      <WorkbenchPanel />
+    </StaveProvider>
+  );
+  const original = graph.getState().activeWorkspaceTabId;
+  fireEvent.click(await view.findByTestId("solir-newtab-open-browser"));
+  const profile = await view.findByRole("button", { name: "Private Sandbox" });
+  expect(graph.getState().workspaceTabs).toMatchObject([{ id: original, kind: "browser" }]);
+  expect(view.getByTestId("solir-workbench-newtab")).toBeTruthy();
+  expect(view.queryByLabelText("Browser address bar")).toBeNull();
+  const search = view.getByRole("searchbox", { name: "Search files or enter a URL" });
+  return { ...env, view, original, profile, search };
+}
+
+async function persistentBrowserFixture(url = "https://example.com") {
+  const env = await browserLauncherFixture();
+  const { view, search, profile, browserRequests } = env;
+  fireEvent.change(search, { target: { value: url } });
+  fireEvent.keyDown(profile, { key: "ArrowDown" });
+  fireEvent.click(await view.findByText("Standard Dev"));
+  expect(view.getByRole("searchbox")).toBe(view.getByDisplayValue(url));
+  expect(browserRequests.some((r) => r.op === "openTab")).toBe(false);
+  await waitFor(() => expect(document.activeElement).toBe(search));
+  fireEvent.keyDown(search, { key: "Enter" });
+  await view.findByTestId("solir-browser-viewport-slot");
+  expect(browserRequests.filter((r) => r.op === "openTab")).toMatchObject([{ mode: "user" }]);
+  return env;
+}
+
 describe("Workbench Terminal & Embedded Browser UI", () => {
   it("isolates a render failure to one tab and retries without replacing its neighbor", () => {
     const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: true });
@@ -393,66 +429,100 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
     env.graph.dispose();
   });
 
-  it("opens preview tab, submits navigation, reports viewport bounds, and displays agent-active banner", async () => {
-    const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: true });
-    const view = render(
-      <StaveProvider graph={env.graph}>
-        <EmbeddedBrowserSlotView />
-      </StaveProvider>
-    );
-
-    expect(
-      view.getByText(
-        "Keeps sign-ins, cookies, and history. Enables DevTools, downloads, and extensions."
-      )
-    ).toBeTruthy();
-    expect(
-      view.getByText(
-        "Clears site data on close with no history. Blocks downloads, extensions, and DevTools."
-      )
-    ).toBeTruthy();
-    const standardRadio = view.getByRole("radio", { name: /Standard Dev/ }) as HTMLInputElement;
-    const sandboxRadio = view.getByRole("radio", { name: /Private Sandbox/ }) as HTMLInputElement;
-    expect(sandboxRadio.checked).toBe(true);
-    expect(standardRadio.checked).toBe(false);
-    fireEvent.keyDown(sandboxRadio, { key: "ArrowLeft" });
-    expect(standardRadio.checked).toBe(true);
-    expect(document.activeElement).toBe(standardRadio);
-    const address = view.getByLabelText("Browser address bar");
-    fireEvent.click(sandboxRadio);
-    expect(sandboxRadio.checked).toBe(true);
-    expect(document.activeElement).toBe(address);
-    expect(env.browserRequests.some((r) => r.op === "openTab")).toBe(false);
-    fireEvent.focus(address);
-    fireEvent.change(address, { target: { value: "https://example.com" } });
-    fireEvent.submit(address.closest("form") as HTMLFormElement);
-    await waitFor(() => {
-      expect(view.getByTestId("solir-browser-viewport-slot")).toBeTruthy();
+  it("explains both profiles and returns keyboard focus to the launcher before navigation", async () => {
+    const { graph, view, profile, search, browserRequests } = await browserLauncherFixture();
+    fireEvent.keyDown(profile, { key: "ArrowDown" });
+    const preview = await view.findByRole("menuitemradio", {
+      name: /Private Sandbox/,
+      checked: true,
     });
-    expect(env.browserRequests.some((r) => r.op === "openTab" && r.mode === "preview")).toBe(true);
+    const standard = view.getByRole("menuitemradio", { name: /Standard Dev/, checked: false });
+    expect(preview.textContent).toContain(
+      "Clears site data on close with no history. Blocks downloads, extensions, and DevTools."
+    );
+    expect(standard.textContent).toContain(
+      "Keeps sign-ins, cookies, and history. Enables DevTools, downloads, and extensions."
+    );
+    await waitFor(() => expect(document.activeElement).toBe(preview));
+    fireEvent.keyDown(preview, { key: "ArrowDown" });
+    await waitFor(() => expect(document.activeElement).toBe(standard));
+    fireEvent.keyDown(standard, { key: "Enter" });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    expect(view.getByRole("button", { name: "Standard Dev" })).toBeTruthy();
+    expect(browserRequests.some((request) => request.op === "openTab")).toBe(false);
+    cleanup();
+    graph.dispose();
+  });
+
+  it("returns to an existing page from an empty browser without opening a duplicate", async () => {
+    const { graph, view, original, browserRequests } = await persistentBrowserFixture();
+    const active = graph.getState().activeBrowserTabId;
+    fireEvent.click(view.getByTestId("solir-workspace-add-tab-btn"));
+    fireEvent.click(await view.findByTestId("solir-newtab-open-browser"));
+    await view.findByRole("button", { name: "Private Sandbox" });
+    const search = view.getByRole("searchbox", { name: "Search files or enter a URL" });
+    fireEvent.change(search, { target: { value: "example.com" } });
+    fireEvent.click(view.getByRole("button", { name: /Switch to tab/ }));
+    await view.findByTestId("solir-browser-viewport-slot");
+    expect(graph.getState().workspaceTabs).toHaveLength(1);
+    expect(graph.getState().activeWorkspaceTabId).toBe(original);
+    expect(graph.getState().activeBrowserTabId).toBe(active);
+    expect(browserRequests.filter((r) => r.op === "openTab")).toHaveLength(1);
+    cleanup();
+    graph.dispose();
+  });
+
+  it("keeps the private badge while editing and opens a standard copy without changing the source", async () => {
+    const { graph, view, search, original, browserRequests } = await browserLauncherFixture();
+    const url = "https://example.com/";
+    fireEvent.change(search, { target: { value: url } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    await view.findByTestId("solir-browser-viewport-slot");
+    const source = graph.getState().activeBrowserTabId;
+    const field = view.getByLabelText("Browser address bar");
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "https://unsubmitted.example/" } });
+    expect(view.getByTestId("solir-browser-preview-badge").textContent).toBe("Private");
+    fireEvent.keyDown(field, { key: "Escape" });
+    fireEvent.click(view.getByRole("button", { name: "Private Sandbox · Site information" }));
+    fireEvent.click(await view.findByRole("button", { name: "Open a copy in Standard Dev" }));
+    await waitFor(() => expect(graph.getState().workspaceTabs).toHaveLength(2));
+    expect(graph.getState().activeWorkspaceTabId).not.toBe(original);
+    expect(graph.getState().browserTabs).toMatchObject([
+      { tabId: source, mode: "sandbox_preview", url },
+      { mode: "user", url },
+    ]);
+    expect(browserRequests.filter((request) => request.op === "openTab")).toMatchObject([
+      { mode: "preview", url },
+      { mode: "user", url },
+    ]);
+    expect(view.queryByTestId("solir-browser-preview-badge")).toBeNull();
+    await graph.dispatcher.dispatch({ kind: "workspaceTab.select", tabId: original });
+    expect(await view.findByTestId("solir-browser-preview-badge")).toBeTruthy();
+    expect(graph.getState().activeBrowserTabId).toBe(source);
+    cleanup();
+    graph.dispose();
+  });
+
+  it("cancels search, opens a preview in place and keeps loaded page controls", async () => {
+    const env = await browserLauncherFixture();
+    const { view, search, original } = env;
+    fireEvent.change(search, { target: { value: "https://cancel.example/" } });
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(view.queryByRole("group", { name: "Search results" })).toBeNull();
+    expect(search).toHaveProperty("value", "");
+    expect(env.browserRequests.some((r) => r.op === "openTab")).toBe(false);
+    const url = "https://example.com/";
+    fireEvent.change(search, { target: { value: url } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    await view.findByTestId("solir-browser-viewport-slot");
+    expect(view.queryByTestId("solir-workbench-newtab")).toBeNull();
+    expect(env.graph.getState().activeWorkspaceTabId).toBe(original);
+    expect(env.browserRequests.filter((r) => r.op === "openTab")).toMatchObject([
+      { mode: "preview", url },
+    ]);
     expect(env.browserRequests.some((r) => r.op === "setBounds")).toBe(true);
     expect(view.queryByTestId("solir-browser-devtools-btn")).toBeNull();
-    const previewBadge = view.getByTestId("solir-browser-preview-badge");
-    expect(previewBadge.textContent).toContain("Private");
-    fireEvent.click(previewBadge);
-    fireEvent.click(await view.findByRole("button", { name: "Open a copy in Standard Dev" }));
-    await waitFor(() => {
-      expect(
-        env.browserRequests.some(
-          (r) => r.op === "openTab" && r.mode === "user" && r.url === "https://example.com"
-        )
-      ).toBe(true);
-    });
-    expect(view.queryByTestId("solir-browser-preview-badge")).toBeNull();
-    const previewTab = env.graph.getState().browserTabs.find((t) => t.mode === "sandbox_preview");
-    if (!previewTab) throw new Error("Expected sandbox preview tab");
-    await env.graph.dispatcher.dispatch({
-      kind: "browser.activateTab",
-      tabId: previewTab.tabId,
-    });
-    await waitFor(() => {
-      expect(view.getByTestId("solir-browser-preview-badge")).toBeTruthy();
-    });
 
     const urlInput = view.getByLabelText("Browser address bar");
     fireEvent.focus(urlInput);
@@ -479,21 +549,8 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
   });
 
   it("previews a matching visit, preserves the address draft and forgets a single visit without navigation", async () => {
-    const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: true });
-    const { graph } = env;
-    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
-    await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "test" });
-    const view = render(
-      <StaveProvider graph={graph}>
-        <EmbeddedBrowserSlotView />
-      </StaveProvider>
-    );
-    fireEvent.click(view.getByText("Standard Dev"));
-    const address = view.getByLabelText("Browser address bar");
-    fireEvent.focus(address);
-    fireEvent.change(address, { target: { value: "https://example.org/" } });
-    fireEvent.submit(address.closest("form") as HTMLFormElement);
-    await view.findByTestId("solir-browser-viewport-slot");
+    const env = await persistentBrowserFixture("https://example.org/");
+    const { graph, view } = env;
     const visit = "https://docs.example.org/tutorial";
     const current = "https://example.org/";
     for (const url of [visit + "?q=private#details", current]) {
@@ -540,25 +597,8 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
   });
 
   it("supports sending annotations from the browser tray and importing cookies", async () => {
-    const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: true });
-    await env.graph.dispatcher.dispatch({ kind: "session.bootstrap" });
-    await env.graph.dispatcher.dispatch({ kind: "session.select", sessionId: "test" });
-    const view = render(
-      <StaveProvider graph={env.graph}>
-        <EmbeddedBrowserSlotView />
-      </StaveProvider>
-    );
-
-    fireEvent.click(view.getByText("Standard Dev"));
-    expect(env.browserRequests.some((r) => r.op === "openTab")).toBe(false);
-    const address = view.getByLabelText("Browser address bar");
-    fireEvent.focus(address);
-    fireEvent.change(address, { target: { value: "https://example.com" } });
-    fireEvent.submit(address.closest("form") as HTMLFormElement);
-    await waitFor(() => {
-      expect(view.getByTestId("solir-browser-viewport-slot")).toBeTruthy();
-    });
-
+    const env = await persistentBrowserFixture();
+    const { view } = env;
     fireEvent.click(view.getByTestId("solir-browser-devtools-btn"));
     await waitFor(() => {
       expect(
@@ -643,21 +683,8 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
 });
 
 async function browserProfileFixture(url = "https://example.com") {
-  const env = makeTestGraph({ supportsLocalPty: true, withBrowserBridge: true });
-  const { graph } = env;
-  await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
-  await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "test" });
-  const view = render(
-    <StaveProvider graph={graph}>
-      <EmbeddedBrowserSlotView />
-    </StaveProvider>
-  );
-  fireEvent.click(view.getByText("Standard Dev"));
-  const address = view.getByLabelText("Browser address bar");
-  fireEvent.focus(address);
-  fireEvent.change(address, { target: { value: url } });
-  fireEvent.submit(address.closest("form") as HTMLFormElement);
-  await view.findByTestId("solir-browser-viewport-slot");
+  const env = await persistentBrowserFixture(url);
+  const { graph, view } = env;
   const tabId = graph.getState().activeBrowserTabId;
   if (!tabId) throw new Error("Expected active browser");
   await waitFor(() =>
