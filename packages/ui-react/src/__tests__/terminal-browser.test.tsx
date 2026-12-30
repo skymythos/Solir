@@ -401,9 +401,28 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
       </StaveProvider>
     );
 
-    fireEvent.click(view.getByText("Ephemeral Sandbox Preview"));
-    expect(env.browserRequests.some((r) => r.op === "openTab")).toBe(false);
+    expect(
+      view.getByText(
+        "Keeps sign-ins, cookies, and history. Enables DevTools, downloads, and extensions."
+      )
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        "Clears site data on close with no history. Blocks downloads, extensions, and DevTools."
+      )
+    ).toBeTruthy();
+    const standardRadio = view.getByRole("radio", { name: /Standard Dev/ }) as HTMLInputElement;
+    const sandboxRadio = view.getByRole("radio", { name: /Private Sandbox/ }) as HTMLInputElement;
+    expect(sandboxRadio.checked).toBe(true);
+    expect(standardRadio.checked).toBe(false);
+    fireEvent.keyDown(sandboxRadio, { key: "ArrowLeft" });
+    expect(standardRadio.checked).toBe(true);
+    expect(document.activeElement).toBe(standardRadio);
     const address = view.getByLabelText("Browser address bar");
+    fireEvent.click(sandboxRadio);
+    expect(sandboxRadio.checked).toBe(true);
+    expect(document.activeElement).toBe(address);
+    expect(env.browserRequests.some((r) => r.op === "openTab")).toBe(false);
     fireEvent.focus(address);
     fireEvent.change(address, { target: { value: "https://example.com" } });
     fireEvent.submit(address.closest("form") as HTMLFormElement);
@@ -413,6 +432,27 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
     expect(env.browserRequests.some((r) => r.op === "openTab" && r.mode === "preview")).toBe(true);
     expect(env.browserRequests.some((r) => r.op === "setBounds")).toBe(true);
     expect(view.queryByTestId("solir-browser-devtools-btn")).toBeNull();
+    const previewBadge = view.getByTestId("solir-browser-preview-badge");
+    expect(previewBadge.textContent).toContain("Private");
+    fireEvent.click(previewBadge);
+    fireEvent.click(await view.findByRole("button", { name: "Open a copy in Standard Dev" }));
+    await waitFor(() => {
+      expect(
+        env.browserRequests.some(
+          (r) => r.op === "openTab" && r.mode === "user" && r.url === "https://example.com"
+        )
+      ).toBe(true);
+    });
+    expect(view.queryByTestId("solir-browser-preview-badge")).toBeNull();
+    const previewTab = env.graph.getState().browserTabs.find((t) => t.mode === "sandbox_preview");
+    if (!previewTab) throw new Error("Expected sandbox preview tab");
+    await env.graph.dispatcher.dispatch({
+      kind: "browser.activateTab",
+      tabId: previewTab.tabId,
+    });
+    await waitFor(() => {
+      expect(view.getByTestId("solir-browser-preview-badge")).toBeTruthy();
+    });
 
     const urlInput = view.getByLabelText("Browser address bar");
     fireEvent.focus(urlInput);
@@ -448,7 +488,7 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
         <EmbeddedBrowserSlotView />
       </StaveProvider>
     );
-    fireEvent.click(view.getByText("Persistent Dev Profile"));
+    fireEvent.click(view.getByText("Standard Dev"));
     const address = view.getByLabelText("Browser address bar");
     fireEvent.focus(address);
     fireEvent.change(address, { target: { value: "https://example.org/" } });
@@ -509,7 +549,7 @@ describe("Workbench Terminal & Embedded Browser UI", () => {
       </StaveProvider>
     );
 
-    fireEvent.click(view.getByText("Persistent Dev Profile"));
+    fireEvent.click(view.getByText("Standard Dev"));
     expect(env.browserRequests.some((r) => r.op === "openTab")).toBe(false);
     const address = view.getByLabelText("Browser address bar");
     fireEvent.focus(address);
@@ -612,7 +652,7 @@ async function browserProfileFixture(url = "https://example.com") {
       <EmbeddedBrowserSlotView />
     </StaveProvider>
   );
-  fireEvent.click(view.getByText("Persistent Dev Profile"));
+  fireEvent.click(view.getByText("Standard Dev"));
   const address = view.getByLabelText("Browser address bar");
   fireEvent.focus(address);
   fireEvent.change(address, { target: { value: url } });

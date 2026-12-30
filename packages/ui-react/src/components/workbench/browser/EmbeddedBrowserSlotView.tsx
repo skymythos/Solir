@@ -1,12 +1,12 @@
 import { BrowserComposer } from "./BrowserComposer";
+import { BrowserEmptyState } from "./BrowserEmptyState";
 import { BrowserManagement, ProfileNotice } from "./BrowserManagement";
 import { useCallback, useRef, useState } from "react";
-import { Bot, Globe, ShieldAlert } from "lucide-react";
+import { Bot, ShieldAlert } from "lucide-react";
 import { isBoundResource, type BrowserPartitionMode } from "@solir/stave";
 import { useI18n } from "../../../i18n";
 import { useDispatch, useSlice } from "../../../primitives/StaveContext";
 import { Badge } from "../../ui/badge";
-import { Button } from "../../ui/button";
 import { BrowserFailurePage } from "./BrowserFailurePage";
 import { BrowserAnnotationEditor } from "./BrowserAnnotationTray";
 import { BrowserCookieDialog } from "./BrowserCookieDialog";
@@ -19,47 +19,6 @@ import { useTabMenu } from "../../ui/useTabMenu";
 import { DeviceToolbar } from "./DeviceToolbar";
 import { useBrowserSurface, type BrowserSurface, type BrowserProps } from "./useBrowserSurface";
 import { BrowserAddressBar, BrowserFind } from "./BrowserSlotToolbar";
-
-function BrowserEmptyState({
-  mode,
-  onChange,
-}: {
-  mode: BrowserPartitionMode;
-  onChange: (mode: BrowserPartitionMode) => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3.5 bg-card p-6 text-center">
-      <Globe className="size-7 text-foreground/25" />
-      <div className="space-y-1">
-        <div className="text-[13.5px] font-medium text-foreground">{t("browser.emptyTitle")}</div>
-        <p className="max-w-xs text-[12px] leading-relaxed text-muted-foreground">
-          {t("browser.emptyDesc")}
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <Button
-          size="sm"
-          variant="outline"
-          aria-pressed={mode === "user"}
-          onClick={() => onChange("user")}
-          className="aria-pressed:bg-secondary"
-        >
-          {t("browser.modeUser")}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          aria-pressed={mode === "sandbox_preview"}
-          onClick={() => onChange("sandbox_preview")}
-          className="aria-pressed:bg-secondary"
-        >
-          {t("browser.modePreview")}
-        </Button>
-      </div>
-    </div>
-  );
-}
 
 function annotationScale(m: BrowserSurface) {
   const { enabled, frame } = m.device;
@@ -231,7 +190,13 @@ function BrowserContent({ tab }: Pick<BrowserProps, "tab">) {
         <>
           <DeviceToolbar m={m} />
           <BrowserFind m={m} />
-          {!tab && <BrowserEmptyState mode={preferred} onChange={setPreferred} />}
+          {!tab && (
+            <BrowserEmptyState
+              mode={preferred}
+              onChange={setPreferred}
+              onFocusAddress={() => m.address.current?.focus()}
+            />
+          )}
           {tab && <BrowserViewportSlot m={m} />}
         </>
       )}
