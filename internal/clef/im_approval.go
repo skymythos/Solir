@@ -187,7 +187,7 @@ func (g *Gateway) resolveApprovalFromIM(ev plugins.IMCardActionEvent) error {
 	locale := g.locale
 	g.stateMu.RUnlock()
 	noticeText := formatIMApprovalDecisionNotice(locale, ev.Decision, ev.Actor, updated.Channel, ev.Comment)
-	g.deliverApprovalWaiter(ev.TargetID, approvalWaitResult{
+	g.approvalWaiters.Deliver(ev.TargetID, approvalWaitResult{
 		reply: &clefpb.ApprovalReply{
 			ApprovalId: ev.TargetID,
 			GrantScope: updated.GetGrantScope(),

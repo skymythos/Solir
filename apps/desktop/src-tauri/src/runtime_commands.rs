@@ -67,7 +67,7 @@ pub(super) fn get_desktop_runtime_info(
         "linux"
     };
     RuntimeInfoResponse {
-        solird_url: state.sidecar.socket_path.clone(),
+        solird_url: state.sidecar.socket_path(),
         target_os: target_os.to_string(),
         transport: "unix-socket / iroh-pqc".to_string(),
         pqc_handshake: "X25519+ML-KEM-1024".to_string(),

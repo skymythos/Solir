@@ -218,13 +218,7 @@ func peerCanReceivePTYOutput(peer PeerContext, profile sandbox.PtyProfile) bool 
 }
 
 func (g *Gateway) snapshotPeers() []*peerConn {
-	g.peersMu.RLock()
-	defer g.peersMu.RUnlock()
-	out := make([]*peerConn, 0, len(g.peers))
-	for p := range g.peers {
-		out = append(out, p)
-	}
-	return out
+	return g.peers.Snapshot()
 }
 
 func requirePTYUser(conn *peerConn, detail string) error {

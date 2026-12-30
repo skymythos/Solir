@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { parseProcessProbe } from "./cua-runtime-checks.mjs";
 import { FOLLOW_UP, WORKER_TITLE } from "./cua-fixtures.mjs";
 import { fixtureLink, loadedPage } from "./cua-journeys-browser.mjs";
 import { findElement } from "./cua-ax-helpers.mjs";
@@ -211,4 +212,16 @@ test("an embedded navigation needs a fresh loopback request and matching rendere
   assert.equal(loadedPage([address, title], fixture, 0), false);
   assert.equal(loadedPage([title, reload], fixture, 0), false);
   assert.equal(loadedPage([address, title, reload], fixture, 0), true);
+});
+
+test("JXA accessory policy accepts only the exact numeric or string enum", () => {
+  const probe = { identifier: "ai.solir.desktop.cua", active: false, front: 12 };
+  const read = (patch) => parseProcessProbe(JSON.stringify({ ...probe, ...patch }), 34);
+  assert.equal(read({ policy: "1" }), 12);
+  assert.equal(read({ policy: 1 }), 12);
+  for (const policy of [null, true, "01", "1 ", "0", "2", [1]]) {
+    assert.throws(() => read({ policy }), /background isolation/);
+  }
+  assert.throws(() => read({ policy: "1", active: true }), /background isolation/);
+  assert.throws(() => read({ policy: "1", identifier: "other" }), /background isolation/);
 });

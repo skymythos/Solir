@@ -10,12 +10,10 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
-	"github.com/SkyMythos-ai/skybot/internal/identifier"
+
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
-
-const maxBlockSuffixBytes = 32
 
 const maxRateLimitFailoverRetries = 3
 
@@ -195,12 +193,5 @@ func resolveRateLimitResetUnix(nowUnix int64, rl *adapters.RateLimitError, defau
 }
 
 func sanitizeCodexBlockSuffix(raw string, seq int) string {
-	cleaned := identifier.Segment(strings.TrimSpace(raw), '_')
-	if cleaned == "" {
-		return fmt.Sprintf("%d", seq)
-	}
-	if len(cleaned) > maxBlockSuffixBytes {
-		return cleaned[:maxBlockSuffixBytes]
-	}
-	return cleaned
+	return projection.BlockSuffix(raw, seq)
 }

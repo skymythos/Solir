@@ -10,12 +10,13 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
+	"github.com/SkyMythos-ai/skybot/internal/clef/rejoin"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
 const (
-	maxInlineStreamBytes    = 48 * 1024
+	maxInlineStreamBytes    = rejoin.MaxInlineStreamBytes
 	inlineTruncationNotice  = "\n... [output truncated for inline display]"
 	defaultFinalAnswerPhase = "final_answer"
 )

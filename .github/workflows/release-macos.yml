@@ -6,6 +6,14 @@ on:
       - published
   workflow_dispatch:
     inputs:
+      stable:
+        description: Stage signed stable assets on the matching release/desktop-vX.Y.Z branch
+        type: boolean
+        default: false
+      notes:
+        description: Plain text release highlights
+        type: string
+        required: false
       version:
         description: Optional version override (defaults to apps/desktop/src-tauri/tauri.conf.json)
         type: string
@@ -21,6 +29,7 @@ permissions:
 
 jobs:
   verify:
+    if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease
     uses: ./.github/workflows/deep-audit.yml
     with:
       release: true
@@ -40,6 +49,8 @@ jobs:
             label: Intel (x86_64)
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    env:
+      STABLE_UPDATES: ${{ github.event_name == 'workflow_dispatch' && inputs.stable }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -74,6 +85,7 @@ jobs:
       - name: Resolve release version
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
+          CHANNEL_ENABLED: ${{ vars.SOLIR_DESKTOP_UPDATES }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           if [[ "${GITHUB_EVENT_NAME}" == "release" ]] && [[ -n "${RELEASE_TAG:-}" ]]; then
@@ -86,6 +98,12 @@ jobs:
           fi
           APP_VERSION="${RAW_VERSION#v}"
           [[ "$APP_VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || exit 1
+          if [[ "$STABLE_UPDATES" == "true" ]]; then
+            [[ "$CHANNEL_ENABLED" == "true" && "$GITHUB_REPOSITORY" == "skymythos/Solir" ]]
+            [[ "$GITHUB_REF" == "refs/heads/release/desktop-v$APP_VERSION" ]]
+            [[ "$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)" == "$APP_VERSION" ]]
+            [[ "$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "solir-desktop-shell") | .version')" == "$APP_VERSION" ]]
+          fi
           echo "SOLIR_APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
           echo "SOLIR_BUILD_NUMBER=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 
@@ -140,13 +158,28 @@ jobs:
           echo "CUA_DRIVER_BIN=$CUA_DIR/cua-driver" >> "$GITHUB_ENV"
           echo "SOLIR_REQUIRE_CUA_DRIVER=1" >> "$GITHUB_ENV"
 
+      - name: Prepare stable desktop signing tools
+        if: env.STABLE_UPDATES == 'true'
+        run: |
+          python3 scripts/desktop-release-test.py
+          cargo install tauri-cli --locked --version '=2.13.0'
+
       - name: Package macOS DMG
         env:
           SOLIR_ARCH: ${{ matrix.arch }}
+          UPDATE_KEYS: ${{ vars.SOLIR_DESKTOP_UPDATE_KEYS }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
+          if [[ "$STABLE_UPDATES" == "true" ]]; then
+            [[ "$SOLIR_HAS_SIGNING_CERT" == "1" && -n "$APPLE_ID" && -n "$APPLE_TEAM_ID" && -n "$APPLE_APP_PASSWORD" ]]
+            [[ "$SOLIR_APP_VERSION" =~ ^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){2}$ ]]
+            jq -e '.tauri and .hybrid.ed25519Pk and .hybrid.mlDsa87Pk' <<< "$UPDATE_KEYS" > /dev/null
+            export SOLIR_DESKTOP_UPDATE_KEYS="$UPDATE_KEYS"
+            export SOLIR_DESKTOP_UPDATE_CHANNEL="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/"
+            export TAURI_CONFIG="{\"version\":\"$SOLIR_APP_VERSION\"}"
+          fi
           if [[ "${SOLIR_HAS_SIGNING_CERT:-0}" == "1" ]] && [[ -n "${APPLE_ID:-}" ]] && [[ -n "${APPLE_TEAM_ID:-}" ]] && [[ -n "${APPLE_APP_PASSWORD:-}" ]]; then
             bash scripts/package-solir-dmg.sh --arch "${{ matrix.arch }}" --notarize
           else
@@ -164,6 +197,45 @@ jobs:
             lipo "dist/Solir.app/Contents/MacOS/$binary" -verify_arch "${{ matrix.arch }}"
           done
           codesign --verify --strict --deep dist/Solir.app
+
+      - name: Sign stable desktop update
+        if: env.STABLE_UPDATES == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ARCH: ${{ matrix.arch }}
+          NOTES: ${{ inputs.notes }}
+          SOURCES: ${{ vars.SOLIR_DESKTOP_UPDATE_SOURCES }}
+          SOLIR_DESKTOP_UPDATE_KEYS: ${{ vars.SOLIR_DESKTOP_UPDATE_KEYS }}
+          UPDATER_KEY: ${{ secrets.SOLIR_TAURI_SIGNING_PRIVATE_KEY }}
+          UPDATER_SEEDS: ${{ secrets.SOLIR_UPDATE_SEEDS_BASE64 }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.SOLIR_TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          [[ -n "$UPDATER_KEY" && -n "$UPDATER_SEEDS" && -n "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]]
+          TAG="v$SOLIR_APP_VERSION"
+          umask 077
+          private="$(mktemp -d "$RUNNER_TEMP/update-signing.XXXXXX")"
+          trap 'rm -f "$private/key" "$private/seeds"; rmdir "$private"' EXIT
+          printf '%s' "$UPDATER_KEY" > "$private/key"
+          printf '%s' "$UPDATER_SEEDS" | base64 --decode > "$private/seeds"
+          unset UPDATER_KEY UPDATER_SEEDS
+          sources="$(jq -ce --arg arch "$ARCH" '.[$arch] | select(type == "array")' <<< "$SOURCES")"
+          xcrun stapler staple dist/Solir.app
+          xcrun stapler validate dist/Solir.app
+          spctl --assess --type execute --verbose=2 dist/Solir.app
+          codesign --verify --deep --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\"" dist/Solir.app
+          python3 scripts/desktop-release.py --app dist/Solir.app --arch "$ARCH" \
+            --version "$SOLIR_APP_VERSION" --out dist/updates \
+            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/" \
+            --sources="$sources" --notes="$NOTES" \
+            --key-file "$private/key" --seeds-file "$private/seeds"
+
+      - name: Upload signed desktop update
+        if: env.STABLE_UPDATES == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: solir-macos-updates-${{ matrix.arch }}
+          path: dist/updates/
+          if-no-files-found: error
 
       - name: Clean up temporary signing keychain
         if: always()
@@ -185,7 +257,7 @@ jobs:
   publish-release:
     name: Publish Release Assets
     needs: build-macos
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' && github.event.release.prerelease
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -221,7 +293,7 @@ jobs:
   notify-website:
     name: Refresh Solir downloads on SkyMythos
     needs: publish-release
-    if: github.repository == 'skymythos/Solir' && github.event_name == 'release'
+    if: always() && github.repository == 'skymythos/Solir' && github.event_name == 'release' && (!github.event.release.prerelease || needs.publish-release.result == 'success')
     permissions: {}
     uses: ./.github/workflows/notify-website.yml
     with:

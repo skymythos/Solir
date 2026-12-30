@@ -296,6 +296,11 @@ func (g *Gateway) withCoordinatorClaims(handle func(http.ResponseWriter, *http.R
 			http.Error(w, errMsg, statusCode)
 			return
 		}
+		if !g.asyncWG.Begin() {
+			http.Error(w, errRuntimeDraining.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		defer g.asyncWG.End()
 		handle(w, r, claims)
 	}
 }

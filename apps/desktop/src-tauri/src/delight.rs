@@ -428,6 +428,15 @@ pub fn answer_close(
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn can_update(app: &AppHandle) -> bool {
+    let state = app.state::<DelightState>();
+    let Ok(work) = state.work.lock() else {
+        return false;
+    };
+    !work.quitting && work.pending.is_none() && work.ptys == 0 && work.dirty.is_empty()
+}
+
 pub fn guard_exit(app: &AppHandle) -> bool {
     needs_confirmation(app, "main", Action::Quit)
 }

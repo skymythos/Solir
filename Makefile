@@ -136,6 +136,7 @@ check-lean:
 model-clef: check-tlc check-lean
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers auto -cleanup -config formal/clef/ClefSync.cfg formal/clef/ClefSync.tla
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers 2 -cleanup -config formal/clef/RunLifecycle.cfg formal/clef/RunLifecycle.tla
+	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers 2 -cleanup -config formal/clef/DesktopUpdate.cfg formal/clef/DesktopUpdate.tla
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers 2 -cleanup -config formal/clef/ResponseHistory.cfg formal/clef/ResponseHistory.tla
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers 2 -cleanup -config formal/clef/PromptPrediction.cfg formal/clef/PromptPrediction.tla
 	"$(LEAN_BIN)" formal/clef/ClefInvariants.lean

@@ -16,12 +16,7 @@ func (g *Gateway) publishSync(topic clefpb.SyncTopic, op clefpb.SyncDeltaOp, ses
 	if g.cfg.Bus == nil {
 		return
 	}
-	scrubbed := g.scrubber.ScrubProto(msg)
-	raw, err := proto.Marshal(scrubbed)
-	if err != nil {
-		return
-	}
-	g.cfg.Bus.PublishProtoSync(int32(topic), int32(op), sessionID, raw)
+	g.streams.Publish(g.cfg.Bus, topic, op, sessionID, g.scrubber.ScrubProto(msg))
 }
 
 func (g *Gateway) forwardBusEvents(ctx context.Context, conn *peerConn) {
@@ -89,7 +84,7 @@ func (g *Gateway) syncCursor(conn *peerConn, cursor *clefpb.SyncCursor) {
 		g.sendReplayComplete(conn, topic, g.cfg.Bus.PublicationEpoch(), lastSeq, sent)
 		return
 	}
-	snap, err := g.buildBootstrap()
+	snap, err := g.bootstrapForPeer(conn, topic)
 	if err != nil {
 		return
 	}
@@ -99,8 +94,8 @@ func (g *Gateway) syncCursor(conn *peerConn, cursor *clefpb.SyncCursor) {
 	}
 	g.trySendProto(conn, bus.FrameKindSyncSnapshot, &clefpb.SyncSnapshot{
 		Topic:   topic,
-		Epoch:   g.cfg.Bus.PublicationEpoch(),
-		Seq:     g.cfg.Bus.LatestTopicSeq(int32(topic)),
+		Epoch:   snap.GetDaemonEpoch(),
+		Seq:     snap.GetTopicSeqs()[int32(topic)],
 		Payload: raw,
 	})
 	if topic == clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION {

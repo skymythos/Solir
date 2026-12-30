@@ -38,8 +38,8 @@ import {
   applyUsageUpdated,
   updateSessionStreaming,
   applySessionUpdated,
-  runOpen,
 } from "./syncTurnReducers";
+import { runOpen } from "../clef/runProjection";
 import { commitCompletedBlock, reconcileUserBlock } from "./userBlockReconcile";
 
 const logCapacity = 200;
@@ -68,6 +68,7 @@ function nextUnreadForBlock(
 function applyItemStarted(state: StaveState, delta: SyncDelta): Partial<StaveState> {
   const block = mapStreamBlock(fromBinary(StreamBlockSchema, delta.payload));
   assertInv08StateSafety(block);
+  if (block.kind === "text" && state.blocksById[block.id]) return {};
   const existing = state.blockIdsBySession[block.sessionId] ?? [];
   const isNew = !existing.includes(block.id);
   const unreadBySession = nextUnreadForBlock(state, block.sessionId, isNew);
@@ -108,7 +109,7 @@ function applyItemStarted(state: StaveState, delta: SyncDelta): Partial<StaveSta
 function applyItemDelta(state: StaveState, delta: SyncDelta): Partial<StaveState> {
   const item = fromBinary(ItemDeltaSchema, delta.payload);
   const prev = state.blocksById[item.blockId];
-  if (!prev || prev.sessionId !== item.sessionId) return {};
+  if (!prev?.streaming || prev.sessionId !== item.sessionId) return {};
   const run = state.sessions.find((s) => s.id === item.sessionId)?.latestRun;
   if (run && prev.meta?.turnId && (prev.meta.turnId !== run.runId || !runOpen(run.status)))
     return {};
@@ -227,6 +228,6 @@ export const DELTA_REDUCERS: Readonly<Record<number, DeltaReducer>> = {
 function startedBlockPatch(state: StaveState, block: ReturnType<typeof mapStreamBlock>) {
   const run = state.sessions.find((s) => s.id === block.sessionId)?.latestRun;
   if (run && block.meta?.turnId && run.runId !== block.meta.turnId) return null;
-  if (run && !runOpen(run.status)) return {};
+  if (run && !runOpen(run.status)) return null;
   return updateSessionStreaming(state, block.sessionId, true);
 }

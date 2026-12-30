@@ -13,7 +13,7 @@ import (
 )
 
 func (g *Gateway) opBootstrap(_ context.Context, conn *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
-	resp, err := g.buildBootstrap()
+	resp, err := g.bootstrapForPeer(conn, clefpb.SyncTopic_SYNC_TOPIC_SESSIONS)
 	if err != nil {
 		return nil, err
 	}
@@ -21,13 +21,24 @@ func (g *Gateway) opBootstrap(_ context.Context, conn *peerConn, _ *clefpb.RpcRe
 	return resp, nil
 }
 
+func (g *Gateway) bootstrapForPeer(conn *peerConn, topic clefpb.SyncTopic) (*clefpb.BootstrapResponse, error) {
+	if topic != clefpb.SyncTopic_SYNC_TOPIC_SESSIONS || conn == nil || !isLocalIPCTransport(conn.peer.Transport) || conn.peer.DevicePubKeyHex == "" {
+		return g.buildBootstrap()
+	}
+	return g.bootstrapState(true)
+}
+
 func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
+	return g.bootstrapState(false)
+}
+
+func (g *Gateway) bootstrapState(withStreams bool) (*clefpb.BootstrapResponse, error) {
+	daemonPub, epoch, topicSeqs, blocks := g.snapshotBootstrapRuntime(withStreams)
 	mode, locale, prefSeq, sessions, approvals := g.snapshotBootstrapMeta()
 	profiles := g.listProfilesSortedPB()
 	automations := g.listAutomationsSortedPB()
 	sbPB, skillsPB, mcpsPB := g.buildBootstrapSandboxAndDiscovery()
 	rawTools, toolEntries := g.snapshotBootstrapTools()
-	daemonPub, epoch, topicSeqs := g.snapshotBootstrapRuntime()
 
 	return &clefpb.BootstrapResponse{
 		DaemonEpoch:        epoch,
@@ -40,18 +51,19 @@ func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
 			Product: "Solir", Architecture: "Stave x Clef", Transport: "unix-socket / iroh-pqc",
 			Mode: "local-first", PqcHandshake: "X25519+ML-KEM-1024", PqcUpdater: "TUF+Ed25519+ML-DSA-87",
 		},
-		Projects:    g.listProjectsPB(),
-		Sessions:    sessions,
-		Profiles:    profiles,
-		Automations: automations,
-		Tools:       toolEntries,
-		Approvals:   approvals,
-		Clis:        g.buildBootstrapCLIs(rawTools),
-		Skills:      skillsPB,
-		McpServers:  mcpsPB,
-		Maas:        g.maasStatePB(),
-		TopicSeqs:   topicSeqs,
-		Connector:   g.connectorSnapshotPB(),
+		Projects:      g.listProjectsPB(),
+		Sessions:      sessions,
+		Profiles:      profiles,
+		Automations:   automations,
+		Tools:         toolEntries,
+		Approvals:     approvals,
+		Clis:          g.buildBootstrapCLIs(rawTools),
+		Skills:        skillsPB,
+		McpServers:    mcpsPB,
+		Maas:          g.maasStatePB(),
+		TopicSeqs:     topicSeqs,
+		InitialBlocks: blocks,
+		Connector:     g.connectorSnapshotPB(),
 	}, nil
 }
 
@@ -162,16 +174,14 @@ func (g *Gateway) snapshotBootstrapTools() ([]tools.ToolEntry, []*clefpb.ToolEnt
 	return listed.Tools, projection.Tools(listed).GetTools()
 }
 
-func (g *Gateway) snapshotBootstrapRuntime() (string, int64, map[int32]int64) {
+func (g *Gateway) snapshotBootstrapRuntime(withStreams bool) (string, int64, map[int32]int64, []*clefpb.StreamBlock) {
 	daemonPub := ""
 	if g.cfg.Trust != nil {
 		daemonPub = g.cfg.Trust.DaemonPublicKeyHex()
 	}
-	var epoch int64
-	var topicSeqs map[int32]int64
-	if g.cfg.Bus != nil {
-		epoch = g.cfg.Bus.PublicationEpoch()
-		topicSeqs = g.cfg.Bus.TopicSeqSnapshot()
+	if g.cfg.Bus == nil {
+		return daemonPub, 0, nil, nil
 	}
-	return daemonPub, epoch, topicSeqs
+	epoch, seq, blocks := g.streams.Snapshot(g.cfg.Bus, withStreams)
+	return daemonPub, epoch, seq, blocks
 }

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -15,14 +14,6 @@ const (
 	minScrubLength     = 6
 	responseCacheLimit = 512
 )
-
-// PeerContext carries verified transport-level identity for a connected Clef stream.
-type PeerContext struct {
-	Principal       auth.Principal
-	DevicePubKeyHex string
-	Transport       string // "unix-socket" | "named-pipe" | "websocket" | "iroh-p2p"
-	PeerPID         int
-}
 
 // SecretScrubber masks known secret values before bytes leave solird or hit disk logs.
 type SecretScrubber struct {

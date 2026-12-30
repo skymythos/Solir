@@ -80,9 +80,7 @@ func (g *Gateway) requestBatchApproval(ctx context.Context, v *verificationRun, 
 }
 
 func (g *Gateway) localVerificationPeer() *peerConn {
-	g.peersMu.RLock()
-	defer g.peersMu.RUnlock()
-	for p := range g.peers {
+	for _, p := range g.snapshotPeers() {
 		if isLocalIPCTransport(p.peer.Transport) {
 			return p
 		}

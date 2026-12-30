@@ -38,6 +38,14 @@ function compatibleSource(extension, source) {
 }
 
 const boundaries = new Map([
+  ["apps/desktop/src-tauri/src/native_wait.rs:host_reply", ["recv_timeout"]],
+  ["apps/desktop/src-tauri/src/native_wait.rs:host_connection", ["set_write_timeout"]],
+  ["apps/desktop/src-tauri/src/native_wait.rs:host_handshake", ["set_read_timeout"]],
+  ["apps/desktop/src-tauri/src/native_wait.rs:poll_host", ["park_timeout"]],
+  ["apps/desktop/src-tauri/src/native_wait.rs:next_drain_probe", ["park_timeout"]],
+  ["apps/desktop/src-tauri/src/native_wait.rs:next_update_check", ["sleep"]],
+  ["apps/desktop/src-tauri/src/native_wait.rs:update_client", ["connect_timeout"]],
+  ["apps/desktop/src-tauri/src/native_wait.rs:request", ["timeout"]],
   ["apps/desktop/src-tauri/src/native_wait.rs:receive", ["recv_timeout"]],
   ["apps/desktop/src-tauri/src/native_wait.rs:transcript", ["recv_timeout"]],
   ["apps/desktop/src-tauri/src/native_wait.rs:observe", ["park_timeout"]],

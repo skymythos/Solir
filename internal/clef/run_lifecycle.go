@@ -149,6 +149,10 @@ func (g *Gateway) restoreLocalRuns() {
 }
 
 func (g *Gateway) reserveRun(parent context.Context, id string, in *clefpb.SendPromptRequest) (context.Context, error) {
+	if !g.asyncWG.Begin() {
+		return nil, errRuntimeDraining
+	}
+	defer g.asyncWG.End()
 	sid := in.SessionId
 	fact := g.acceptedFact(id, in)
 	g.runStateMu.Lock()

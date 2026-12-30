@@ -1,4 +1,5 @@
-import { restoreRuns } from "./syncTurnReducers";
+import { restoreRuns } from "../clef/runProjection";
+import { parseSessionSnapshot, restoreStreamBlocks } from "../clef/streamSnapshot";
 import { availableSession } from "../state/projectSessions";
 import {
   BootstrapResponseSchema,
@@ -12,7 +13,6 @@ import {
   type SyncSnapshot,
 } from "@solir/protocol";
 import type { ClefClient } from "../clef/client";
-import { parseBootstrapState } from "../clef/bootstrapMapper";
 import type { StaveStoreApi } from "../state/types";
 export { updateSessionStreaming } from "./syncReducers";
 import {
@@ -41,6 +41,19 @@ export class SyncCoordinator {
 
   attachClef(clef: ClefClient): void {
     this.clef = clef;
+  }
+
+  async withBootstrapBarrier(load: () => Promise<void>): Promise<void> {
+    const topic = SyncTopic.SESSIONS;
+    if (this.barrierByTopic.has(topic)) return load();
+    const queue: SyncDelta[] = [];
+    this.barrierByTopic.set(topic, queue);
+    try {
+      await load();
+    } finally {
+      if (!this.resyncInFlight.has(topic) && this.barrierByTopic.get(topic) === queue)
+        this.barrierByTopic.delete(topic);
+    }
   }
 
   async beginSyncHello(topics: readonly SyncTopic[] = ALL_SYNC_TOPICS): Promise<void> {
@@ -81,17 +94,19 @@ export class SyncCoordinator {
     const snapEpoch = Number(snapshot.epoch);
     const snapSeq = Number(snapshot.seq);
     const topic = snapshot.topic;
-    applyBootstrapSnapshotToStore(this.store, snapshot);
+    const cursor = this.store.getState().topicCursors[topic];
+    if (
+      cursor &&
+      (snapEpoch < cursor.epoch || (snapEpoch === cursor.epoch && snapSeq < cursor.seq))
+    )
+      return;
     const buffered = this.barrierByTopic.get(topic) ?? [];
     this.barrierByTopic.delete(topic);
     this.resyncInFlight.delete(topic);
-    this.store.setState((s) => ({
-      replayPendingByTopic: clearTopicPending(s.replayPendingByTopic, topic),
-      daemonEpoch: Math.max(s.daemonEpoch, snapEpoch),
-      topicCursors: nextTopicCursorsPatch(s, topic, snapEpoch, snapSeq),
-    }));
+    applyBootstrapSnapshotToStore(this.store, snapshot);
     const postSnapshot = dedupeSortedDeltas(buffered).filter(
-      (d) => Number(d.epoch) === snapEpoch && Number(d.seq) > snapSeq
+      (d) =>
+        Number(d.epoch) > snapEpoch || (Number(d.epoch) === snapEpoch && Number(d.seq) > snapSeq)
     );
     this.drainContiguousDeltas(topic, snapEpoch, snapSeq, postSnapshot);
   }
@@ -172,6 +187,7 @@ export class SyncCoordinator {
       return true;
     });
     const appliedSeq = this.drainContiguousDeltas(topic, replayEpoch, baselineSeq, relevant);
+    if (this.barrierByTopic.has(topic)) return;
     const finalSeq = Math.max(appliedSeq, replayLastSeq);
     this.store.setState((s) => ({
       topicCursors: nextTopicCursorsPatch(s, topic, replayEpoch, finalSeq),
@@ -205,29 +221,38 @@ export class SyncCoordinator {
 
 function applyBootstrapSnapshotToStore(store: StaveStoreApi, snapshot: SyncSnapshot): void {
   const boot = fromBinary(BootstrapResponseSchema, snapshot.payload);
-  const parsed = parseBootstrapState(boot);
+  const parsed = parseSessionSnapshot(boot, store.getState());
+  const { topic } = snapshot;
+  const epoch = Number(snapshot.epoch);
   store.setState((state) => {
+    const shared = {
+      ...parsed,
+      connected: true,
+      runtimeMode: "live" as const,
+      sandbox: parsed.sandbox ?? state.sandbox,
+      replayPendingByTopic: clearTopicPending(state.replayPendingByTopic, topic),
+      daemonEpoch: Math.max(state.daemonEpoch, epoch),
+      topicCursors: nextTopicCursorsPatch(state, topic, epoch, Number(snapshot.seq)),
+    };
+    if (topic !== SyncTopic.SESSIONS) return { ...shared, sessions: state.sessions };
+    const streams = restoreStreamBlocks(state, parsed.sessions, boot.initialBlocks);
     if (
       !state.activeSessionId &&
       (!state.activeProjectId ||
         parsed.projects.some((p) => p.id === state.activeProjectId && !p.archived))
     )
       return {
-        ...parsed,
+        ...shared,
+        ...streams,
         ...restoreRuns(parsed.sessions, state.activeSessionId, state.pendingReceipts),
-        connected: true,
-        runtimeMode: "live",
-        sandbox: parsed.sandbox ?? state.sandbox,
       };
     const session = availableSession(parsed.sessions, parsed.projects, state.activeSessionId);
     const activeSessionId = session?.id ?? "";
     const activeProjectId = session?.projectId ?? null;
     return {
-      connected: true,
-      runtimeMode: "live",
-      ...parsed,
+      ...shared,
+      ...streams,
       ...restoreRuns(parsed.sessions, activeSessionId, state.pendingReceipts),
-      sandbox: parsed.sandbox ?? state.sandbox,
       activeSessionId,
       activeProjectId,
     };

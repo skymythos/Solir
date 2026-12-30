@@ -61,7 +61,7 @@ const tauriCommands = new Map([
   ["trust.authorize", "trust_authorize"],
 ]);
 const registeredCommands = Array.from(
-  dispatchSrc.matchAll(/generate_handler!\s*\[([^\]]*)\]/g),
+  dispatchSrc.matchAll(/generate_handler!\s*\[((?:[^\[\]]|#\[cfg\([^\[\]]+\)\])*)\]/g),
   (match) => match[1]
 ).join(",");
 const nativeRouteRegistered =

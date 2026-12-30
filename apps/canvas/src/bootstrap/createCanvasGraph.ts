@@ -89,6 +89,10 @@ export function bootstrapCanvasGraph(secondary = false): {
 
   const ready = graph.dispatcher.dispatch({ kind: "session.bootstrap" });
 
+  const onRuntimeReady = () => {
+    void graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+  };
+  window.addEventListener("solir:runtime-ready", onRuntimeReady);
   const disconnectLinks = !secondary && attachThreadLinks(graph, ready);
   const onResize = () => {
     const nextClass = classifyViewportWidth(window.innerWidth);
@@ -125,6 +129,7 @@ export function bootstrapCanvasGraph(secondary = false): {
       disposed = true;
       window.removeEventListener("beforeunload", onUnload);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("solir:runtime-ready", onRuntimeReady);
       for (const release of [
         unsubscribe,
         disconnectLinks,

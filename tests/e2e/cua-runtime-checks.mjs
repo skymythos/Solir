@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { requireBackgroundApp } from "./cua-dock.mjs";
 
 const SIDECAR_PATH_LIMIT = 96;
 
@@ -12,18 +13,34 @@ export function sessionHome(root, group) {
   return home;
 }
 
-export function readFrontmostPid() {
-  const out = execFileSync(
-    "osascript",
-    [
-      "-l",
-      "JavaScript",
-      "-e",
-      'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier',
-    ],
-    { encoding: "utf8", timeout: 5000 }
-  ).trim();
-  const pid = Number(out);
+export function readFrontmostPid(appPid) {
+  if (appPid !== undefined && (!Number.isSafeInteger(appPid) || appPid <= 0))
+    throw new Error("Missing test process identity");
+  const probe = `
+    ObjC.import("AppKit");
+    const pid = ${appPid ?? 0};
+    const front = $.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    const info = { front };
+    if (pid) {
+      const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+      info.identifier = ObjC.unwrap(app.bundleIdentifier);
+      info.policy = app.activationPolicy;
+      info.active = front === pid;
+    }
+    JSON.stringify(info);
+  `;
+  const out = execFileSync("osascript", ["-l", "JavaScript", "-e", probe], {
+    encoding: "utf8",
+    timeout: 5000,
+  }).trim();
+  return parseProcessProbe(out, appPid);
+}
+
+export function parseProcessProbe(out, appPid) {
+  const info = JSON.parse(out);
+  if (info.policy === "1") info.policy = 1;
+  if (appPid !== undefined) requireBackgroundApp(info);
+  const pid = info.front;
   if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("Cannot verify foreground process");
   return pid;
 }

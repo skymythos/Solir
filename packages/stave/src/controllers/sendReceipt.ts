@@ -6,7 +6,8 @@ import {
   SendPromptResponseSchema,
 } from "@solir/protocol";
 import { ClefRpcError } from "../clef/errors";
-import { projectRun, runControls, runOpen, updateSessionStreaming } from "./syncTurnReducers";
+import { projectRun, runControls, updateSessionStreaming } from "./syncTurnReducers";
+import { runOpen } from "../clef/runProjection";
 import type { ControllerContext } from "./types";
 import { rollbackSend, type buildSendRequest } from "./sendDraft";
 import { loadSessionBlocks } from "./sessionBlockLoader";

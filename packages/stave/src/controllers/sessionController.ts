@@ -1,4 +1,5 @@
-import { restoreRuns } from "./syncTurnReducers";
+import { restoreRuns } from "../clef/runProjection";
+import { parseSessionSnapshot, restoreStreamBlocks } from "../clef/streamSnapshot";
 import { restoredLocation } from "../state/draftStorage";
 import { availableSession } from "../state/projectSessions";
 import {
@@ -8,8 +9,8 @@ import {
   MergeSessionRequestSchema,
   MergeSessionResponseSchema,
 } from "@solir/protocol";
-import { parseBootstrapState, type ParsedBootstrapState } from "../clef/bootstrapMapper";
-import { restorePinnedPanels } from "./restorePinnedPanels";
+import type { ParsedBootstrapState } from "../clef/bootstrapMapper";
+import { restorePinnedPanels } from "../state/restorePinnedPanels";
 import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import type { StaveState } from "../state/types";
 import {
@@ -115,8 +116,8 @@ async function runBootstrap(ctx: ControllerContext, restore: () => Promise<void>
       reqInit: {},
       resSchema: BootstrapResponseSchema,
     });
-    const parsed = parseBootstrapState(boot);
     const current = ctx.store.getState();
+    const parsed = parseSessionSnapshot(boot, current);
     let sandbox = parsed.sandbox;
     if (current.sandbox && current.sandbox.computerUse !== initialPolicy)
       sandbox = { ...(sandbox ?? current.sandbox), computerUse: current.sandbox.computerUse };
@@ -128,12 +129,13 @@ async function runBootstrap(ctx: ControllerContext, restore: () => Promise<void>
       ...parsed,
       sandbox,
       ...restoreRuns(parsed.sessions, nextSessionId, current.pendingReceipts),
+      ...restoreStreamBlocks(current, parsed.sessions, boot.initialBlocks),
       ...cliPatch,
       ...resolveBootstrapEnvPatch(parsed, current, nextSessionId),
       activeSessionId: nextSessionId,
       activeProjectId: nextProjectId,
     });
-    restorePinnedPanels(ctx);
+    restorePinnedPanels(ctx.store, ctx.viewStorage);
     await restore();
     await ctx.sync.beginSyncHello(ALL_SYNC_TOPICS);
     if (nextProjectId) {
@@ -193,7 +195,7 @@ export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
   const { bootstrap, ...handlers } = createComputerUseHandlers(ctx);
   return {
     ...handlers,
-    "session.bootstrap": () => runBootstrap(ctx, bootstrap()),
+    "session.bootstrap": () => ctx.sync.withBootstrapBarrier(() => runBootstrap(ctx, bootstrap())),
     "session.select": (intent) => selectSession(ctx, intent),
     "session.create": (intent) => runCreateSession(ctx, intent),
     "session.delete": (intent) => deleteSession(ctx, intent),

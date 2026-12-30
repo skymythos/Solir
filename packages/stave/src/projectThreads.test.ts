@@ -35,7 +35,7 @@ import {
   toBinary,
 } from "@solir/protocol";
 import { DELTA_REDUCERS } from "./controllers/syncReducers";
-import { restoreRuns } from "./controllers/syncTurnReducers";
+import { restoreRuns } from "./clef/runProjection";
 import { createObjectGraph } from "./index";
 
 function createProjectThreadsTestEnv() {

@@ -2,6 +2,7 @@ package clef
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -16,6 +17,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
+	"github.com/SkyMythos-ai/skybot/internal/clef/rejoin"
 	"github.com/SkyMythos-ai/skybot/internal/clefclient"
 	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/hooks"
@@ -111,8 +113,8 @@ type Gateway struct {
 	maasProviders      map[string]*maas.MaasProvider
 	maasRouting        map[string]maas.CLIRoutingConfig
 	legacyIMChannels   []legacyIMChannelRecord
-	peersMu            sync.RWMutex
-	peers              map[*peerConn]struct{}
+	streams            rejoin.Streams
+	peers              rejoin.Peers[peerConn]
 	reqSeq             atomic.Int64
 	hostSecretsMu      sync.RWMutex
 	persistHostSecrets func(set map[string]string, deleteKeys []string)
@@ -145,11 +147,10 @@ type Gateway struct {
 	waveDepthByParent map[string]int
 	maxCoordWaves     int
 	maxThreadsPerWave int
-	asyncWG           sync.WaitGroup
+	asyncWG           rejoin.Work
 
-	approvalWaitersMu sync.Mutex
-	approvalWaiters   map[string]chan approvalWaitResult
-	domainGates       projection.DomainGates
+	approvalWaiters rejoin.Waiters[approvalWaitResult]
+	domainGates     projection.DomainGates
 
 	sshClientsMu sync.Mutex
 	sshClients   map[string]*clefclient.Client
@@ -185,7 +186,6 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		approvals:           make(map[string]*clefpb.ApprovalRecord),
 		maasProviders:       make(map[string]*maas.MaasProvider),
 		maasRouting:         defaultMaasRouting(),
-		peers:               make(map[*peerConn]struct{}),
 		baseCtx:             baseCtx,
 		navigation:          newNavigationHost(baseCtx, cfg),
 		baseCancel:          baseCancel,
@@ -201,9 +201,9 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		sessionByRemoteConv: make(map[string]string),
 		remoteSubs:          make(map[string]string),
 		remoteCursorByConv:  make(map[string]uint64),
-		approvalWaiters:     make(map[string]chan approvalWaitResult),
-		sshClients:          make(map[string]*clefclient.Client),
-		sshPtyHosts:         make(map[string]string),
+
+		sshClients:  make(map[string]*clefclient.Client),
+		sshPtyHosts: make(map[string]string),
 	}
 	g.projects = projects.NewManager(cfg.SolirHome, g.resolveSessionDir)
 	g.initConnectorManager()
@@ -235,9 +235,17 @@ func (g *Gateway) initConnectorManager() {
 			g.publishConnectorSync()
 		},
 		OnTunnelOnline: func(clusterID string) {
+			if !g.asyncWG.Begin() {
+				return
+			}
+			defer g.asyncWG.End()
 			g.refreshRemoteCatalogOnOnline(clusterID)
 		},
 		OnRemoteEvent: func(clusterID string, ev connector.RemoteWorkspaceEvent) {
+			if !g.asyncWG.Begin() {
+				return
+			}
+			defer g.asyncWG.End()
 			g.handleIncomingRemoteEvent(clusterID, ev)
 		},
 	})
@@ -384,4 +392,53 @@ func defaultAgentProfiles() map[string]*clefpb.AgentProfile {
 			Description: "Ships end-to-end changes inside isolated worktrees.", DefaultToolId: "codex",
 		},
 	}
+}
+
+var errRuntimeDraining = errors.New("runtime is restarting")
+
+func (g *Gateway) TryDrainRuntime() bool {
+	return g.asyncWG.TryDrain(func() bool { return g.runtimeRunsBusy() || g.runtimeApprovalsBusy() || g.runtimeTerminalsBusy() })
+}
+
+func (g *Gateway) runtimeRunsBusy() bool {
+	reserved := false
+	g.admissions.Range(func(_, _ any) bool {
+		reserved = true
+		return false
+	})
+	if reserved || !g.asyncMu.TryLock() {
+		return true
+	}
+	defer g.asyncMu.Unlock()
+	if len(g.activeWaves) != 0 || len(g.pendingWakeups) != 0 || !g.runStateMu.TryRLock() {
+		return true
+	}
+	defer g.runStateMu.RUnlock()
+	for _, activity := range g.sessionActivity {
+		if activity.runID != "" || activity.status == sessionlog.RunRunning || activity.status == runWaitingApproval {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *Gateway) runtimeApprovalsBusy() bool {
+	if g.approvalWaiters.Busy() || !g.stateMu.TryRLock() {
+		return true
+	}
+	defer g.stateMu.RUnlock()
+	for _, approval := range g.approvals {
+		if approval.GetStatus() == clefpb.ApprovalStatus_APPROVAL_STATUS_PENDING {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *Gateway) runtimeTerminalsBusy() bool {
+	if !g.sshClientsMu.TryLock() {
+		return true
+	}
+	defer g.sshClientsMu.Unlock()
+	return len(g.sshPtyHosts) != 0 || g.pty != nil && len(g.pty.ListAllLocal("")) != 0
 }
