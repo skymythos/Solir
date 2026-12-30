@@ -11,7 +11,7 @@ import {
   type ConversationDisplayNode,
 } from "../../lib/turnActivityModel";
 import { RunOutcome, retryableFailure } from "../FailedMessage";
-import { useSlice } from "../../primitives/StaveContext";
+import { useSlice, useStaveGraph } from "../../primitives/StaveContext";
 import { AutoScrollViewport } from "../../primitives/AutoScrollViewport";
 import { VirtualizedMessageList } from "../../primitives/VirtualizedMessageList";
 import { HistoryDialog } from "../dialogs/HistoryDialog";
@@ -90,7 +90,13 @@ function renderDisplayNode(
   if (node.kind === "activity_group") {
     return <TurnActivityDisclosure group={node} detailMode={detailMode} />;
   }
-  return <StreamBlockRow blockId={node.blockId} detailMode={detailMode} />;
+  return (
+    <StreamBlockRow
+      blockId={node.blockId}
+      detailMode={detailMode}
+      inActivity={node.role === "work"}
+    />
+  );
 }
 
 function resolvePendingFooter(
@@ -116,9 +122,11 @@ function ChatConversationBody({
   readonly empty?: ReactNode;
 }) {
   const activeSessionId = useSlice((s) => s.activeSessionId);
-  const status = useSlice(
-    (s) => s.sessions.find((item) => item.id === activeSessionId)?.latestRun?.status
+  const graph = useStaveGraph();
+  const latestRun = useSlice(
+    (s) => s.sessions.find((item) => item.id === activeSessionId)?.latestRun
   );
+  const status = latestRun?.status;
   const isStreaming = useSlice((s) => s.isStreaming) && status !== turnStatus.unknown;
   const { request, row } = useThreadApproval();
   const history = useSlice(
@@ -148,12 +156,11 @@ function ChatConversationBody({
   }
 
   const hasStreamingBlock = descriptors.some((blk) => blk.streaming);
-  const displayNodes = buildConversationDisplayNodes(
-    descriptors,
-    detailMode,
-    isStreaming,
-    turnDurationMsByTurnId
-  );
+  const displayNodes = buildConversationDisplayNodes(descriptors, detailMode, isStreaming, {
+    turnDurationMsByTurnId,
+    blocksById: graph.getState().blocksById,
+    latestRun,
+  });
 
   const cards = threadAnchors(threads, descriptors, displayNodes);
   return (

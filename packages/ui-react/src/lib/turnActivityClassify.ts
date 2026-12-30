@@ -1,3 +1,4 @@
+import { unwrapShellCommand } from "./formatToolContent";
 import { turnPhase } from "@solir/protocol";
 import { millis } from "./units";
 import type { BlockStructuralDescriptor, StreamBlock } from "@solir/protocol";
@@ -46,6 +47,38 @@ export function isBlockFailed(block: StreamBlock): boolean {
   if (meta.isError || meta.status === "rejected") return true;
   if (meta.toolStatus && FAILED_TOOL_STATUSES.has(meta.toolStatus)) return true;
   return hasNonZeroExit(meta);
+}
+
+const SEARCH_PROGRAM = /^(?:[\w./-]+\/)?(?:rg|grep|egrep|fgrep|git\s+grep)\s+[^;&|$<>\x60\n]+$/u;
+const ACCESS_FAILURE =
+  /permission denied|operation not permitted|access (?:is )?denied|sandbox.{0,40}(?:denied|blocked)|not authorized/iu;
+
+function failedCommand(block: StreamBlock) {
+  if (block.streaming || !isBlockFailed(block)) return;
+  const meta = block.meta;
+  if (!meta?.command || !meta.toolKind || (meta.exitCode ?? 0) < 0) return;
+  if (meta.toolKind === "command" || EXPLORATION_KINDS.has(meta.toolKind)) return meta;
+}
+
+function emptySearch(meta: NonNullable<StreamBlock["meta"]>, content: string) {
+  return (
+    meta.toolKind === "search" &&
+    meta.exitCode === 1 &&
+    !content.trim() &&
+    SEARCH_PROGRAM.test(unwrapShellCommand(meta.command ?? ""))
+  );
+}
+
+export function commandIssue(block: StreamBlock | undefined) {
+  if (block?.kind !== "tool_call") return;
+  const meta = failedCommand(block);
+  if (!meta) return;
+  if (meta.toolStatus === "declined") return "declined";
+  if (meta.status === "rejected") return "declined";
+  if (meta.approvalId || ACCESS_FAILURE.test(block.content)) return "blocked";
+  if (!hasNonZeroExit(meta)) return;
+  if (emptySearch(meta, block.content)) return "empty";
+  return "failed";
 }
 
 function isDescriptorFailed(block: BlockStructuralDescriptor): boolean {

@@ -32,7 +32,7 @@ function stripOuterQuotes(cmd: string): string {
   return trimmed;
 }
 
-function unwrapShellCommand(cmd: string): string {
+export function unwrapShellCommand(cmd: string): string {
   const match = SHELL_PREFIX_RE.exec(cmd.trim());
   if (!match?.[1]) return cmd.trim();
   return stripOuterQuotes(match[1]);

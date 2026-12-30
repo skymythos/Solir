@@ -34,6 +34,7 @@ function resolveQuoteRole(role: StreamBlock["role"]): "user" | "assistant" {
 }
 
 type BlockRenderArgs = {
+  inActivity: boolean;
   block: StreamBlock;
   detailMode: ConversationDetailMode;
   t: TranslateFn;
@@ -106,14 +107,14 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
 
   thinking: ({ block }) => <ThinkingCard block={block} />,
 
-  tool_call: ({ block, detailMode }) => {
+  tool_call: ({ block, detailMode, inActivity }) => {
     const kind = block.meta?.toolKind;
     if (kind === "mcp_app") return <AppResourceCard block={block} />;
     if (kind === "image_generation") return <GeneratedImageCard block={block} />;
     if (block.streaming && block.meta?.toolStatus === "proposed")
       return <FileChangeDiffCard block={block} detailMode={detailMode} />;
     if (kind === "web_search" || kind === "mcp") return <ToolActivityCard block={block} />;
-    return <TerminalToolCard block={block} detailMode={detailMode} />;
+    return <TerminalToolCard inActivity={inActivity} block={block} detailMode={detailMode} />;
   },
 
   diff: ({ block, detailMode }) => <FileChangeDiffCard block={block} detailMode={detailMode} />,
@@ -137,8 +138,10 @@ const BLOCK_RENDERERS: Record<StreamBlockKind, (args: BlockRenderArgs) => ReactN
 export function StreamBlockRow({
   blockId,
   detailMode: explicitDetailMode,
+  inActivity = false,
 }: {
   readonly blockId: string;
+  readonly inActivity?: boolean;
   readonly detailMode?: ConversationDetailMode;
 }) {
   const block = useBlock(blockId);
@@ -198,6 +201,7 @@ export function StreamBlockRow({
       data-block-source={sourceLabel}
     >
       {render({
+        inActivity,
         block,
         detailMode,
         t,

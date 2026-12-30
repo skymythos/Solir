@@ -159,7 +159,7 @@ describe("turnActivityModel 5-role folding and exploration rollup", () => {
       blocks.map(toBlockStructuralDescriptor),
       "STEPS_COMMANDS",
       false,
-      { t1: 8400 }
+      { turnDurationMsByTurnId: { t1: 8400 } }
     );
     expect(nodes).toHaveLength(4);
     expect(nodes[0]).toEqual({ kind: "block", blockId: "u1", role: "bubble" });
@@ -315,7 +315,7 @@ describe("Wave 1b output cards, markdown emphasis, and syntax highlighting", () 
       "STEPS_COMMANDS",
       false,
       {
-        t1: 3000,
+        turnDurationMsByTurnId: { t1: 3000 },
       }
     );
     const group = nodes[0];
@@ -605,4 +605,113 @@ it("exposes tooltips on all terminal header icons and displays full command and 
   const cmdOnlyCard = view.getByTestId("solir-terminal-tool-blk-tool-cmd-only");
   const cmdOnlyHeadline = cmdOnlyCard.querySelector("button span.font-mono");
   expect(cmdOnlyHeadline?.className).toContain("whitespace-pre-wrap");
+});
+
+function commandResult(id: string, command: string, exitCode: number, content: string) {
+  return makeBlock({
+    id,
+    kind: "tool_call",
+    content,
+    meta: {
+      turnId: "inspect",
+      command,
+      toolKind: "command",
+      hasExitCode: true,
+      exitCode,
+      isError: exitCode !== 0,
+    },
+  });
+}
+
+function inspectionNodes(blocks: StreamBlock[], status: string, runId = "inspect") {
+  return buildConversationDisplayNodes(
+    blocks.map(toBlockStructuralDescriptor),
+    "STEPS_COMMANDS",
+    status === "running",
+    { blocksById: Object.fromEntries(blocks.map((b) => [b.id, b])), latestRun: { runId, status } }
+  );
+}
+
+function searchResult(id: string, command: string, exitCode: number, content: string) {
+  const block = commandResult(id, command, exitCode, content);
+  return { ...block, meta: { ...block.meta, toolKind: "search" } };
+}
+
+const missed = searchResult("miss", "/bin/zsh -lc 'rg setup docs'", 1, "");
+const badHeading = commandResult("bad", "echo ==== file", 1, "zsh:1: === not found");
+const retryRead = commandResult("retry", "head README.md", 0, "Setup");
+const finalReply = makeBlock({
+  id: "answer",
+  meta: { turnId: "inspect", phase: "final_answer" },
+  content: "See README.md",
+});
+
+it("separates a clean search miss from failed commands and retains both raw results", ({
+  onTestFinished,
+}) => {
+  const blocks = [missed, badHeading, retryRead, finalReply];
+  const group = inspectionNodes(blocks, "done")[0];
+  if (group?.kind !== "activity_group") throw new Error("Missing step group");
+  expect(group).toMatchObject({
+    failedCount: 1,
+    emptySearch: true,
+    autoFolded: true,
+    rawBlockIds: ["miss", "bad", "retry"],
+  });
+  const graph = createGraphWithBlocks(blocks);
+  onTestFinished(() => graph.dispose());
+  const view = render(
+    <StaveProvider graph={graph}>
+      <TurnActivityDisclosure group={group} detailMode="STEPS_COMMANDS" />
+    </StaveProvider>
+  );
+  fireEvent.click(view.getByText("1 failed"));
+  const miss = view.getByTestId("solir-terminal-tool-miss");
+  expect(miss.textContent).toContain("No matches");
+  expect(miss.className).not.toContain("destructive");
+  expect(view.queryByText(badHeading.content)).toBeNull();
+  expect(view.getByText("Exit 1")).toBeTruthy();
+  fireEvent.click(view.getByText("echo ==== file"));
+  expect(view.getByText(badHeading.content)).toBeTruthy();
+  fireEvent.click(view.getByText(missed.meta?.command ?? ""));
+  expect(miss.textContent).toContain("Exit 1");
+  expect(miss.querySelector(".text-destructive")).toBeNull();
+});
+
+it("keeps terminal failures visible on stop, stale run, and unsuccessful attempts", () => {
+  expect(inspectionNodes([badHeading], "running")[0]).toMatchObject({ role: "work" });
+  expect(inspectionNodes([badHeading], "running", "other")[0]).toMatchObject({ role: "keep" });
+  expect(inspectionNodes([badHeading, finalReply], "done")[0]).toMatchObject({ role: "keep" });
+  for (const status of ["failed", "stopped", "interrupted", "unknown"]) {
+    expect(inspectionNodes([badHeading, retryRead, finalReply], status)[0]).toMatchObject({
+      role: "keep",
+    });
+  }
+});
+
+it("does not classify a compound search, diagnostic or unrelated exit as no matches", () => {
+  for (const command of [
+    searchResult("pipeline", "rg x | grep y", 1, ""),
+    searchResult("message", "rg x", 1, "invalid input"),
+    searchResult("code", "rg x", 2, ""),
+    commandResult("test", "go test", 1, ""),
+  ]) {
+    expect(inspectionNodes([command], "done")[0]).toMatchObject({ role: "keep" });
+  }
+});
+
+it("keeps denials outside steps even when later commands succeed", () => {
+  const denied = { ...missed, meta: { ...missed.meta, toolStatus: "declined" } };
+  for (const block of [
+    denied,
+    { ...badHeading, content: "cat: Permission denied" },
+    { ...badHeading, content: "Sandbox blocked this operation" },
+  ]) {
+    expect(inspectionNodes([block, retryRead, finalReply], "running")[0]).toMatchObject({
+      role: "keep",
+    });
+    expect(inspectionNodes([block, retryRead, finalReply], "done")[0]).toMatchObject({
+      role: "keep",
+    });
+  }
 });

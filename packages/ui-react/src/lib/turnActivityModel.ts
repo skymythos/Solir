@@ -1,7 +1,8 @@
-import { turnPhase } from "@solir/protocol";
+import { turnPhase, turnStatus, type StreamBlock } from "@solir/protocol";
 import type { BlockStructuralDescriptor, ConversationDetailMode } from "@solir/protocol";
 import {
   classifyBlockRole,
+  commandIssue,
   groupActivity,
   countExplorations,
   formatShortDuration,
@@ -20,6 +21,8 @@ export interface TurnActivityGroupNode {
   readonly turnId: string;
   readonly items: readonly ActivityRenderItem[];
   readonly rawBlockIds: readonly string[];
+  readonly failedCount: number;
+  readonly emptySearch: boolean;
   readonly totalSteps: number;
   readonly readCount: number;
   readonly searchCount: number;
@@ -68,10 +71,73 @@ function splitIntoTurns(
   return turns;
 }
 
+interface DisplayContext {
+  readonly turnDurationMsByTurnId?: Readonly<Record<string, number>>;
+  readonly blocksById?: Readonly<Record<string, StreamBlock>>;
+  readonly latestRun?: { readonly runId: string; readonly status: string };
+}
+
+type CommandSteps = ReadonlyMap<string, "failed" | "empty">;
+
+function compactBefore(
+  blocks: readonly BlockStructuralDescriptor[],
+  status: string | undefined,
+  active: boolean
+) {
+  if (status && status !== turnStatus.done && status !== turnStatus.running) return 0;
+  if (active && status !== turnStatus.done) return blocks.length;
+  const final = blocks.findLastIndex(
+    (b) => b.phase === turnPhase.finalAnswer && !b.streaming && !b.isError
+  );
+  if (final < 0) return 0;
+  return blocks.findLastIndex(
+    (b, index) =>
+      index < final &&
+      b.kind === "tool_call" &&
+      !b.streaming &&
+      !b.isError &&
+      b.hasExitCode &&
+      b.exitCode === 0
+  );
+}
+
+function commandLimit(
+  blocks: readonly BlockStructuralDescriptor[],
+  run: DisplayContext["latestRun"],
+  turnId: string,
+  active: boolean
+) {
+  if (run && run.runId !== turnId) return compactBefore(blocks, undefined, false);
+  return compactBefore(blocks, run?.status, active);
+}
+
+function commandSteps(
+  blocks: readonly BlockStructuralDescriptor[],
+  context: DisplayContext,
+  turnId: string,
+  active: boolean
+): CommandSteps {
+  const steps = new Map<string, "failed" | "empty">();
+  if (!context.blocksById) return steps;
+  const run = context.latestRun;
+  const limit = commandLimit(blocks, run, turnId, active);
+  for (const [index, block] of blocks.entries()) {
+    if (!block.exitCode) continue;
+    const issue = commandIssue(context.blocksById[block.id]);
+    if (issue === "empty") steps.set(block.id, issue);
+    if (issue === "failed" && index < limit) steps.set(block.id, issue);
+  }
+  return steps;
+}
+
 function resolveTurnRoles(
-  turnBlocks: readonly BlockStructuralDescriptor[]
+  turnBlocks: readonly BlockStructuralDescriptor[],
+  steps: CommandSteps
 ): readonly TurnBlockRole[] {
-  const roles = turnBlocks.map(classifyBlockRole);
+  const roles = turnBlocks.map((block) => {
+    if (steps.has(block.id)) return "work";
+    return classifyBlockRole(block);
+  });
   let lastWorkIdx = -1;
   for (let i = 0; i < roles.length; i += 1) {
     if (roles[i] === "work") lastWorkIdx = i;
@@ -106,6 +172,8 @@ interface TurnGroupContext {
   readonly detailMode: ConversationDetailMode;
   readonly isLastTurn: boolean;
   readonly isSessionStreaming: boolean;
+  readonly roles: readonly TurnBlockRole[];
+  readonly steps: CommandSteps;
   readonly hasFinalInTurn: boolean;
   readonly turnDurationMsByTurnId: Readonly<Record<string, number>>;
 }
@@ -138,6 +206,8 @@ function flushPendingWorkGroup(
     turnId: ctx.turnId,
     items: groupActivity(pending),
     rawBlockIds: pending.map((b) => b.id),
+    failedCount: pending.filter((b) => ctx.steps.get(b.id) === "failed").length,
+    emptySearch: pending.some((b) => ctx.steps.get(b.id) === "empty"),
     totalSteps: pending.length,
     readCount: counts.readCount,
     searchCount: counts.searchCount,
@@ -159,7 +229,7 @@ function appendTurnDisplayNodes(
   ctx: TurnGroupContext,
   out: ConversationDisplayNode[]
 ): void {
-  const roles = resolveTurnRoles(turnBlocks);
+  const { roles } = ctx;
   let pendingWork: BlockStructuralDescriptor[] = [];
 
   for (let i = 0; i < turnBlocks.length; i += 1) {
@@ -182,23 +252,28 @@ export function buildConversationDisplayNodes(
   blocks: readonly BlockStructuralDescriptor[],
   detailMode: ConversationDetailMode,
   isSessionStreaming: boolean,
-  turnDurationMsByTurnId: Readonly<Record<string, number>>
+  context: DisplayContext
 ): readonly ConversationDisplayNode[] {
   const turns = splitIntoTurns(blocks);
   const out: ConversationDisplayNode[] = [];
   for (let i = 0; i < turns.length; i += 1) {
     const turnBlocks = turns[i];
     if (!turnBlocks) continue;
-    const roles = resolveTurnRoles(turnBlocks);
+    const turnId = resolveTurnId(turnBlocks, i);
+    const isLastTurn = i === turns.length - 1;
+    const steps = commandSteps(turnBlocks, context, turnId, isLastTurn && isSessionStreaming);
+    const roles = resolveTurnRoles(turnBlocks, steps);
     appendTurnDisplayNodes(
       turnBlocks,
       {
-        turnId: resolveTurnId(turnBlocks, i),
+        turnId,
+        roles,
+        steps,
         detailMode,
-        isLastTurn: i === turns.length - 1,
+        isLastTurn,
         isSessionStreaming,
         hasFinalInTurn: roles.includes("final"),
-        turnDurationMsByTurnId,
+        turnDurationMsByTurnId: context.turnDurationMsByTurnId ?? {},
       },
       out
     );

@@ -5,8 +5,9 @@ import {
   TerminalHeaderActions,
 } from "./ui/TerminalToolActions";
 import type { ConversationDetailMode, StreamBlock } from "@solir/protocol";
-import { Globe, Loader2, Plug, Terminal, XCircle } from "lucide-react";
+import { Loader2, Terminal, XCircle } from "lucide-react";
 import { useI18n, type TranslateFn } from "../i18n";
+import { commandIssue } from "../lib/turnActivityClassify";
 import { formatToolContent } from "../lib/formatToolContent";
 import { formatShortDuration, isBlockFailed } from "../lib/turnActivityModel";
 import { cn } from "../lib/utils";
@@ -25,22 +26,13 @@ function hasActiveTextSelection(): boolean {
   return text.length > 0;
 }
 
-function resolveToolIcon(toolKind: string | undefined, isRunning: boolean, isError: boolean) {
+function resolveToolIcon(isRunning: boolean, isError: boolean) {
   if (isRunning) return <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />;
   if (isError) return <XCircle className="size-3.5 shrink-0 text-destructive" />;
-  if (toolKind === "web_search") return <Globe className="size-3.5 shrink-0 text-primary/80" />;
-  if (toolKind === "mcp") return <Plug className="size-3.5 shrink-0 text-primary/80" />;
   return <Terminal className="size-3.5 shrink-0 text-muted-foreground" />;
 }
 
-function resolveProseHeadline(
-  block: StreamBlock,
-  isRunning: boolean,
-  isError: boolean,
-  t: TranslateFn
-): string {
-  const kind = block.meta?.toolKind;
-  if (kind === "web_search" || kind === "mcp") return block.title ?? t("stream.toolCall");
+function resolveProseHeadline(isRunning: boolean, isError: boolean, t: TranslateFn): string {
   if (isRunning) return t("stream.runningCommand");
   if (isError) return t("stream.commandFailed");
   return t("stream.ranCommand");
@@ -53,7 +45,7 @@ function resolveCommandHeadline(
   t: TranslateFn
 ): string {
   if (detailMode === "STEPS_PROSE") {
-    return resolveProseHeadline(block, Boolean(block.streaming), isError, t);
+    return resolveProseHeadline(Boolean(block.streaming), isError, t);
   }
   const cmd = block.meta?.command?.trim();
   if (cmd) return cmd;
@@ -94,25 +86,47 @@ function resolveDefaultExpanded(
   return isRunning && detailMode === "STEPS_COMMANDS";
 }
 
+function commandLabel(
+  block: StreamBlock,
+  issue: ReturnType<typeof commandIssue>,
+  isError: boolean,
+  t: TranslateFn
+) {
+  if (issue === "empty") return t("activity.noMatches");
+  if (issue === "declined") return t("decision.rejected");
+  if (issue === "failed") return t("stream.exitCode", { code: block.meta?.exitCode ?? 0 });
+  if (isError) return t("stream.toolFailed");
+  return "";
+}
+
+function terminalStatus(block: StreamBlock, inActivity: boolean, t: TranslateFn) {
+  const issue = commandIssue(block);
+  const empty = issue === "empty";
+  const isError = !empty && isBlockFailed(block);
+  const prominent = isError && !(inActivity && issue === "failed");
+  return { isError, empty, prominent, label: commandLabel(block, issue, isError, t) };
+}
+
 function buildTerminalViewModel(
   block: StreamBlock,
   detailMode: ConversationDetailMode,
+  inActivity: boolean,
   t: TranslateFn
 ) {
   const isRunning = Boolean(block.streaming);
-  const isError = isBlockFailed(block);
+  const status = terminalStatus(block, inActivity, t);
   const output = resolveOutputText(block).trim();
   const commandText = block.meta?.command?.trim() ?? "";
   const canExpand = Boolean(output) || Boolean(commandText);
   return {
     isRunning,
-    isError,
+    ...status,
     output,
     commandText,
-    headline: resolveCommandHeadline(block, detailMode, isError, t),
+    headline: resolveCommandHeadline(block, detailMode, status.isError, t),
     durationText: formatShortDuration(block.meta?.durationMs ?? 0),
     defaultExpanded:
-      canExpand && resolveDefaultExpanded(detailMode, isRunning, isError, Boolean(output)),
+      canExpand && resolveDefaultExpanded(detailMode, isRunning, status.prominent, Boolean(output)),
     canExpand,
   };
 }
@@ -128,7 +142,6 @@ function canExpandFullOutput(
 }
 
 function TerminalHeadlineButton(p: {
-  readonly toolKind: string | undefined;
   readonly isRunning: boolean;
   readonly isError: boolean;
   readonly canExpand: boolean;
@@ -151,7 +164,7 @@ function TerminalHeadlineButton(p: {
       )}
     >
       <span className={cn("shrink-0", p.expanded && "mt-0.5")}>
-        {resolveToolIcon(p.toolKind, p.isRunning, p.isError)}
+        {resolveToolIcon(p.isRunning, p.isError)}
       </span>
       <span
         className={cn(
@@ -166,14 +179,16 @@ function TerminalHeadlineButton(p: {
 }
 
 export function TerminalToolCard({
+  inActivity = false,
   block,
   detailMode,
 }: {
   readonly block: StreamBlock;
+  readonly inActivity?: boolean;
   readonly detailMode: ConversationDetailMode;
 }) {
   const { t } = useI18n();
-  const vm = buildTerminalViewModel(block, detailMode, t);
+  const vm = buildTerminalViewModel(block, detailMode, inActivity, t);
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
   const [fullOutput, setFullOutput] = useState(false);
   const [outputOverflow, setOutputOverflow] = useState(false);
@@ -188,7 +203,7 @@ export function TerminalToolCard({
       data-testid={`solir-terminal-tool-${block.id}`}
       className={cn(
         "group/tool w-full min-w-0 max-w-full overflow-hidden rounded-xl border",
-        resolveContainerTone(vm.isError)
+        resolveContainerTone(vm.prominent)
       )}
     >
       <div
@@ -198,7 +213,6 @@ export function TerminalToolCard({
         )}
       >
         <TerminalHeadlineButton
-          toolKind={block.meta?.toolKind}
           isRunning={vm.isRunning}
           isError={vm.isError}
           canExpand={vm.canExpand}
@@ -206,6 +220,17 @@ export function TerminalToolCard({
           headline={vm.headline}
           onToggle={toggleExpanded}
         />
+        {!expanded && vm.label && (
+          <span
+            className={cn(
+              "shrink-0 text-xs text-muted-foreground",
+              vm.isError && "text-[var(--warn)]",
+              vm.prominent && "text-destructive"
+            )}
+          >
+            {vm.label}
+          </span>
+        )}
         <TerminalHeaderActions
           block={block}
           commandText={vm.commandText}
@@ -230,6 +255,7 @@ export function TerminalToolCard({
       )}
       {expanded && (
         <TerminalExitFooter
+          emptySearch={vm.empty}
           block={block}
           isError={vm.isError}
           canToggleFull={canToggleFull}

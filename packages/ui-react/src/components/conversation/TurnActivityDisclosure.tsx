@@ -157,7 +157,26 @@ function renderActivityItem(item: ActivityRenderItem, detailMode: ConversationDe
   if (item.kind !== "block") {
     return <ToolRollupRow key={item.id} item={item} detailMode={detailMode} />;
   }
-  return <StreamBlockRow key={item.block.id} blockId={item.block.id} detailMode={detailMode} />;
+  return (
+    <StreamBlockRow
+      inActivity
+      key={item.block.id}
+      blockId={item.block.id}
+      detailMode={detailMode}
+    />
+  );
+}
+
+function commandSummary(group: TurnActivityGroupNode, expanded: boolean, t: TranslateFn) {
+  if (group.failedCount > 0)
+    return (
+      <span className="shrink-0 text-[var(--warn)]">
+        {t("meter.failed", { count: group.failedCount })}
+      </span>
+    );
+  if (!expanded && group.emptySearch)
+    return <span className="shrink-0">{t("activity.noMatches")}</span>;
+  return null;
 }
 
 export function TurnActivityDisclosure({
@@ -190,6 +209,7 @@ export function TurnActivityDisclosure({
       >
         {group.isActive && <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />}
         <span className="truncate">{headline}</span>
+        {commandSummary(group, expanded, t)}
         {expanded && <ChevronDown className="size-3.5 shrink-0 opacity-70" />}
         {!expanded && <ChevronRight className="size-3.5 shrink-0 opacity-70" />}
       </button>

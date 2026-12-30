@@ -212,6 +212,7 @@ function shouldRenderExitFooter(
 export function TerminalExitFooter(p: {
   readonly block: StreamBlock;
   readonly isError: boolean;
+  readonly emptySearch: boolean;
   readonly canToggleFull: boolean;
   readonly fullOutput: boolean;
   readonly onToggleFull: () => void;
@@ -222,11 +223,13 @@ export function TerminalExitFooter(p: {
   const badge = resolveExitBadge(p.block, p.isError, p.t);
   let statusClass = "text-[var(--ok)]";
   if (badge.isErr) statusClass = "text-destructive";
+  if (p.emptySearch) statusClass = "text-muted-foreground";
 
   return (
     <div className="flex items-center justify-between gap-2 border-t border-border/55 bg-secondary/25 px-3 py-1 text-[11px] text-muted-foreground">
       <span className={cn("inline-flex items-center gap-1 font-medium", statusClass)}>
-        <ExitBadgeIcon isErr={badge.isErr} />
+        {p.emptySearch && <span>{p.t("activity.noMatches")} ·</span>}
+        {!p.emptySearch && <ExitBadgeIcon isErr={badge.isErr} />}
         <span>{badge.label}</span>
       </span>
       <div className="flex items-center gap-2.5">
