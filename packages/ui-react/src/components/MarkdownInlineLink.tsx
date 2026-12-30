@@ -1,4 +1,4 @@
-import { FilePathLabel } from "./FilePathLabel";
+import { FilePathLabel } from "./ui/FilePathLabel";
 import { createContext, useContext, type ReactNode } from "react";
 import { useI18n, type TranslateFn } from "../i18n";
 import { openTurn } from "../lib/turnTab";

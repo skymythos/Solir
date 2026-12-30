@@ -1,4 +1,4 @@
-import { buildIsolatedLoginCommand } from "./isolatedLogin";
+import { buildIsolatedLoginCommand } from "../lib/isolatedLogin";
 import { useState } from "react";
 import { Check, Copy, Sparkles } from "lucide-react";
 import type {

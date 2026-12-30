@@ -6,7 +6,7 @@ import { Checks, failedCheck } from "./PullRequestChecks";
 import { cn } from "../../../lib/utils";
 import { MarkdownContent } from "../../MarkdownContent";
 import { Button } from "../../ui/button";
-import { CopyButton } from "../../CopyButton";
+import { CopyButton } from "../../ui/CopyButton";
 import { PullRequestActivity } from "./PullRequestActivity";
 import { Branches, Reviews } from "./PullRequestDetails";
 import { Files } from "./PullRequestFiles";

@@ -2,17 +2,13 @@ package clef
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
-	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/isolation"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
@@ -20,20 +16,7 @@ import (
 )
 
 func scopeClaudeTools(ctx context.Context, req *clefpb.SendPromptRequest, args []string) []string {
-	if req.GetToolId() != "claude" {
-		return args
-	}
-	switch req.GetWorkspaceMode() {
-	case proposeMode:
-		return append(args, "--tools", "Read,Glob,Grep")
-	case "discuss":
-		return append(args, "--tools", "")
-	case "write":
-		if ctx.Value(batchEditKey{}) == true {
-			return append(args, "--tools", "Read,Glob,Grep,Edit,Write")
-		}
-	}
-	return args
+	return projection.ScopeClaudeTools(req.GetToolId(), req.GetWorkspaceMode(), ctx.Value(batchEditKey{}) == true, args)
 }
 
 func (g *Gateway) turnFiles(req *clefpb.SendPromptRequest) (*sandbox.SandboxLayout, stagedAttachments, error) {
@@ -156,7 +139,7 @@ func (g *Gateway) finishTurnRequest(ctx context.Context, sendReq *clefpb.SendPro
 	}
 	turn.MemoryPreferences = memory
 	g.configureAgentTurn(ctx, sendReq, &turn)
-	scopeAntigravityWorker(&turn, prep, sendReq.GetWorkspaceMode(), snap)
+	projection.ScopeAntigravityWorker(&turn, prep.SettingsPath, prep.MCPPath, prep.RunDir, sendReq.GetWorkspaceMode(), snap)
 	g.ensureNativeScope(sendReq, &turn)
 	if sendReq.GetWorkspaceMode() != proposeMode {
 		g.configureContinuation(sendReq, &turn, snap)
@@ -165,43 +148,12 @@ func (g *Gateway) finishTurnRequest(ctx context.Context, sendReq *clefpb.SendPro
 	return turn, nil
 }
 
-func scopeAntigravityWorker(turn *adapters.TurnRequest, prep *isolation.PreparedRun, mode string, snap sandbox.PersistedPolicy) {
-	if turn.ToolID != "agy" || mode == "" {
-		return
-	}
-	if slices.ContainsFunc(snap.PathGrants, func(grant sandbox.PathGrant) bool { return grant.Scope == sandbox.ScopeOnce }) {
-		return
-	}
-	if !emptyAgentConfig(turn, prep) {
-		return
-	}
-	spec := &turn.ExecSpecBase
-	if len(spec.Grants) != 1 || spec.Grants[0].Path != prep.RunDir || spec.CoordinatorSocket != "" || spec.ComputerUseSocket != "" {
-		return
-	}
-	delete(turn.Env, "SOLIR_EPHEMERAL_RUN_DIR")
-	spec.Grants = nil
-	identity := []string{turn.SessionID, turn.BinaryPath, turn.PermissionMode, mode, fmt.Sprint(turn.ReadOnly), spec.ProxyURL, spec.Layout.ProfileHome(spec.ProfileID)}
-	key := sha256.Sum256(fmt.Appendf(nil, "%q:%#v", identity, snap.PathGrants))
-	turn.WorkerIsolationKey = hex.EncodeToString(key[:])
-}
-
-func emptyAgentConfig(turn *adapters.TurnRequest, prep *isolation.PreparedRun) bool {
-	if prep.SettingsPath != "" || prep.MCPPath != "" || len(turn.Attachments) > 0 || len(turn.ExtraArgs) > 0 {
-		return false
-	}
-	return len(turn.Env) == 1 && turn.Env["SOLIR_EPHEMERAL_RUN_DIR"] == prep.RunDir && len(turn.EnvUnset) == 0
-}
-
 func (g *Gateway) missingToolMessage(toolID string) string {
-	if strings.EqualFold(toolID, "agy") && g.cfg.Tools != nil {
-		for _, entry := range g.cfg.Tools.List().Tools {
-			if entry.ID == "agy" && entry.Source == tools.SourceDesktopBridge {
-				return "Antigravity Desktop was detected, but Tier-1 ACP requires the sandboxed agy binary. Open Settings -> Safety & Isolation and click Install Sandboxed agy."
-			}
-		}
+	var listed []tools.ToolEntry
+	if g.cfg.Tools != nil {
+		listed = g.cfg.Tools.List().Tools
 	}
-	return fmt.Sprintf("Tool %q is not installed yet. Open Settings -> Safety & Isolation to enable host discovery or set a custom path.", toolID)
+	return projection.MissingToolMessage(toolID, listed)
 }
 
 func (g *Gateway) checkToolAuthReady(
@@ -212,7 +164,7 @@ func (g *Gateway) checkToolAuthReady(
 ) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(toolID)) {
 	case "codex":
-		return checkCodexSandboxAuthReady(layout.ProfileHome(profileID), envOverlay)
+		return projection.CheckCodexSandboxAuthReady(layout.ProfileHome(profileID), envOverlay)
 	case "agy":
 		return g.checkAgySandboxAuth(ctx, sessionID, profileID, binPath, workDir, envOverlay, layout)
 	default:
@@ -231,27 +183,6 @@ func structuredPermissionModeName(mode clefpb.PermissionMode) string {
 	}
 }
 
-func checkCodexSandboxAuthReady(profileHome string, envOverlay map[string]string) (string, bool) {
-	if strings.TrimSpace(envOverlay["SOLIR_MAAS_API_KEY"]) != "" {
-		return "", true
-	}
-	if strings.TrimSpace(envOverlay["OPENAI_API_KEY"]) != "" {
-		return "", true
-	}
-	if strings.TrimSpace(envOverlay["CODEX_HOME"]) != "" {
-		return "", true
-	}
-	authPath := filepath.Join(profileHome, ".codex", "auth.json")
-	if info, err := os.Stat(authPath); err == nil && !info.IsDir() && info.Size() > 0 {
-		return "", true
-	}
-	msg := fmt.Sprintf(
-		"Codex is not signed in inside the Solir sandbox yet. Open Settings -> Safety & Isolation and import host Codex auth, configure a Model Provider, or run:\nHOME=%q codex login",
-		profileHome,
-	)
-	return msg, false
-}
-
 func codexApprovalPolicyForMode(mode clefpb.PermissionMode) string {
 	if mode == clefpb.PermissionMode_PERMISSION_MODE_STRICT {
 		return "untrusted"
@@ -260,42 +191,11 @@ func codexApprovalPolicyForMode(mode clefpb.PermissionMode) string {
 }
 
 func ephemeralGrantForTool(toolID, runDir string, envOverlay map[string]string) string {
-	if !strings.EqualFold(strings.TrimSpace(toolID), "codex") {
-		return runDir
-	}
-	delete(envOverlay, "SOLIR_EPHEMERAL_RUN_DIR")
-	delete(envOverlay, "SOLIR_CODEX_MCP_CONFIG")
-	return ""
+	return projection.EphemeralGrantForTool(toolID, runDir, envOverlay)
 }
 
 func codexWorkerHomeScope(envOverlay map[string]string) string {
-	home := envOverlay["CODEX_HOME"]
-	digest := codexWorkerEnvDigest(envOverlay)
-	if digest == "" {
-		return home
-	}
-	return home + "|" + digest
-}
-
-func codexWorkerEnvDigest(env map[string]string) string {
-	if len(env) == 0 {
-		return ""
-	}
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		if k == "SOLIR_MAAS_API_KEY" || strings.HasPrefix(k, "SOLIR_TOOL_RELAY_") {
-			keys = append(keys, k)
-		}
-	}
-	if len(keys) == 0 {
-		return ""
-	}
-	slices.Sort(keys)
-	h := sha256.New()
-	for _, k := range keys {
-		writeHashParts(h, k, env[k])
-	}
-	return hex.EncodeToString(h.Sum(nil))[:24]
+	return projection.WorkerHomeScope(envOverlay)
 }
 
 func computeCodexWorkerIsolationKey(
@@ -305,35 +205,21 @@ func computeCodexWorkerIsolationKey(
 	extraArgs []string,
 	grants []sandbox.PathGrant, rev uint64,
 ) string {
-	h := sha256.New()
-	writeHashParts(h, "pluginToolsRev", fmt.Sprint(rev))
-	writeHashParts(h, "profile", profileID)
-	writeHashParts(h, "codexHome", codexHome)
-	writeHashParts(h, "coordSock", coordCfg.SocketPath)
-	writeHashParts(h, "coordSess", coordCfg.SessionID)
-	if coordCfg.Token != "" {
-		tokSum := sha256.Sum256([]byte(coordCfg.Token))
-		writeHashParts(h, "coordTok", hex.EncodeToString(tokSum[:12]))
-	}
-	writeHashParts(h, "readOnly", fmt.Sprintf("%t", coordCfg.IsMainChat))
-	for _, arg := range extraArgs {
-		writeHashParts(h, "arg", arg)
-	}
 	grantParts := make([]string, 0, len(grants))
 	for _, gr := range grants {
 		grantParts = append(grantParts, fmt.Sprintf("%s|%s|%s", gr.Path, gr.Access, gr.Scope))
 	}
-	slices.Sort(grantParts)
-	for _, gp := range grantParts {
-		writeHashParts(h, "grant", gp)
-	}
-	return hex.EncodeToString(h.Sum(nil))[:24]
-}
-
-func writeHashParts(h interface{ Write([]byte) (int, error) }, k, v string) {
-	if _, err := h.Write([]byte(k + "=" + v + "\n")); err != nil {
-		slog.Debug("codex worker key hash write failed", "err", err)
-	}
+	return projection.ComputeCodexIsolationKey(projection.IsolationSpec{
+		ProfileID:       profileID,
+		CodexHome:       codexHome,
+		CoordSocketPath: coordCfg.SocketPath,
+		CoordSessionID:  coordCfg.SessionID,
+		CoordToken:      coordCfg.Token,
+		IsMainChat:      coordCfg.IsMainChat,
+		ExtraArgs:       extraArgs,
+		GrantSpecs:      grantParts,
+		PluginToolsRev:  rev,
+	})
 }
 
 func (g *Gateway) turnContext(req *clefpb.SendPromptRequest) (ComputerUseEndpoint, string, map[string]any, map[string]string, coordRunConfig, []sandbox.PathGrant, error) {

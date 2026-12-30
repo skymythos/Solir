@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, Copy, type LucideIcon } from "lucide-react";
-import { useI18n } from "../i18n";
-import { TooltipIconButton } from "./ui/tooltip";
+import { useI18n } from "../../i18n";
+import { TooltipIconButton } from "./tooltip";
 
 export function CopyButton({
   content,

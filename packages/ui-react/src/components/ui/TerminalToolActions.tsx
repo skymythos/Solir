@@ -9,11 +9,11 @@ import {
   ClipboardList,
   XCircle,
 } from "lucide-react";
-import { useStaveGraph, useSlice } from "../primitives/StaveContext";
-import { useI18n, type TranslateFn } from "../i18n";
-import { formatShortDuration } from "../lib/turnActivityModel";
-import { cn } from "../lib/utils";
-import { TooltipIconButton } from "./ui/tooltip";
+import { useStaveGraph, useSlice } from "../../primitives/StaveContext";
+import { useI18n, type TranslateFn } from "../../i18n";
+import { formatShortDuration } from "../../lib/turnActivityModel";
+import { cn } from "../../lib/utils";
+import { TooltipIconButton } from "./tooltip";
 import { CopyButton } from "./CopyButton";
 
 const overflowSlackPx = 2;

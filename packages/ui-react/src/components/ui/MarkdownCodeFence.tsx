@@ -1,9 +1,9 @@
 import { WrapText } from "lucide-react";
-import { useI18n } from "../i18n";
-import { TooltipIconButton } from "./ui/tooltip";
+import { useI18n } from "../../i18n";
+import { TooltipIconButton } from "./tooltip";
 import { lazy, Suspense, useState } from "react";
 import { CopyButton } from "./CopyButton";
-const HighlightedCodeBody = lazy(() => import("../primitives/CodeTokens"));
+const HighlightedCodeBody = lazy(() => import("../../primitives/CodeTokens"));
 
 export function CodeFenceCard({ lang, code }: { readonly lang: string; readonly code: string }) {
   const { t } = useI18n();

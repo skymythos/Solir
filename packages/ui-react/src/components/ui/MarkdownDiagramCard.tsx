@@ -1,19 +1,15 @@
 import { Maximize2, WrapText } from "lucide-react";
 import { lazy, Suspense, useState, type ReactNode } from "react";
-import { useI18n } from "../i18n";
-import type { DiagramFenceKind } from "../lib/markdownParser";
-import { cn } from "../lib/utils";
-import {
-  MermaidSvgCanvas,
-  useMermaidSvg,
-  type DiagramRenderStatus,
-} from "../primitives/MermaidDiagram";
-import { SvgDiagramCanvas, useSvgDataUri } from "../primitives/SvgDiagram";
+import { useI18n } from "../../i18n";
+import type { DiagramFenceKind } from "../../lib/markdownParser";
+import { cn } from "../../lib/utils";
+import { MermaidSvgCanvas, useMermaidSvg, type DiagramRenderStatus } from "./MermaidDiagram";
+import { SvgDiagramCanvas, useSvgDataUri } from "./SvgDiagram";
 import { CopyButton } from "./CopyButton";
 import { DiagramZoomDialog } from "./DiagramZoomDialog";
-import { TooltipIconButton } from "./ui/tooltip";
+import { TooltipIconButton } from "./tooltip";
 
-const HighlightedCodeBody = lazy(() => import("../primitives/CodeTokens"));
+const HighlightedCodeBody = lazy(() => import("../../primitives/CodeTokens"));
 
 type ViewMode = "diagram" | "source";
 

@@ -9,7 +9,10 @@ import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
-import { computeKeyboardReorderedTabIds, computeReorderedTabIds } from "./workspaceTabOrder";
+import {
+  computeKeyboardReorderedTabIds,
+  computeReorderedTabIds,
+} from "../../lib/workspaceTabOrder";
 import { WorkspaceTabPill } from "./WorkspaceTabPill";
 
 import {

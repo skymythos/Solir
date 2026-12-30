@@ -111,12 +111,18 @@ describe("quoteFormatting & Quote UI", () => {
     const firstQuoteBtn = quoteButtons[0];
     expect(quoteButtons).toHaveLength(2);
     for (const button of quoteButtons) {
-      expect(button.title).toBe("Quote");
+      expect(button.getAttribute("aria-label")).toBe("Quote");
+      expect(button.title).toBe("");
       expect(button.querySelector("svg.lucide-quote")).toBeTruthy();
       expect(button.textContent).toBe("");
     }
     expect(firstQuoteBtn).toBeDefined();
-    if (firstQuoteBtn) fireEvent.click(firstQuoteBtn);
+    if (firstQuoteBtn) {
+      fireEvent.focus(firstQuoteBtn);
+      expect((await view.findByRole("tooltip")).textContent).toBe("Quote");
+      fireEvent.blur(firstQuoteBtn);
+      fireEvent.click(firstQuoteBtn);
+    }
 
     await waitFor(() => {
       expect(view.getByTestId("solir-composer-quote-bar").textContent).toContain(

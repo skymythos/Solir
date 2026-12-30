@@ -4,7 +4,7 @@ import { Button } from "../ui/button";
 import type { WorkspaceProject } from "@solir/protocol";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { SolirLogoMark } from "../SolirLogoMark";
+import { SolirLogoMark } from "../ui/SolirLogoMark";
 import { resolveStarterPrompt, STARTER_ACTIONS } from "./starterActions";
 
 function findActiveProject(projects: readonly WorkspaceProject[], activeProjectId: string | null) {

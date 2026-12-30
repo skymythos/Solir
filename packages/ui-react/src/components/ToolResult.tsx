@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Braces, Table2 } from "lucide-react";
 import { useI18n, type TranslateFn } from "../i18n";
 import { toolTable, toolResult, tableCell } from "../lib/toolResult";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "./ui/CopyButton";
 import { TooltipIconButton } from "./ui/tooltip";
 
 function ResultText({ text }: { readonly text: string }) {

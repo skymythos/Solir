@@ -4,7 +4,7 @@ import type { DiffFileSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { applyCommand } from "../../primitives/diffReview";
 import { cn } from "../../lib/utils";
-import { FilePathLabel } from "../FilePathLabel";
+import { FilePathLabel } from "../ui/FilePathLabel";
 import { ToolButton, ToolItem, ToolMenu, toggleEntry } from "../ui/ToolChrome";
 import { inIndex, inWorktree, type Review } from "./useReview";
 

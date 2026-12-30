@@ -3,32 +3,32 @@
   "large": {},
   "hotspots": {
     "internal/clef": [
-      25771,
+      25749,
       29,
-      32.4
+      32.97
     ],
     "internal/runtime/adapters": [
-      8524,
+      8476,
       2,
-      23.72
+      23.93
     ],
     "packages/stave/src/controllers": [
-      14789,
+      14786,
       9,
-      20.39
+      20.5
     ],
     "packages/ui-react/src/components/workbench": [
-      12875,
+      12779,
       11,
-      24.12
+      24.48
     ],
     "packages/ui-react/src/components": [
-      12167,
+      11913,
       8,
-      28.92
+      30.31
     ],
     "packages/stave/src/intents": [
-      6985,
+      6982,
       5,
       16.16
     ]
@@ -88,10 +88,12 @@
       "internal/clef/a2ui": [],
       "internal/clef/office": [],
       "internal/clef/projection": [
+        "internal/clef/projection/internal/turnkey",
         "internal/runtime/adapters",
         "internal/sandbox",
         "internal/tools"
       ],
+      "internal/clef/projection/internal/turnkey": [],
       "internal/clefclient": [
         "internal/bus"
       ],
@@ -200,9 +202,11 @@
       "internal/sandbox": [
         "internal/httpbody",
         "internal/identifier",
-        "internal/sandbox/internal/retirement"
+        "internal/sandbox/internal/retirement",
+        "internal/sandbox/internal/toolchain"
       ],
       "internal/sandbox/internal/retirement": [],
+      "internal/sandbox/internal/toolchain": [],
       "internal/sessionlog": [
         "internal/statefile"
       ],
@@ -275,7 +279,8 @@
         "packages/stave/src/controllers",
         "packages/stave/src/intents",
         "packages/stave/src/scheduler",
-        "packages/stave/src/state"
+        "packages/stave/src/state",
+        "packages/stave/src/types"
       ],
       "packages/stave/src/intents": [
         "packages/i18n/src",
@@ -421,6 +426,7 @@
         "packages/ui-react/src/primitives"
       ],
       "packages/ui-react/src/components/ui": [
+        "packages/protocol/src",
         "packages/stave/src",
         "packages/ui-react/src/i18n",
         "packages/ui-react/src/lib",
@@ -500,10 +506,10 @@
     {
       "from": "packages/stave/src/controllers",
       "to": "packages/stave/src/state",
-      "types": 65,
+      "types": 63,
       "runtime": 115,
-      "reachable": 713,
-      "consumers": 87
+      "reachable": 700,
+      "consumers": 86
     },
     {
       "from": "packages/stave/src/intents",

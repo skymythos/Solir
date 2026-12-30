@@ -427,21 +427,19 @@ final class SolirMacWorkAreaZoomRegistry {
     }
 }
 
-private func runZoomOnMainSync<T>(_ work: @MainActor () -> T) -> T {
+private func withZoomRegistry<T>(_ body: @MainActor (SolirMacWorkAreaZoomRegistry) -> T) -> T {
     if Thread.isMainThread {
-        return MainActor.assumeIsolated(work)
+        return MainActor.assumeIsolated { body(SolirMacWorkAreaZoomRegistry.shared) }
     }
-    var result: T?
-    DispatchQueue.main.sync {
-        result = MainActor.assumeIsolated(work)
+    return DispatchQueue.main.sync {
+        MainActor.assumeIsolated { body(SolirMacWorkAreaZoomRegistry.shared) }
     }
-    return result!
 }
 
 @_cdecl("solir_window_zoom_attach")
 public func solir_window_zoom_attach(_ nsViewPtr: UnsafeMutableRawPointer?) -> Int64 {
-    runZoomOnMainSync {
-        guard let session = SolirMacWorkAreaZoomRegistry.shared.ensureSession(nsViewPtr: nsViewPtr) else {
+    withZoomRegistry { registry in
+        guard let session = registry.ensureSession(nsViewPtr: nsViewPtr) else {
             return 0
         }
         return Int64(session.windowNumber)
@@ -450,15 +448,13 @@ public func solir_window_zoom_attach(_ nsViewPtr: UnsafeMutableRawPointer?) -> I
 
 @_cdecl("solir_window_zoom_toggle")
 public func solir_window_zoom_toggle(_ nsViewPtr: UnsafeMutableRawPointer?) -> Int32 {
-    runZoomOnMainSync {
-        SolirMacWorkAreaZoomRegistry.shared.toggle(nsViewPtr: nsViewPtr)
-    }
+    withZoomRegistry { $0.toggle(nsViewPtr: nsViewPtr) }
 }
 
 @_cdecl("solir_window_zoom_is_filled")
 public func solir_window_zoom_is_filled(_ nsViewPtr: UnsafeMutableRawPointer?) -> Int32 {
-    runZoomOnMainSync {
-        if SolirMacWorkAreaZoomRegistry.shared.isFilled(nsViewPtr: nsViewPtr) {
+    withZoomRegistry { registry in
+        if registry.isFilled(nsViewPtr: nsViewPtr) {
             return 1
         }
         return 0
@@ -467,7 +463,5 @@ public func solir_window_zoom_is_filled(_ nsViewPtr: UnsafeMutableRawPointer?) -
 
 @_cdecl("solir_window_zoom_unmount_all")
 public func solir_window_zoom_unmount_all() {
-    runZoomOnMainSync {
-        SolirMacWorkAreaZoomRegistry.shared.unmountAll()
-    }
+    withZoomRegistry { $0.unmountAll() }
 }

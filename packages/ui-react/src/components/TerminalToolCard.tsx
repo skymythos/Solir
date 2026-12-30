@@ -3,7 +3,7 @@ import {
   TerminalDrawerBody,
   TerminalExitFooter,
   TerminalHeaderActions,
-} from "./TerminalToolActions";
+} from "./ui/TerminalToolActions";
 import type { ConversationDetailMode, StreamBlock } from "@solir/protocol";
 import { Globe, Loader2, Plug, Terminal, XCircle } from "lucide-react";
 import { useI18n, type TranslateFn } from "../i18n";

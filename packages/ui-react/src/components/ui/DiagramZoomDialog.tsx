@@ -1,15 +1,15 @@
 import { Minus, Plus, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { useI18n } from "../i18n";
+import { useI18n } from "../../i18n";
 import { CopyButton } from "./CopyButton";
-import { Button } from "./ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
-import { TooltipIconButton } from "./ui/tooltip";
+import { Button } from "./button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./dialog";
+import { TooltipIconButton } from "./tooltip";
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5] as const;
 const DEFAULT_ZOOM_INDEX = 2;
 
-export interface DiagramZoomDialogProps {
+interface DiagramZoomDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly displayLang: string;

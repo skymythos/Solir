@@ -1,6 +1,6 @@
 import { useId, type ComponentType } from "react";
 import { Cpu, Globe } from "lucide-react";
-import { SolirLogoMark } from "./SolirLogoMark";
+import { SolirLogoMark } from "./ui/SolirLogoMark";
 import {
   CLAUDE_PATH,
   DEEPSEEK_PATH,

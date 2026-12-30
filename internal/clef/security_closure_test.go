@@ -708,15 +708,15 @@ func TestOptionalProfileImageDoesNotInterruptAntigravity(t *testing.T) {
 	}}
 	finishOther := g.beginSessionRun("other", "a")
 	defer finishOther()
-	if g.activeAntigravity("") {
+	if g.activeRuntime("agy", "") {
 		t.Fatal("idle runtime matched")
 	}
 	finish := g.beginSessionRun("thread", "b")
-	if !g.activeAntigravity("") || !g.activeAntigravity("local") || g.activeAntigravity("unrelated") {
+	if !g.activeRuntime("agy", "") || !g.activeRuntime("agy", "local") || g.activeRuntime("agy", "unrelated") {
 		t.Fatal("incorrect runtime scope")
 	}
 	finish()
-	if g.activeAntigravity("") {
+	if g.activeRuntime("agy", "") {
 		t.Fatal("stale runtime matched")
 	}
 }

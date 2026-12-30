@@ -14,6 +14,7 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/isolation"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
@@ -125,6 +126,9 @@ func TestScopeAntigravityWorker(t *testing.T) {
 		return &adapters.TurnRequest{ToolID: "agy", SessionID: "thread", WorkerIsolationKey: dir, Env: map[string]string{"SOLIR_EPHEMERAL_RUN_DIR": dir}, ExecSpecBase: sandbox.ExecSpec{ProfileID: "default", Layout: layout, Grants: threadGrants(dir, nil)}}
 	}
 	policy := sandbox.PersistedPolicy{PathGrants: []sandbox.PathGrant{{Path: "/project", Scope: sandbox.ScopeProject, Access: sandbox.AccessReadOnly}}}
+	scopeAntigravityWorker := func(turn *adapters.TurnRequest, prep *isolation.PreparedRun, mode string, snap sandbox.PersistedPolicy) {
+		projection.ScopeAntigravityWorker(turn, prep.SettingsPath, prep.MCPPath, prep.RunDir, mode, snap)
+	}
 	first, next := fresh("/one"), fresh("/two")
 	scopeAntigravityWorker(first, &isolation.PreparedRun{RunDir: "/one"}, "write", policy)
 	prep := &isolation.PreparedRun{RunDir: "/two"}

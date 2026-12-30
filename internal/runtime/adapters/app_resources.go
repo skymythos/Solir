@@ -7,13 +7,6 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 )
 
-type appPayload struct {
-	URI    string          `json:"uri"`
-	HTML   string          `json:"html"`
-	Result json.RawMessage `json:"result"`
-	Input  json.RawMessage `json:"input"`
-}
-
 type MCPAppProvider interface {
 	AttachApp(*CanonicalEvent, mcpwire.Resource, json.RawMessage, mcpwire.Result, func(string) string)
 }
@@ -21,37 +14,29 @@ type MCPAppProvider interface {
 type EmbeddedApps struct{}
 
 func (EmbeddedApps) AttachApp(ev *CanonicalEvent, r mcpwire.Resource, input json.RawMessage, out mcpwire.Result, scrub func(string) string) {
-	if ev.IsError || out.Failed || !mcpwire.ValidUIResourceURI(r.URI) {
+	if ev.IsError {
 		return
 	}
-	ev.Text = scrub(mcpwire.Summary(out))
-	html := mcpwire.Page(r)
-	if html == "" {
-		return
+	summary, data, ok := mcpwire.BuildAppAttachment(r, input, out, scrub)
+	if summary != "" || ok {
+		ev.Text = summary
 	}
-	result := mcpwire.ToolContent(out)
-	payload := appPayload{URI: scrub(r.URI), HTML: scrub(html), Result: scrubAppValue(result, scrub), Input: scrubAppValue(input, scrub)}
-	data, err := json.Marshal(payload)
-	if err != nil || len(data) > mcpwire.MaxEnvelopeBytes {
+	if !ok {
 		return
 	}
 	ev.ToolKind = "mcp_app"
 	ev.ToolAttachment = data
 }
+
 func (p *parsedTurnRequest) attachEmbeddedApp(ev *CanonicalEvent, input, raw json.RawMessage) {
-	if p.apps == nil || ev.IsError || len(raw) == 0 || len(raw) > mcpwire.MaxEnvelopeBytes {
+	if p.apps == nil || ev.IsError {
 		return
 	}
-	var out mcpwire.Result
-	if raw[0] == '[' {
-		if json.Unmarshal(raw, &out.Content) != nil {
-			return
-		}
-	} else if json.Unmarshal(raw, &out) != nil {
+	out, ok := mcpwire.DecodeResult(raw)
+	if !ok {
 		return
 	}
-	r, ok := mcpwire.EmbeddedResource(out, "")
-	if ok {
+	if r, found := mcpwire.EmbeddedResource(out, ""); found {
 		p.apps.AttachApp(ev, r, input, out, p.scrub)
 	}
 }

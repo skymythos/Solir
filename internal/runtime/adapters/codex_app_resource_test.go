@@ -28,7 +28,7 @@ func TestCodexAppResource(t *testing.T) {
 	if bytes.Contains(event.ToolAttachment, []byte("hidden-key")) || bytes.Contains(event.ToolAttachment, []byte("other-secret")) {
 		t.Fatal("raw metadata forwarded")
 	}
-	var payload appPayload
+	var payload mcpwire.AppPayload
 	if json.Unmarshal(event.ToolAttachment, &payload) != nil || payload.HTML != "<form>hello</form>" {
 		t.Fatal("invalid app data")
 	}

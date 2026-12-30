@@ -15,6 +15,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/clefclient"
 	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/hooks"
@@ -148,8 +149,7 @@ type Gateway struct {
 
 	approvalWaitersMu sync.Mutex
 	approvalWaiters   map[string]chan approvalWaitResult
-	domainGatesMu     sync.Mutex
-	domainGates       map[string]*domainElevationGate
+	domainGates       projection.DomainGates
 
 	sshClientsMu sync.Mutex
 	sshClients   map[string]*clefclient.Client

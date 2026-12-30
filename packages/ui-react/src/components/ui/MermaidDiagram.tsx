@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { cn } from "../lib/utils";
-import { SOLIR_MERMAID_THEMES, type MermaidColorScheme } from "./mermaidTheme";
+import { useCallback, useSyncExternalStore } from "react";
+import { cn } from "../../lib/utils";
+import { SOLIR_MERMAID_THEMES, type MermaidColorScheme } from "../../lib/mermaidTheme";
 
 export type DiagramRenderStatus = "loading" | "ready" | "unsupported" | "invalid";
 
@@ -194,12 +194,17 @@ export function useMermaidSvg(code: string): {
   const canRender = canRenderSvgInHost();
   const cacheKey = `${scheme}\0${trimmed}`;
   const getSnapshot = useCallback(() => peekMermaidCache(cacheKey), [cacheKey]);
-  const cached = useSyncExternalStore(subscribeMermaidCache, getSnapshot, getServerMermaidCache);
-
-  useEffect(() => {
-    if (!canRender || !trimmed || peekMermaidCache(cacheKey)) return;
-    void enqueueMermaidRender(cacheKey, trimmed, scheme);
-  }, [cacheKey, canRender, scheme, trimmed]);
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      const unsubscribe = subscribeMermaidCache(onStoreChange);
+      if (canRender && trimmed && !peekMermaidCache(cacheKey)) {
+        void enqueueMermaidRender(cacheKey, trimmed, scheme);
+      }
+      return unsubscribe;
+    },
+    [cacheKey, canRender, scheme, trimmed]
+  );
+  const cached = useSyncExternalStore(subscribe, getSnapshot, getServerMermaidCache);
 
   if (!trimmed) return { status: "invalid", svg: null };
   if (!canRender) return { status: "unsupported", svg: null };

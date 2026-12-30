@@ -13,7 +13,7 @@ import {
 } from "../ui/dialog";
 import { Button } from "../ui/button";
 import { ModelPicker } from "../ui/ModelPicker";
-import { CopyButton } from "../CopyButton";
+import { CopyButton } from "../ui/CopyButton";
 import { messageExcerpt } from "../../lib/quoteFormatting";
 import { CheckHistoryReceipt } from "../SentMessageEditor";
 

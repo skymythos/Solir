@@ -3,7 +3,7 @@ import { openTurn } from "../lib/turnTab";
 import { GitBranch, RefreshCw, CornerUpLeft, FileDiff } from "lucide-react";
 import { AnswerFeedback } from "./NoteActions";
 import { ResponseChoice } from "./ResponseChoice";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "./ui/CopyButton";
 import { MessageSquarePlus, Pencil, Quote, RotateCcw } from "lucide-react";
 import type { StreamBlock } from "@solir/protocol";
 import { cn } from "../lib/utils";

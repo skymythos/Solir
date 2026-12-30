@@ -16,6 +16,7 @@ const delays = {
   processPoll: 5000,
   appHandshake: 5000,
   regexSearch: 650,
+  tooltipOpen: 250,
 } as const;
 
 const completionNoticeDuration = 2400;

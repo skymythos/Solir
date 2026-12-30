@@ -1,6 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
-import { CopyButton } from "../../CopyButton";
+import { CopyButton } from "../../ui/CopyButton";
 import type { ReviewProps } from "./usePullRequest";
 import { reviewStatus } from "./reviewLabels";
 

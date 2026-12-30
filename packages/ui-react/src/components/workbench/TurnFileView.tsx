@@ -10,7 +10,7 @@ import {
   RichDocumentPreview,
 } from "./review/RichDocumentPreview";
 import { useTextSearch } from "../../primitives/useTextSearch";
-import { CopyButton } from "../CopyButton";
+import { CopyButton } from "../ui/CopyButton";
 import { Button } from "../ui/button";
 import { ToolBar, ToolButton, useToolKeys, useToolView } from "../ui/ToolChrome";
 import { ToolFind, useToolFind } from "../ui/ToolFind";

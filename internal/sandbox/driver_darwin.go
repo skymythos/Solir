@@ -12,6 +12,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/sandbox/internal/toolchain"
 )
 
 type darwinSeatbeltDriver struct{}
@@ -44,7 +46,7 @@ func (d *darwinSeatbeltDriver) Prepare(ctx context.Context, spec ExecSpec) (*Pre
 		cmd.Dir = spec.WorkDir
 	}
 	cmd.Env = buildSandboxEnv(spec, profileHome, cfgDir, tmpDir)
-	preferDeveloperTools(cmd.Env)
+	toolchain.PreferDeveloperTools(cmd.Env)
 
 	return &PreparedCmd{
 		offline: spec.offline,
@@ -146,7 +148,7 @@ func ensureIsolatedKeychain(ctx context.Context, profileHome string) {
 	}
 	kcCtx, cancel := keychainSetupBudget.bind(ctx)
 	defer cancel()
-	env := withReplacedEnv(os.Environ(), "HOME", profileHome)
+	env := toolchain.WithReplacedEnv(os.Environ(), "HOME", profileHome)
 	commands := [][]string{
 		{"-i"},
 		{"set-keychain-settings", kcPath},
@@ -162,31 +164,6 @@ func ensureIsolatedKeychain(ctx context.Context, profileHome string) {
 			return
 		}
 	}
-}
-
-func preferDeveloperTools(env []string) {
-	for i, entry := range env {
-		path, ok := strings.CutPrefix(entry, "PATH=")
-		if !ok {
-			continue
-		}
-		const tools = "/Library/Developer/CommandLineTools/usr/bin:/Applications/Xcode.app/Contents/Developer/usr/bin"
-		expanded := strings.Replace(":"+path+":", ":/usr/bin:", ":"+tools+":/usr/bin:", 1)
-		env[i] = "PATH=" + expanded[1:len(expanded)-1]
-		return
-	}
-}
-
-func withReplacedEnv(base []string, key, val string) []string {
-	prefix := key + "="
-	out := make([]string, 0, len(base)+1)
-	for _, entry := range base {
-		if strings.HasPrefix(entry, prefix) {
-			continue
-		}
-		out = append(out, entry)
-	}
-	return append(out, prefix+val)
 }
 
 func writeUserToolchainReadRules(b *seatbeltBuilder, userHome string) {
@@ -232,70 +209,10 @@ func writeBinaryReadRule(b *seatbeltBuilder, binaryPath, userHome string) {
 		return
 	}
 	b.allowLiteral("file-read* file-map-executable", cleanBin)
-	for _, bundleRoot := range resolveCompanionBundleRoots(cleanBin) {
+	for _, bundleRoot := range toolchain.ResolveCompanionBundleRoots(cleanBin, ResolveWithExistingAncestor) {
 		if userHome == "" || ValidateGrantPath(bundleRoot, userHome) == nil {
 			b.allowSubpath("file-read* file-map-executable", bundleRoot)
 		}
-	}
-}
-
-func resolveCompanionBundleRoots(cleanBin string) []string {
-	dir := filepath.Dir(cleanBin)
-	slashedDir := filepath.ToSlash(dir)
-	if strings.HasSuffix(slashedDir, "/Contents/Resources/codex-cli/bin") {
-		return []string{filepath.Dir(dir)}
-	}
-	if strings.HasSuffix(slashedDir, "/Contents/Resources/codex-cli") {
-		return []string{dir}
-	}
-	if strings.Contains(slashedDir, "/Application Support/Claude/claude-code/") {
-		return []string{dir}
-	}
-	if filepath.Base(dir) != "bin" {
-		return nil
-	}
-	return resolveNPMCompanionRoots(cleanBin, dir)
-}
-
-func resolveNPMCompanionRoots(cleanBin, binDir string) []string {
-	pkgs := npmCompanionPackages(filepath.Base(cleanBin))
-	if len(pkgs) == 0 {
-		return nil
-	}
-	modulesRoot := filepath.Join(ResolveWithExistingAncestor(filepath.Dir(binDir)), "lib", "node_modules")
-	primaryRoot := filepath.Join(modulesRoot, filepath.FromSlash(pkgs[0]))
-	resolved, err := filepath.EvalSymlinks(cleanBin)
-	if err != nil || !strings.HasPrefix(resolved, primaryRoot+string(filepath.Separator)) {
-		return nil
-	}
-	roots := []string{primaryRoot}
-	for _, extraPkg := range pkgs[1:] {
-		extraRoot := filepath.Join(modulesRoot, filepath.FromSlash(extraPkg))
-		if isExistingDir(extraRoot) {
-			roots = append(roots, extraRoot)
-		}
-	}
-	return roots
-}
-
-func npmCompanionPackages(binName string) []string {
-	switch binName {
-	case "codex":
-		return []string{"@openai/codex", "@openai/codex-darwin-arm64", "@openai/codex-darwin-x64"}
-	case "claude":
-		return []string{"@anthropic-ai/claude-code"}
-	case "gemini":
-		return []string{"@google/gemini-cli"}
-	case "opencode":
-		return []string{"opencode-ai", "opencode-darwin-arm64", "opencode-darwin-x64"}
-	case "pi":
-		return []string{"@mariozechner/pi-coding-agent"}
-	case "qwen":
-		return []string{"@qwen-code/qwen-code"}
-	case "dsh":
-		return []string{"@deepseek-ai/dsh"}
-	default:
-		return nil
 	}
 }
 
@@ -418,13 +335,12 @@ func writeUnixSocketOutboundRule(b *strings.Builder, rawPath string) {
 	}
 }
 
+func withReplacedEnv(base []string, key, val string) []string {
+	return toolchain.WithReplacedEnv(base, key, val)
+}
+
 func escapeSBPLString(raw string) (string, bool) {
-	if raw == "" || strings.ContainsAny(raw, "\x00\r\n") {
-		return "", false
-	}
-	escaped := strings.ReplaceAll(raw, `\`, `\\`)
-	escaped = strings.ReplaceAll(escaped, `"`, `\"`)
-	return escaped, true
+	return toolchain.EscapeSBPLString(raw)
 }
 
 func writeTunnelSocketRule(b *seatbeltBuilder, spec ExecSpec) {

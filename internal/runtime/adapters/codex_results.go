@@ -1,7 +1,6 @@
 package adapters
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/url"
 	"strings"
@@ -10,21 +9,19 @@ import (
 )
 
 const (
-	maxSourceURLBytes    = 4096
-	maxSearchQueries     = 12
-	maxSourceCandidates  = 100
-	maxSearchSources     = 24
-	maxSourceRowBytes    = 128 << 10
-	maxSearchDepth       = 24
-	maxSearchResultBytes = 512 << 10
+	maxSourceURLBytes   = 4096
+	maxSearchQueries    = 12
+	maxSourceCandidates = 100
+	maxSearchSources    = 24
+	maxSourceRowBytes   = 128 << 10
 )
 
 const codexActionSearch = "search"
 
 const (
-	maxToolInput     = 8 << 10
+	maxToolInput     = mcpwire.MaxToolInputBytes
 	maxWebReport     = 36 << 10
-	omittedToolInput = "[input truncated]"
+	omittedToolInput = mcpwire.OmittedToolInput
 )
 
 type webAction struct {
@@ -64,7 +61,7 @@ func safeWebSource(row webSource, scrub func(string) string) (webSource, bool) {
 		return webSource{}, false
 	}
 	for key := range u.Query() {
-		if privateResultKey(key) {
+		if mcpwire.IsPrivateResultKey(key) {
 			return webSource{}, false
 		}
 	}
@@ -159,84 +156,10 @@ func webDetails(item *codexItemPayload, scrub func(string) string) (string, stri
 	return label, w.pack()
 }
 
-func privateResultKey(key string) bool {
-	normalized := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(key))
-	switch normalized {
-	case "authorization", "cookie", "setcookie", "apikey", "token", "idtoken", "accesstoken", "refreshtoken", "password", "passphrase", "secret", "clientsecret", "privatekey", "credential", "credentials", "signature", "xamzsignature":
-		return true
-	}
-	return false
+func toolInput(raw json.RawMessage, scrub func(string) string) string {
+	return mcpwire.FormatToolInput(raw, scrub)
 }
 
-func cleanToolValue(value any, scrub func(string) string, depth int) any {
-	if depth > maxSearchDepth {
-		return "[truncated]"
-	}
-	switch v := value.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for key, field := range v {
-			if key == "_meta" || privateResultKey(key) {
-				continue
-			}
-			out[scrub(key)] = cleanToolValue(field, scrub, depth+1)
-		}
-		return out
-	case []any:
-		for i, field := range v {
-			v[i] = cleanToolValue(field, scrub, depth+1)
-		}
-		return v
-	case string:
-		return scrub(v)
-	default:
-		return v
-	}
-}
-func scrubAppValue(value json.RawMessage, scrub func(string) string) json.RawMessage {
-	if len(value) == 0 || len(value) > maxSearchResultBytes {
-		return nil
-	}
-	var v any
-	decoder := json.NewDecoder(bytes.NewReader(value))
-	decoder.UseNumber()
-	if decoder.Decode(&v) != nil {
-		return nil
-	}
-	clean, err := json.Marshal(cleanToolValue(v, scrub, 0))
-	if err != nil {
-		return nil
-	}
-	return clean
-}
-func toolInput(raw json.RawMessage, scrub func(string) string) string {
-	if len(raw) == 0 || string(raw) == "null" {
-		return ""
-	}
-	if len(raw) > maxToolInput {
-		return "args: " + omittedToolInput
-	}
-	data := scrubAppValue(raw, scrub)
-	if len(data) == 0 || len(data) > maxToolInput {
-		return "args: " + omittedToolInput
-	}
-	return "args: " + string(data)
-}
 func toolResult(raw json.RawMessage, scrub func(string) string) (string, bool) {
-	if len(raw) == 0 || string(raw) == "null" {
-		return "", false
-	}
-	var result mcpwire.Result
-	if json.Unmarshal(raw, &result) != nil || (result.Content == nil && len(result.Structured) == 0) {
-		return string(scrubAppValue(raw, scrub)), result.Failed
-	}
-	text := scrub(mcpwire.Summary(result))
-	data := scrubAppValue(result.Structured, scrub)
-	if len(data) == 0 || string(data) == "null" {
-		return text, result.Failed
-	}
-	if text == "" || text == string(data) {
-		return string(data), result.Failed
-	}
-	return text + "\n\n" + string(data), result.Failed
+	return mcpwire.FormatToolResult(raw, scrub)
 }

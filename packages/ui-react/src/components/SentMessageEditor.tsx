@@ -6,7 +6,7 @@ import type { StreamBlock } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { useDispatch } from "../primitives/StaveContext";
 import { useRevisionStatus, type RevisionStatus } from "../primitives/useRevisionStatus";
-import { CopyButton } from "./CopyButton";
+import { CopyButton } from "./ui/CopyButton";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 

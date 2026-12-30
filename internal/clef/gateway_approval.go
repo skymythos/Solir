@@ -236,44 +236,8 @@ func buildApprovalRecord(
 	}
 }
 
-type domainElevationGate struct {
-	ch   chan struct{}
-	refs int
-}
-
 func (g *Gateway) acquireDomainElevationGate(ctx context.Context, projectID, host string) (func(), error) {
-	key := projectID + "\x00" + host
-	g.domainGatesMu.Lock()
-	if g.domainGates == nil {
-		g.domainGates = make(map[string]*domainElevationGate)
-	}
-	gate := g.domainGates[key]
-	if gate == nil {
-		gate = &domainElevationGate{ch: make(chan struct{}, 1)}
-		g.domainGates[key] = gate
-	}
-	gate.refs++
-	g.domainGatesMu.Unlock()
-
-	select {
-	case gate.ch <- struct{}{}:
-		return func() {
-			<-gate.ch
-			g.releaseDomainElevationGateRef(key, gate)
-		}, nil
-	case <-ctx.Done():
-		g.releaseDomainElevationGateRef(key, gate)
-		return nil, ctx.Err()
-	}
-}
-
-func (g *Gateway) releaseDomainElevationGateRef(key string, gate *domainElevationGate) {
-	g.domainGatesMu.Lock()
-	defer g.domainGatesMu.Unlock()
-	gate.refs--
-	if gate.refs <= 0 && g.domainGates[key] == gate {
-		delete(g.domainGates, key)
-	}
+	return g.domainGates.Acquire(ctx, projectID, host)
 }
 
 func (g *Gateway) activeRuntime(toolID, projectID string) bool {
@@ -296,10 +260,6 @@ func (g *Gateway) activeRuntime(toolID, projectID string) bool {
 	return false
 }
 
-func (g *Gateway) activeAntigravity(projectID string) bool {
-	return g.activeRuntime("agy", projectID)
-}
-
 func (g *Gateway) activeOrResidentRuntime(toolID, projectID string) bool {
 	if g.activeRuntime(toolID, projectID) {
 		return true
@@ -308,24 +268,7 @@ func (g *Gateway) activeOrResidentRuntime(toolID, projectID string) bool {
 }
 
 func isCodexBackgroundAssetHost(rawHost string) bool {
-	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(rawHost)), ".")
-	region, ok := strings.CutPrefix(host, "sdmntpr")
-	if !ok {
-		return false
-	}
-	region, ok = strings.CutSuffix(region, ".oaiusercontent.com")
-	if !ok || region == "" || strings.Contains(region, ".") {
-		return false
-	}
-	for i := range len(region) {
-		ch := region[i]
-		isLower := ch >= 'a' && ch <= 'z'
-		isDigit := ch >= '0' && ch <= '9'
-		if !isLower && !isDigit && ch != '-' {
-			return false
-		}
-	}
-	return true
+	return projection.IsCodexBackgroundAssetHost(rawHost)
 }
 
 func domainAccessApprovalRequest(approvalID, projectID, host string) *clefpb.ApprovalRequest {

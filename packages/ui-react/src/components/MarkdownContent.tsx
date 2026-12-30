@@ -9,8 +9,8 @@ import {
   type TableAlign,
 } from "../lib/markdownParser";
 import { cn } from "../lib/utils";
-import { CodeFenceCard } from "./MarkdownCodeFence";
-import { MarkdownDiagramCard } from "./MarkdownDiagramCard";
+import { CodeFenceCard } from "./ui/MarkdownCodeFence";
+import { MarkdownDiagramCard } from "./ui/MarkdownDiagramCard";
 import { MarkdownInlineLink } from "./MarkdownInlineLink";
 import { InlineCodeOrThread, InlineTextWithThreads } from "./ThreadShortcutButton";
 

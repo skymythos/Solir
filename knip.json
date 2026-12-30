@@ -1,5 +1,5 @@
 {
-  "ignore": ["packages/*/src/generated/**"],
+  "ignore": ["packages/*/src/generated/**", ".github/modernize/**"],
   "workspaces": {
     ".": {
       "entry": [

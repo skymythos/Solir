@@ -3,7 +3,7 @@ import { useCallback, useState, type FormEvent, type KeyboardEvent } from "react
 import { Activity, ArrowUp, ShieldAlert } from "lucide-react";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice, useStaveGraph } from "../primitives/StaveContext";
-import { SolirLogoMark } from "./SolirLogoMark";
+import { SolirLogoMark } from "./ui/SolirLogoMark";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Input } from "./ui/primitives";
