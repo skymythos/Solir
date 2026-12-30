@@ -145,7 +145,7 @@ export function NewConversation({ onCreate }: { onCreate: () => void }) {
         void dispatch({ kind: "session.create", title: t("sidebar.newChat") });
       }}
     >
-      <SquarePen className="size-4" />
+      <SquarePen className="size-4 shrink-0" strokeWidth={1.7} />
       {t("sidebar.newChat")}
     </button>
   );
