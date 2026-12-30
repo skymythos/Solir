@@ -2,6 +2,7 @@ package rejoin
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 
@@ -136,7 +137,7 @@ func (p *Peers[C]) Call(ctx context.Context, route Route[C], call func(*C) ([]by
 			route.Conn = conn
 		}
 		raw, err := call(route.Conn)
-		if err != errDetached {
+		if !errors.Is(err, errDetached) {
 			return raw, err
 		}
 		route.Conn = nil
