@@ -1,3 +1,6 @@
+import type { ConversationDetailMode, StreamBlock } from "@solir/protocol";
+import type { TranslateFn } from "../i18n";
+
 export const toolDisplayBytes = 192 * 1024;
 const minimumJsonChars = 2;
 
@@ -121,4 +124,32 @@ export function formatToolContent(content: string): FormattedToolContent {
     args: args || undefined,
     output: output || undefined,
   };
+}
+
+function resolveProseHeadline(isRunning: boolean, isError: boolean, t: TranslateFn): string {
+  if (isRunning) return t("stream.runningCommand");
+  if (isError) return t("stream.commandFailed");
+  return t("stream.ranCommand");
+}
+
+export function resolveCommandHeadline(
+  block: StreamBlock,
+  detailMode: ConversationDetailMode,
+  isError: boolean,
+  t: TranslateFn
+): string {
+  if (detailMode === "STEPS_PROSE") {
+    return resolveProseHeadline(Boolean(block.streaming), isError, t);
+  }
+  const cmd = block.meta?.command?.trim();
+  if (cmd) return cmd;
+  return block.title ?? t("stream.toolCall");
+}
+
+export function resolveOutputText(block: StreamBlock): string {
+  if (!block.content) return "";
+  const fmt = formatToolContent(block.content);
+  if (fmt.raw) return fmt.raw;
+  if (fmt.output && fmt.args) return `${fmt.args}\n\n${fmt.output}`;
+  return fmt.output ?? fmt.args ?? block.content;
 }

@@ -6,10 +6,8 @@ import {
 } from "./ui/TerminalToolActions";
 import type { ConversationDetailMode, StreamBlock } from "@solir/protocol";
 import { Loader2, Terminal, XCircle } from "lucide-react";
-import { useI18n, type TranslateFn } from "../i18n";
-import { commandIssue } from "../lib/turnActivityClassify";
-import { formatToolContent } from "../lib/formatToolContent";
-import { formatShortDuration, isBlockFailed } from "../lib/turnActivityModel";
+import { useI18n } from "../i18n";
+import { buildTerminalViewModel } from "../lib/turnActivityClassify";
 import { cn } from "../lib/utils";
 
 const previewOutputLines = 8;
@@ -32,34 +30,6 @@ function resolveToolIcon(isRunning: boolean, isError: boolean) {
   return <Terminal className="size-3.5 shrink-0 text-muted-foreground" />;
 }
 
-function resolveProseHeadline(isRunning: boolean, isError: boolean, t: TranslateFn): string {
-  if (isRunning) return t("stream.runningCommand");
-  if (isError) return t("stream.commandFailed");
-  return t("stream.ranCommand");
-}
-
-function resolveCommandHeadline(
-  block: StreamBlock,
-  detailMode: ConversationDetailMode,
-  isError: boolean,
-  t: TranslateFn
-): string {
-  if (detailMode === "STEPS_PROSE") {
-    return resolveProseHeadline(Boolean(block.streaming), isError, t);
-  }
-  const cmd = block.meta?.command?.trim();
-  if (cmd) return cmd;
-  return block.title ?? t("stream.toolCall");
-}
-
-function resolveOutputText(block: StreamBlock): string {
-  if (!block.content) return "";
-  const fmt = formatToolContent(block.content);
-  if (fmt.raw) return fmt.raw;
-  if (fmt.output && fmt.args) return `${fmt.args}\n\n${fmt.output}`;
-  return fmt.output ?? fmt.args ?? block.content;
-}
-
 function resolveContainerTone(isError: boolean): string {
   if (isError) return "border-destructive/35 bg-destructive/[0.04]";
   return "border-border/75 bg-card/85";
@@ -73,62 +43,6 @@ function resolveAlignmentClass(expanded: boolean): string {
 function resolveHeadlineTextClass(expanded: boolean): string {
   if (expanded) return "select-text whitespace-pre-wrap [overflow-wrap:anywhere]";
   return "truncate";
-}
-
-function resolveDefaultExpanded(
-  detailMode: ConversationDetailMode,
-  isRunning: boolean,
-  isError: boolean,
-  hasOutput: boolean
-): boolean {
-  if (isError) return true;
-  if (!hasOutput) return false;
-  return isRunning && detailMode === "STEPS_COMMANDS";
-}
-
-function commandLabel(
-  block: StreamBlock,
-  issue: ReturnType<typeof commandIssue>,
-  isError: boolean,
-  t: TranslateFn
-) {
-  if (issue === "empty") return t("activity.noMatches");
-  if (issue === "declined") return t("decision.rejected");
-  if (issue === "failed") return t("stream.exitCode", { code: block.meta?.exitCode ?? 0 });
-  if (isError) return t("stream.toolFailed");
-  return "";
-}
-
-function terminalStatus(block: StreamBlock, inActivity: boolean, t: TranslateFn) {
-  const issue = commandIssue(block);
-  const empty = issue === "empty";
-  const isError = !empty && isBlockFailed(block);
-  const prominent = isError && !(inActivity && issue === "failed");
-  return { isError, empty, prominent, label: commandLabel(block, issue, isError, t) };
-}
-
-function buildTerminalViewModel(
-  block: StreamBlock,
-  detailMode: ConversationDetailMode,
-  inActivity: boolean,
-  t: TranslateFn
-) {
-  const isRunning = Boolean(block.streaming);
-  const status = terminalStatus(block, inActivity, t);
-  const output = resolveOutputText(block).trim();
-  const commandText = block.meta?.command?.trim() ?? "";
-  const canExpand = Boolean(output) || Boolean(commandText);
-  return {
-    isRunning,
-    ...status,
-    output,
-    commandText,
-    headline: resolveCommandHeadline(block, detailMode, status.isError, t),
-    durationText: formatShortDuration(block.meta?.durationMs ?? 0),
-    defaultExpanded:
-      canExpand && resolveDefaultExpanded(detailMode, isRunning, status.prominent, Boolean(output)),
-    canExpand,
-  };
 }
 
 function canExpandFullOutput(

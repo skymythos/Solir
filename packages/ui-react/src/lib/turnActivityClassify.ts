@@ -1,7 +1,12 @@
-import { unwrapShellCommand } from "./formatToolContent";
+import type { TranslateFn } from "../i18n";
+import { resolveCommandHeadline, resolveOutputText, unwrapShellCommand } from "./formatToolContent";
 import { turnPhase } from "@solir/protocol";
 import { millis } from "./units";
-import type { BlockStructuralDescriptor, StreamBlock } from "@solir/protocol";
+import type {
+  BlockStructuralDescriptor,
+  ConversationDetailMode,
+  StreamBlock,
+} from "@solir/protocol";
 
 const secondsPerMinute = 60;
 
@@ -211,4 +216,60 @@ export function groupActivity(
   }
   appendGroup(items, run);
   return items;
+}
+
+function resolveDefaultExpanded(
+  detailMode: ConversationDetailMode,
+  isRunning: boolean,
+  isError: boolean,
+  hasOutput: boolean
+): boolean {
+  if (isError) return true;
+  if (!hasOutput) return false;
+  return isRunning && detailMode === "STEPS_COMMANDS";
+}
+
+function commandLabel(
+  block: StreamBlock,
+  issue: ReturnType<typeof commandIssue>,
+  isError: boolean,
+  t: TranslateFn
+) {
+  if (issue === "empty") return t("activity.noMatches");
+  if (issue === "declined") return t("decision.rejected");
+  if (issue === "failed") return t("stream.exitCode", { code: block.meta?.exitCode ?? 0 });
+  if (isError) return t("stream.toolFailed");
+  return "";
+}
+
+function terminalStatus(block: StreamBlock, inActivity: boolean, t: TranslateFn) {
+  const issue = commandIssue(block);
+  const empty = issue === "empty";
+  const isError = !empty && isBlockFailed(block);
+  const prominent = isError && !(inActivity && issue === "failed");
+  return { isError, empty, prominent, label: commandLabel(block, issue, isError, t) };
+}
+
+export function buildTerminalViewModel(
+  block: StreamBlock,
+  detailMode: ConversationDetailMode,
+  inActivity: boolean,
+  t: TranslateFn
+) {
+  const isRunning = Boolean(block.streaming);
+  const status = terminalStatus(block, inActivity, t);
+  const output = resolveOutputText(block).trim();
+  const commandText = block.meta?.command?.trim() ?? "";
+  const canExpand = Boolean(output) || Boolean(commandText);
+  return {
+    isRunning,
+    ...status,
+    output,
+    commandText,
+    headline: resolveCommandHeadline(block, detailMode, status.isError, t),
+    durationText: formatShortDuration(block.meta?.durationMs ?? 0),
+    defaultExpanded:
+      canExpand && resolveDefaultExpanded(detailMode, isRunning, status.prominent, Boolean(output)),
+    canExpand,
+  };
 }
