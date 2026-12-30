@@ -213,10 +213,15 @@ func (s *codexModelSession) current() bool {
 
 func (s *codexModelSession) inherit(previous *codexModelSession, p *parsedTurnRequest) {
 	s.required = s.catalog != nil
-	s.plan = p.thread != nil && p.thread.ThreadID != ""
-	if previous != nil && previous.worker == s.worker && previous.account == s.account {
+	sameScope := previous != nil && previous.worker == s.worker && previous.account == s.account
+	hot := sameScope && s.worker.cachedThreadID(p, s.account) != ""
+	s.plan = p.thread != nil && p.thread.ThreadID != "" && !hot
+	if !sameScope {
+		return
+	}
+	s.required = s.required || previous.required
+	if hot {
 		s.model, s.effort, s.plan = previous.model, previous.effort, previous.plan
-		s.required = s.required || previous.required
 	}
 }
 
@@ -288,12 +293,18 @@ func (w *codexWorker) turnSelection(ctx context.Context, p *parsedTurnRequest) (
 	return model, effort, nil
 }
 
+func (s *codexModelSession) needsConfigDefaults(p *parsedTurnRequest, model, effort string) bool {
+	if s.plan || strings.EqualFold(p.collaborationMode, "plan") || s.effort != "" {
+		return true
+	}
+	return model == "" && (s.model != "" || effort != "")
+}
+
 func (s *codexModelSession) defaults(ctx context.Context, p *parsedTurnRequest, model, effort string) (string, string, error) {
 	if s.catalog != nil && model != "" {
 		return s.catalog.resolve(model, effort, "", "")
 	}
-	resumed := p.thread != nil && p.thread.ThreadID != ""
-	if !resumed && !s.plan && !strings.EqualFold(p.collaborationMode, "plan") && s.model == "" && s.effort == "" && effort == "" {
+	if !s.needsConfigDefaults(p, model, effort) {
 		return model, effort, nil
 	}
 	var response struct {
@@ -311,6 +322,7 @@ func (s *codexModelSession) defaults(ctx context.Context, p *parsedTurnRequest, 
 }
 
 func (c *codexModelCatalog) resolve(model, effort, profile, level string) (string, string, error) {
+	profile = resolveCodexWireModel(profile)
 	if model == "" {
 		model = profile
 	}

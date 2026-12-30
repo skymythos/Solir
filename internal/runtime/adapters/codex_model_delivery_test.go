@@ -15,6 +15,7 @@ func TestCodexModelResetsAndPlan(t *testing.T) {
 		{"", "auto", "", "", "2/4/beta/xhigh"},
 		{"", "", "", "plan", "2/4/beta/xhigh/plan"},
 		{"recommend", "auto", "", "", "2/4/alpha/low"},
+		{"auto-config", "auto", "", "", "2/4/alpha/low"},
 		{"", "alpha", "", "", "2/4/alpha/low"},
 		{"", "beta", "high", "plan", "2/4/beta/high/plan"},
 		{"fixed", "fixed", "", "", "2/4/fixed//default"},
@@ -179,4 +180,64 @@ func TestCodexModelWriteGuard(t *testing.T) {
 	if err := writeJSONLine(&out, &mu, jsonRPCRequest{Method: codexTurnStart, Params: params}); !errors.Is(err, ErrSessionConfiguration) || out.Len() != 0 {
 		t.Fatalf("stale request wrote %d bytes: %v", out.Len(), err)
 	}
+}
+
+func TestCodexAutomaticContinuationAndDefaultEffort(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, wantFirst, wantSecond string
+	}{
+		{"catalog-unavailable-empty-config", "unavailable-empty", "1/1//", "2/2//"},
+		{"catalog-present-empty-config", "recommend", "1/2//", "2/4//"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, driver, req := modelTestRouter(t)
+			req.Model, req.Effort = "auto", ""
+			req.Env = map[string]string{"SOLIR_MOCK_CATALOG": tc.mode}
+			first, err := r.RunTurn(t.Context(), req, nil)
+			if err != nil || first.Text != tc.wantFirst || first.Thread == nil {
+				t.Fatalf("first auto turn: %+v %v", first, err)
+			}
+			req.Thread, req.RunID = first.Thread, "second"
+			second, err := r.RunTurn(t.Context(), req, nil)
+			if err != nil || second.Text != tc.wantSecond || second.Thread == nil || second.Thread.ThreadID != first.Thread.ThreadID || driver.prepareCount() != 1 {
+				t.Fatalf("second auto turn: %+v %v", second, err)
+			}
+		})
+	}
+
+	t.Run("same-worker-fork-resets-sticky-plan", func(t *testing.T) {
+		r, _, req := modelTestRouter(t)
+		req.CollaborationMode = "plan"
+		first, err := r.RunTurn(t.Context(), req, nil)
+		if err != nil || first.Thread == nil {
+			t.Fatalf("plan turn: %+v %v", first, err)
+		}
+		req.CollaborationMode, req.Model, req.Effort, req.Thread, req.RunID = "default", "auto", "", first.Thread, "two"
+		if _, err = r.RunTurn(t.Context(), req, nil); err != nil {
+			t.Fatalf("exit plan: %v", err)
+		}
+		forkRef := *first.Thread
+		forkRef.Fork = true
+		req.Thread, req.RunID = &forkRef, "three"
+		forked, err := r.RunTurn(t.Context(), req, nil)
+		if err != nil || forked.Text != "3/6/beta/xhigh/default" {
+			t.Fatalf("forked plan reset: %+v %v", forked, err)
+		}
+	})
+
+	t.Run("routed-explicit-model-keeps-default-effort", func(t *testing.T) {
+		r, _, req := modelTestRouter(t)
+		req.Thread = nil
+		req.Env = map[string]string{"SOLIR_MOCK_CATALOG": "unavailable-empty", "SOLIR_MAAS_API_KEY": "fixture"}
+		req.Model, req.Effort = "provider-a", ""
+		first, err := r.RunTurn(t.Context(), req, nil)
+		if err != nil || first.Text != "1/0/provider-a/" {
+			t.Fatalf("first routed turn: %+v %v", first, err)
+		}
+		req.Model, req.RunID = "provider-b", "two"
+		second, err := r.RunTurn(t.Context(), req, nil)
+		if err != nil || second.Text != "2/0/provider-b/" {
+			t.Fatalf("second routed turn: %+v %v", second, err)
+		}
+	})
 }

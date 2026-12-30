@@ -167,9 +167,10 @@ func TestCodexLoopbackReset(t *testing.T) {
 
 type fixtureAccount struct {
 	io.WriteCloser
-	worker       *codexWorker
-	invalidateAt string
-	pages, turns int
+	worker          *codexWorker
+	invalidateAt    string
+	rejectModelList bool
+	pages, turns    int
 }
 
 func (f *fixtureAccount) Write(line []byte) (int, error) {
@@ -183,6 +184,10 @@ func (f *fixtureAccount) Write(line []byte) (int, error) {
 		return len(line), nil
 	case codexModelList:
 		f.pages++
+		if f.rejectModelList {
+			f.worker.dispatchLine(fmt.Appendf(nil, `{"id":%s,"error":{"code":-32000,"message":"catalog timeout"}}`, req.ID))
+			return len(line), nil
+		}
 	case codexTurnStart:
 		f.turns++
 	}
@@ -324,6 +329,48 @@ func TestCodexLoopbackCold(t *testing.T) {
 				t.Fatal("unexpected thread identity")
 			}
 			capture.expectContinuation(t, before)
+		})
+	}
+}
+
+func TestCodexLoopbackUnconfiguredAutoContinuation(t *testing.T) {
+	for _, rejectCatalog := range []bool{true, false} {
+		t.Run(fmt.Sprintf("rejectCatalog=%t", rejectCatalog), func(t *testing.T) {
+			a, req, httpCalls := localCodex(t)
+			configPath := filepath.Join(req.Env["CODEX_HOME"], "config.toml")
+			rawCfg, err := os.ReadFile(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stripped []string
+			for line := range strings.SplitSeq(string(rawCfg), "\n") {
+				if strings.HasPrefix(line, "model=") || strings.HasPrefix(line, "model_reasoning_effort=") {
+					continue
+				}
+				stripped = append(stripped, line)
+			}
+			if err := os.WriteFile(configPath, []byte(strings.Join(stripped, "\n")), 0600); err != nil {
+				t.Fatal(err)
+			}
+			f := bindFixtureAccount(t, a, req)
+			f.rejectModelList = rejectCatalog
+			req.Thread = &ThreadReference{}
+			req.Model, req.Effort, req.Prompt = "auto", "", firstProbe
+			first, err := a.RunTurn(t.Context(), req, nil)
+			if err != nil || first.Text != "fixture_ok" || first.Thread == nil || first.Thread.ThreadID == "" {
+				t.Fatalf("first auto turn: %+v %v", first, err)
+			}
+			req.RunID, req.Thread, req.Prompt = "second", first.Thread, nextProbe
+			second, err := a.RunTurn(t.Context(), req, nil)
+			if err != nil || second.Text != "fixture_ok" || second.Thread == nil || second.Thread.ThreadID != first.Thread.ThreadID {
+				t.Fatalf("second auto turn: %+v %v", second, err)
+			}
+			httpCalls.mu.Lock()
+			gotCount := len(httpCalls.pairs)
+			httpCalls.mu.Unlock()
+			if gotCount != 2 {
+				t.Fatalf("expected 2 loopback provider turns, got %d", gotCount)
+			}
 		})
 	}
 }

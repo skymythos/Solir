@@ -54,8 +54,11 @@ func (m *modelFixture) reply(env jsonRPCEnvelope) {
 		handleMockCodexMethod(env, &m.threads)
 	case "config/read":
 		config := `{"config":{"model":"beta","model_reasoning_effort":"xhigh"}}`
-		if m.mode == "recommend" {
+		if m.mode == "recommend" || m.mode == "unavailable-empty" {
 			config = `{"config":{}}`
+		}
+		if m.mode == "auto-config" {
+			config = `{"config":{"model":"auto"}}`
 		}
 		if m.mode == "obsolete" {
 			config = `{"config":{"model":"removed"}}`
@@ -93,7 +96,7 @@ func mockCodexModelPage(env jsonRPCEnvelope, mode string) {
 	if json.Unmarshal(env.Params, &p) != nil || p.IncludeHidden || p.Limit <= 0 {
 		os.Exit(22)
 	}
-	if mode == "unavailable" {
+	if mode == "unavailable" || mode == "unavailable-empty" {
 		writeMockLine(jsonRPCResponse{ID: env.ID, Error: &jsonRPCError{Code: -32601, Message: "unsupported"}})
 		return
 	}

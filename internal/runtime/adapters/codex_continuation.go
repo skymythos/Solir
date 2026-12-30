@@ -85,17 +85,21 @@ func (w *codexWorker) bindThreadAccount(ctx context.Context, p *parsedTurnReques
 	return account, nil
 }
 
-func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnRequest) (string, error) {
+func (w *codexWorker) cachedThreadID(p *parsedTurnRequest, account string) string {
 	w.stateMu.Lock()
-	cached := w.threads[parsed.sessionID]
-	if w.owners[parsed.sessionID].account != parsed.codex.account {
+	cached := w.threads[p.sessionID]
+	if w.owners[p.sessionID].account != account {
 		cached = ""
 	}
 	w.stateMu.Unlock()
-	if ref := parsed.thread; ref != nil && (ref.ThreadID != cached || ref.Fork) {
-		cached = ""
+	if ref := p.thread; ref != nil && (ref.ThreadID != cached || ref.Fork) {
+		return ""
 	}
-	if cached != "" {
+	return cached
+}
+
+func (w *codexWorker) ensureThread(ctx context.Context, parsed *parsedTurnRequest) (string, error) {
+	if cached := w.cachedThreadID(parsed, parsed.codex.account); cached != "" {
 		parsed.useCurrentPrompt()
 		return cached, nil
 	}
