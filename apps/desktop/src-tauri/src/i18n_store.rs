@@ -349,8 +349,9 @@ mod tests {
 
     #[test]
     fn hydrate_evicts_corrupt_persisted_overlay_at_l0() {
-        let rt = DesktopShellRuntime::new(DesktopTargetOS::MacOS, None);
-        let _ = rt.kv_set(I18N_OVERLAY_KEY, "{not-valid-json");
+        let home = tempfile::tempdir().unwrap();
+        let rt = DesktopShellRuntime::for_test(&home, DesktopTargetOS::MacOS, None);
+        rt.kv_set(I18N_OVERLAY_KEY, "{not-valid-json").unwrap();
         let store = DesktopI18nStore::hydrate(&rt, 1);
         assert_eq!(store.revision, NATIVE_I18N_REVISION);
         assert_eq!(rt.kv_get(I18N_OVERLAY_KEY).unwrap(), None);

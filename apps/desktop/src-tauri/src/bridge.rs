@@ -1,5 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use native_modules::{HandleStore, IrohP2PConfig, SolirNativeCore, SolirPairingTicket};
@@ -311,25 +311,47 @@ pub struct DesktopShellRuntime {
     clipboard: Option<arboard::Clipboard>,
 }
 
-fn default_redb_path() -> PathBuf {
-    crate::sidecar::resolve_solir_home()
-        .join("index")
-        .join("desktop-l2.redb")
-}
-
 impl DesktopShellRuntime {
     pub fn new(target_os: DesktopTargetOS, byo_relay: Option<String>) -> Self {
+        let memory_keychain = std::env::var("SOLIR_KEYCHAIN_MODE")
+            .map(|v| v == "memory")
+            .unwrap_or(cfg!(test));
+        Self::with_home(
+            target_os,
+            byo_relay,
+            &crate::sidecar::resolve_solir_home(),
+            memory_keychain,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        home: &tempfile::TempDir,
+        target_os: DesktopTargetOS,
+        byo_relay: Option<String>,
+    ) -> Self {
+        let runtime = Self::with_home(target_os, byo_relay, home.path(), true);
+        assert!(
+            runtime.core.is_some(),
+            "failed to open isolated desktop database"
+        );
+        runtime
+    }
+
+    fn with_home(
+        target_os: DesktopTargetOS,
+        byo_relay: Option<String>,
+        home: &Path,
+        memory_keychain: bool,
+    ) -> Self {
         let p2p = IrohP2PConfig::local_first("solir-desktop", byo_relay.clone());
-        let db_path = default_redb_path();
+        let db_path = home.join("index").join("desktop-l2.redb");
         let core = SolirNativeCore::open(
             db_path.to_string_lossy().into_owned(),
             "solir-desktop".into(),
             byo_relay,
         )
         .ok();
-        let memory_keychain = std::env::var("SOLIR_KEYCHAIN_MODE")
-            .map(|v| v == "memory")
-            .unwrap_or(cfg!(test));
         let keychain = KeychainVault::with_index("ai.solir.desktop", memory_keychain, core.clone());
         Self {
             capabilities: DesktopShellCapabilities::for_target(target_os, "127.0.0.1:18790"),
@@ -425,7 +447,8 @@ mod tests {
     fn windows_and_linux_shells_satisfy_native_spec_and_inv13() {
         assert_eq!(SUPPORTED_NATIVE_METHODS.len(), 21);
 
-        let mut win = DesktopShellRuntime::new(DesktopTargetOS::Windows, None);
+        let win_home = tempfile::tempdir().unwrap();
+        let mut win = DesktopShellRuntime::for_test(&win_home, DesktopTargetOS::Windows, None);
         assert!(win.capabilities.supports_mica_or_backdrop);
         assert!(win.kv_get(KEYCHAIN_INDEX_KV_KEY).is_err());
         assert!(win.kv_set(KEYCHAIN_INDEX_KV_KEY, "[]").is_err());
@@ -450,7 +473,9 @@ mod tests {
         assert!(!win.keychain.has_key("api_key").unwrap());
         assert!(!win.keychain.export_all_secrets().contains_key("api_key"));
 
-        let linux = DesktopShellRuntime::new(
+        let linux_home = tempfile::tempdir().unwrap();
+        let linux = DesktopShellRuntime::for_test(
+            &linux_home,
             DesktopTargetOS::Linux,
             Some("https://relay.internal".into()),
         );

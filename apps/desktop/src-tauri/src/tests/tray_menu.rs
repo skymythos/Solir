@@ -61,7 +61,8 @@ fn tray_snapshot_sanitizes_deduplicates_truncates_and_caps_sessions() {
 
 #[test]
 fn tray_menu_entries_cover_status_states_badges_and_locale_switch() {
-    let rt = DesktopShellRuntime::new(DesktopTargetOS::MacOS, None);
+    let home = tempfile::tempdir().unwrap();
+    let rt = DesktopShellRuntime::for_test(&home, DesktopTargetOS::MacOS, None);
     let mut store = DesktopI18nStore::hydrate(&rt, 1);
 
     let ready = build_tray_menu_entries(&store, &TraySnapshot::default());

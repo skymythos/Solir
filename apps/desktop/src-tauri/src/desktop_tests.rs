@@ -3,7 +3,8 @@ use crate::i18n_gen::SolirTextKey;
 
 #[test]
 fn desktop_i18n_store_enforces_orthogonal_clocks_and_redb_persistence() {
-    let rt = DesktopShellRuntime::new(DesktopTargetOS::MacOS, None);
+    let home = tempfile::tempdir().unwrap();
+    let rt = DesktopShellRuntime::for_test(&home, DesktopTargetOS::MacOS, None);
     let mut store = DesktopI18nStore::hydrate(&rt, 1);
     assert_eq!(store.t(SolirTextKey::TrayQuit), "Quit Solir");
 
@@ -46,6 +47,19 @@ fn desktop_i18n_store_enforces_orthogonal_clocks_and_redb_persistence() {
         store.t(SolirTextKey::TrayQuit),
         i18n_gen::ZH_CN_TABLE[SolirTextKey::TrayQuit as usize]
     );
+    drop(rt);
+    let reopened = DesktopShellRuntime::for_test(&home, DesktopTargetOS::MacOS, None);
+    let restored = DesktopI18nStore::hydrate(&reopened, 2);
+    assert_eq!(restored.locale, i18n_store::LocaleCode::ZhCN);
+    assert_eq!(
+        restored.t(SolirTextKey::TrayQuit),
+        store.t(SolirTextKey::TrayQuit)
+    );
+
+    let fresh_home = tempfile::tempdir().unwrap();
+    let fresh = DesktopShellRuntime::for_test(&fresh_home, DesktopTargetOS::MacOS, None);
+    let defaults = DesktopI18nStore::hydrate(&fresh, 2);
+    assert_eq!(defaults.t(SolirTextKey::TrayQuit), "Quit Solir");
 }
 
 #[test]
