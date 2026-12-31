@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 func TestCodexWorkerIsolationKeySeparatesWorkersAndDropSessionClearsThread(t *testing.T) {
@@ -115,19 +117,19 @@ func TestCodex0177ProtocolHelpersAndApprovalNormalization(t *testing.T) {
 	state := &codexTurnState{}
 	turn := &codexActiveTurn{sessionID: "s1", threadID: "t1", approvals: make(map[string]codexPendingApproval)}
 
-	if _, err := handleCodexEnvelope(jsonRPCEnvelope{
+	if _, err := handleCodexEnvelope(agentio.Envelope{
 		Method: "item/reasoning/summaryTextDelta",
 		Params: json.RawMessage(`{"itemId":"rs-1","delta":"Planning patch"}`),
 	}, turn, &parsed, state); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := handleCodexEnvelope(jsonRPCEnvelope{
+	if _, err := handleCodexEnvelope(agentio.Envelope{
 		Method: "turn/plan/updated",
 		Params: json.RawMessage(`{"explanation":"Two steps","plan":[{"step":"Edit","status":"inProgress"}]}`),
 	}, turn, &parsed, state); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := handleCodexEnvelope(jsonRPCEnvelope{
+	if _, err := handleCodexEnvelope(agentio.Envelope{
 		Method: "thread/tokenUsage/updated",
 		Params: json.RawMessage(`{"tokenUsage":{"modelContextWindow":258400,"last":{"inputTokens":500,"outputTokens":40,"cachedInputTokens":300,"cacheWriteInputTokens":20}}}`),
 	}, turn, &parsed, state); err != nil {
@@ -140,9 +142,9 @@ func TestCodex0177ProtocolHelpersAndApprovalNormalization(t *testing.T) {
 		t.Fatalf("unexpected 0.177.1 token state: %+v", state)
 	}
 	parsed.workDir = "/repo"
-	handleCodexControlEnvelope(jsonRPCEnvelope{Method: "item/fileChange/requestApproval", Params: json.RawMessage(`{"itemId":"other"}`)}, turn, &parsed, state)
+	handleCodexControlEnvelope(agentio.Envelope{Method: "item/fileChange/requestApproval", Params: json.RawMessage(`{"itemId":"other"}`)}, turn, &parsed, state)
 	handleCodexItemEvent("item/started", json.RawMessage(`{"item":{"id":"patch","type":"fileChange","changes":[{"path":"/repo/src/a.ts"},{"path":"/repo2/b.ts"}]}}`), &parsed, state)
-	handleCodexControlEnvelope(jsonRPCEnvelope{Method: "item/fileChange/requestApproval", Params: json.RawMessage(`{"itemId":"patch","grantRoot":"/repo"}`)}, turn, &parsed, state)
+	handleCodexControlEnvelope(agentio.Envelope{Method: "item/fileChange/requestApproval", Params: json.RawMessage(`{"itemId":"patch","grantRoot":"/repo"}`)}, turn, &parsed, state)
 	if gotEvents[3].Approval.Target != "file_change" || gotEvents[5].Approval.Target != "src/a.ts\n/repo2/b.ts\n/repo" {
 		t.Fatal("file approvals lost scope")
 	}
@@ -170,7 +172,7 @@ func TestCodexMessageDeltaPreservesTokenSpacesAndSeparatesItems(t *testing.T) {
 	state := &codexTurnState{}
 	turn := &codexActiveTurn{sessionID: "s-space", threadID: "t-space", approvals: make(map[string]codexPendingApproval)}
 
-	envelopes := []jsonRPCEnvelope{
+	envelopes := []agentio.Envelope{
 		{Method: "item/started", Params: json.RawMessage(`{"item":{"id":"msg-1","type":"agentMessage","phase":"commentary"}}`)},
 		{Method: "item/agentMessage/delta", Params: json.RawMessage(`{"itemId":"msg-1","delta":"Checking"}`)},
 		{Method: "item/agentMessage/delta", Params: json.RawMessage(`{"itemId":"msg-1","delta":" the"}`)},
@@ -214,7 +216,7 @@ func TestCodexItemLifecycleCommandActionsFileChangesAndCompaction(t *testing.T) 
 	state := &codexTurnState{}
 	turn := &codexActiveTurn{sessionID: "s-items", threadID: "t-items", approvals: make(map[string]codexPendingApproval)}
 
-	envelopes := []jsonRPCEnvelope{
+	envelopes := []agentio.Envelope{
 		{
 			Method: "item/started",
 			Params: json.RawMessage(`{"item":{"id":"cmd-1","type":"commandExecution","command":"rg foo src/","cwd":"/repo","status":"inProgress","commandActions":[{"type":"search","query":"foo","path":"src/"}]}}`),
@@ -290,14 +292,14 @@ func TestCodexUserInputRequestAndProposedPlan(t *testing.T) {
 		userInputs: make(map[string]json.RawMessage),
 	}
 
-	if _, err := handleCodexEnvelope(jsonRPCEnvelope{
+	if _, err := handleCodexEnvelope(agentio.Envelope{
 		ID:     json.RawMessage(`42`),
 		Method: "item/tool/requestUserInput",
 		Params: json.RawMessage(`{"requestId":"ui-1","questions":[{"id":"q1","header":"Auth","question":"Which auth mode?","isOther":true,"isSecret":false,"options":[{"label":"OAuth","description":"Recommended"}]}]}`),
 	}, turn, &parsed, state); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := handleCodexEnvelope(jsonRPCEnvelope{
+	if _, err := handleCodexEnvelope(agentio.Envelope{
 		Method: "item/completed",
 		Params: json.RawMessage(`{"item":{"id":"plan-1","type":"plan","text":"1. Add schema\n2. Wire UI"}}`),
 	}, turn, &parsed, state); err != nil {
@@ -330,5 +332,45 @@ func TestResolveCodexWireModelOmitsAutoAndDefault(t *testing.T) {
 	}
 	if got := resolveCodexWireModel(" gpt-5.4 "); got != "gpt-5.4" {
 		t.Fatalf("expected trimmed explicit model, got %q", got)
+	}
+}
+
+func TestCodexHostSandboxScope(t *testing.T) {
+	const dir = "/worktree"
+	for _, mode := range []string{"auto", "full"} {
+		req := TurnRequest{SessionID: "test", ToolID: "codex", BinaryPath: "provider", Prompt: "check docs", WorkDir: dir}
+		RunPermission{Mode: mode, Target: "confirmed"}.Configure(&req, "standard", WorkspaceScope{Mode: "write"})
+		base, err := parseTurnRequest(req, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := codexWorkerKey{workDir: dir}
+		if !key.hostSandbox(&base) {
+			t.Fatalf("missing host sandbox for %s", mode)
+		}
+		w := codexWorker{key: key, Client: agentio.NewClient("unsandboxed", nil)}
+		if w.turnSandbox(&base) != nil {
+			t.Fatal("worker without Seatbelt requested an external sandbox")
+		}
+		for _, other := range []codexWorkerKey{{workDir: dir, allowDirect: true}, {workDir: dir, readOnly: true}, {workDir: "/other"}} {
+			if other.hostSandbox(&base) {
+				t.Errorf("wrong launch constraints: %+v", other)
+			}
+		}
+		for _, change := range []func(*parsedTurnRequest){
+			func(p *parsedTurnRequest) { p.hostWorkspace = "" },
+			func(p *parsedTurnRequest) { p.hostWorkspace = "/other" },
+			func(p *parsedTurnRequest) { p.approvalPolicy = "never" },
+			func(p *parsedTurnRequest) { p.approvalPolicy = "on-request" },
+			func(p *parsedTurnRequest) { p.permissionMode = "strict" },
+			func(p *parsedTurnRequest) { p.sandboxMode = "read-only" },
+			func(p *parsedTurnRequest) { p.readOnly = true },
+		} {
+			modified := base
+			change(&modified)
+			if key.hostSandbox(&modified) {
+				t.Errorf("wrong policy for %+v", modified)
+			}
+		}
 	}
 }

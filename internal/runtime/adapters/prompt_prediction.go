@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 const (
@@ -49,7 +51,7 @@ func predictionText(text string) string {
 
 var errClaudePredictionExpired = errors.New("native prompt prediction timed out")
 
-func (s *claudeTurnState) finishClaudeStream(ctx context.Context, p *parsedTurnRequest, ring *cappedRing, scanErr, waitErr error) (TurnResult, error) {
+func (s *claudeTurnState) finishClaudeStream(ctx context.Context, p *parsedTurnRequest, ring *agentio.Stderr, scanErr, waitErr error) (TurnResult, error) {
 	if s.predictionTimer != nil {
 		s.predictionTimer.Stop()
 		if errors.Is(context.Cause(ctx), errClaudePredictionExpired) {
@@ -123,8 +125,8 @@ func predictionParams(ref ThreadReference, mode PredictionMode) map[string]any {
 }
 
 func (w *codexWorker) samplePrediction(ctx context.Context, ref ThreadReference, mode PredictionMode) (string, error) {
-	id := w.seq.Add(1)
-	raw, err := w.callID(ctx, id, codexThreadSample, predictionParams(ref, mode))
+	id := w.NextID()
+	raw, err := w.CallID(ctx, id, codexThreadSample, predictionParams(ref, mode))
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", errors.Join(err, w.cancelSample(id))
@@ -137,7 +139,7 @@ func (w *codexWorker) samplePrediction(ctx context.Context, ref ThreadReference,
 func (w *codexWorker) cancelSample(id int64) error {
 	ctx, cancel := codexCancelBudget.bind(context.Background())
 	defer cancel()
-	_, err := w.call(ctx, codexThreadSampleCancel, map[string]int64{"requestId": id})
+	_, err := w.Call(ctx, codexThreadSampleCancel, map[string]int64{"requestId": id})
 	return err
 }
 

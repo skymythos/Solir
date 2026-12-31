@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 func mockACPConfig() {
@@ -17,7 +19,7 @@ func mockACPConfig() {
 	method := os.Getenv("SOLIR_MOCK_RECOVERY")
 	var calls []string
 	for in.Scan() {
-		var env jsonRPCEnvelope
+		var env agentio.Envelope
 		if json.Unmarshal(in.Bytes(), &env) != nil {
 			return
 		}
@@ -48,11 +50,11 @@ func mockACPConfig() {
 		default:
 			return
 		}
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: result})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: result})
 	}
 }
 
-func mockACPSession(env jsonRPCEnvelope, method string) any {
+func mockACPSession(env agentio.Envelope, method string) any {
 	out := map[string]any{"configOptions": json.RawMessage(`[
  {"type":"boolean","id":"speed","currentValue":true},
  {"type":"select","category":"model","id":"engine","currentValue":"base","options":[{"group":"engine","options":[{"value":"advanced"}]}]},

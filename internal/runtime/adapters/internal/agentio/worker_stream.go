@@ -1,4 +1,4 @@
-package adapters
+package agentio
 
 import (
 	"bufio"
@@ -14,10 +14,10 @@ import (
 )
 
 const (
-	workerBufferSize   = 64 * 1024
-	maxScanLineBytes   = 10 << 20
-	defaultStderrCap   = 8192
-	maxPendingRPCCalls = 256
+	workerBufferSize = 64 * 1024
+	MaxScanLineBytes = 10 << 20
+	DefaultStderrCap = 8192
+	MaxPendingCalls  = 256
 )
 
 func newLineScanner(r io.Reader, limit int) *bufio.Scanner {
@@ -26,7 +26,7 @@ func newLineScanner(r io.Reader, limit int) *bufio.Scanner {
 	return sc
 }
 
-func scanJSONObjects[T string | []byte](r io.Reader, limit int, dispatch func(T)) error {
+func ScanJSONObjects[T string | []byte](r io.Reader, limit int, dispatch func(T)) error {
 	sc := newLineScanner(r, limit)
 	for sc.Scan() {
 		if line := bytes.TrimSpace(sc.Bytes()); len(line) > 0 && line[0] == '{' {
@@ -36,7 +36,7 @@ func scanJSONObjects[T string | []byte](r io.Reader, limit int, dispatch func(T)
 	return sc.Err()
 }
 
-func closeQuietly(c io.Closer, label string) {
+func Close(c io.Closer, label string) {
 	if c == nil {
 		return
 	}
@@ -54,21 +54,21 @@ func runCleanup(prepared *sandbox.PreparedCmd) {
 	prepared.Cleanup()
 }
 
-type cappedRing struct {
+type Stderr struct {
 	mu    sync.Mutex
 	lines []string
 	size  int
 	limit int
 }
 
-func newCappedRing(limit int) *cappedRing {
+func NewStderr(limit int) *Stderr {
 	if limit <= 0 {
-		limit = defaultStderrCap
+		limit = DefaultStderrCap
 	}
-	return &cappedRing{limit: limit}
+	return &Stderr{limit: limit}
 }
 
-func (r *cappedRing) appendLine(line string) {
+func (r *Stderr) AppendLine(line string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.lines = append(r.lines, line)
@@ -79,14 +79,14 @@ func (r *cappedRing) appendLine(line string) {
 	}
 }
 
-func (r *cappedRing) text() string {
+func (r *Stderr) Text() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return strings.TrimSpace(strings.Join(r.lines, "\n"))
 }
 
-func drainStderr(r io.Reader, getScrub func() func(string) string, ring *cappedRing) {
-	sc := newLineScanner(r, maxScanLineBytes)
+func DrainStderr(r io.Reader, getScrub func() func(string) string, ring *Stderr) {
+	sc := newLineScanner(r, MaxScanLineBytes)
 	for sc.Scan() {
 		raw := sc.Text()
 		scrub := getScrub()
@@ -94,7 +94,7 @@ func drainStderr(r io.Reader, getScrub func() func(string) string, ring *cappedR
 		if strings.TrimSpace(clean) == "" {
 			continue
 		}
-		ring.appendLine(clean)
+		ring.AppendLine(clean)
 		slog.Debug("adapter stderr", "line", clean)
 	}
 	if err := sc.Err(); err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, os.ErrClosed) {

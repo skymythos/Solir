@@ -9,28 +9,30 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 type acpPromptDelivery struct {
-	queue *boundedQueue[acpQueuedItem]
+	queue *agentio.BoundedQueue[acpQueuedItem]
 }
 
-func (d acpPromptDelivery) resolve(rep rpcReply) {
-	d.queue.push(acpQueuedItem{isPromptDone: true, promptReply: rep}, true)
+func (d acpPromptDelivery) Resolve(rep agentio.Reply) {
+	d.queue.Push(acpQueuedItem{isPromptDone: true, promptReply: rep}, true)
 }
 
-func (d acpPromptDelivery) fail(err error) {
-	d.queue.closeWithErr(err)
+func (d acpPromptDelivery) Fail(err error) {
+	d.queue.CloseWithErr(err)
 }
 
 type acpQueuedItem struct {
-	env          jsonRPCEnvelope
+	env          agentio.Envelope
 	isPromptDone bool
-	promptReply  rpcReply
+	promptReply  agentio.Reply
 }
 
 type acpWorker struct {
-	*rpcWorker
+	*agentio.Client
 	key  acpPoolKey
 	caps acpServerCaps
 
@@ -63,12 +65,12 @@ func (p *ACPPool) spawnACPWorker(
 	case "dsh":
 		args = append(args, parsed.extraArgs...)
 	}
-	client, stdout, stderr, err := startRPCWorker(p.driver, parsed.execSpec(args), "acp worker "+key.toolID)
+	client, stdout, stderr, err := agentio.StartClient(p.driver, parsed.execSpec(args), "acp worker "+key.toolID)
 	if err != nil {
 		return nil, err
 	}
 	w := &acpWorker{
-		rpcWorker:   client,
+		Client:      client,
 		key:         key,
 		scrubbers:   map[string]func(string) string{parsed.sessionID: parsed.scrub},
 		sessionMeta: make(map[string]*acpSessionMeta),
@@ -76,7 +78,7 @@ func (p *ACPPool) spawnACPWorker(
 		onRetire:    p.detachWorker,
 	}
 	w.lastUsed.Store(time.Now().UnixNano())
-	go w.readStderr(stderr, w.combinedScrubber)
+	go w.ReadStderr(stderr, w.combinedScrubber)
 	go w.readLoop(stdout)
 
 	if err := w.initialize(ctx); err != nil {
@@ -89,14 +91,14 @@ func (p *ACPPool) spawnACPWorker(
 func (w *acpWorker) initialize(ctx context.Context) error {
 	initCtx, cancel := acpInitBudget.bind(ctx)
 	defer cancel()
-	raw, err := w.call(initCtx, acpMethodInitialize, acpInitParams{
+	raw, err := w.Call(initCtx, acpMethodInitialize, acpInitParams{
 		ProtocolVersion: acpProtocolVersion,
 		ClientCapabilities: acpClientCaps{
 			Elicitation: acpElicitationCapabilities{Form: struct{}{}},
 			FS:          acpFSCaps{ReadTextFile: false, WriteTextFile: false},
 			Terminal:    false,
 		},
-		ClientInfo: rpcClientInfo{Name: "solir", Version: "1.0.0"},
+		ClientInfo: agentio.ClientInfo{Name: "solir", Version: "1.0.0"},
 	})
 	if err != nil {
 		return fmt.Errorf("acp initialize: %w", err)
@@ -119,21 +121,21 @@ func (w *acpWorker) startPromptCall(params acpSessionPromptParams, sess *acpActi
 	if !w.sessionSnapshot(sess.solirSessionID).sameSelection(meta) {
 		return "", ErrSessionConfiguration
 	}
-	return w.sendRequest(w.seq.Add(1), acpMethodSessionPrompt, params, acpPromptDelivery{queue: sess.queue})
+	return w.SendRequest(w.NextID(), acpMethodSessionPrompt, params, acpPromptDelivery{queue: sess.queue})
 }
 
 func (w *acpWorker) readLoop(stdout io.ReadCloser) {
-	scanErr := scanJSONObjects(stdout, maxScanLineBytes, w.dispatchLine)
-	w.failAll(w.awaitExit(scanErr))
+	scanErr := agentio.ScanJSONObjects(stdout, agentio.MaxScanLineBytes, w.dispatchLine)
+	w.failAll(w.AwaitExit(scanErr))
 	w.triggerShutdown()
-	close(w.doneCh)
+	w.Finish()
 }
 
 func (w *acpWorker) dispatchLine(line string) {
-	w.dispatchRPC([]byte(line), w.routeSessionEvent)
+	w.DispatchRPC([]byte(line), w.routeSessionEvent)
 }
 
-func (w *acpWorker) routeSessionEvent(env jsonRPCEnvelope) {
+func (w *acpWorker) routeSessionEvent(env agentio.Envelope) {
 	if w.key.toolID == "grok" {
 		var ok bool
 		env, ok = unwrapGrokRequest(env)
@@ -148,7 +150,7 @@ func (w *acpWorker) routeSessionEvent(env jsonRPCEnvelope) {
 		return
 	}
 	if env.Method == acpMethodSessionUpdate && w.applySessionUpdate(acpSessionID, env.Params) {
-		env = jsonRPCEnvelope{Method: acpMethodSolirCapabilities}
+		env = agentio.Envelope{Method: acpMethodSolirCapabilities}
 	}
 	w.routeMu.RLock()
 	sess := w.routes[acpSessionID]
@@ -158,24 +160,22 @@ func (w *acpWorker) routeSessionEvent(env jsonRPCEnvelope) {
 		return
 	}
 	priority := isACPPriorityMethod(env.Method)
-	sess.queue.push(acpQueuedItem{env: env}, priority)
+	sess.queue.Push(acpQueuedItem{env: env}, priority)
 }
 
 func (w *acpWorker) failAll(err error) {
-	w.failPending(err)
+	w.FailPending(err)
 
 	w.routeMu.RLock()
 	for _, sess := range w.routes {
-		sess.queue.closeWithErr(err)
+		sess.queue.CloseWithErr(err)
 	}
 	w.routeMu.RUnlock()
 }
 
 func (w *acpWorker) triggerShutdown() {
 	w.retireOnce.Do(func() {
-		w.broken.Store(true)
-		closeQuietly(w.stdin, "acp stdin")
-		w.cancel()
+		w.Stop()
 		if w.onRetire != nil {
 			w.onRetire(w)
 		}
@@ -184,7 +184,7 @@ func (w *acpWorker) triggerShutdown() {
 
 func (w *acpWorker) retire(reason error) {
 	w.triggerShutdown()
-	<-w.doneCh
+	<-w.Done()
 	w.failAll(reason)
 }
 
@@ -220,7 +220,7 @@ func (p *ACPPool) retireIfEmpty(w *acpWorker) {
 }
 
 func (w *acpWorker) shouldRetireIdle(now time.Time, maxIdle time.Duration) bool {
-	if w.broken.Load() {
+	if w.Broken() {
 		return true
 	}
 	if w.activeTurns.Load() > 0 {

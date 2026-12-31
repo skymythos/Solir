@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 const (
@@ -22,7 +22,7 @@ type CodexAppServerAdapter struct {
 	EmbeddedApps
 	ImageResults
 
-	driver sandbox.Driver
+	driver agentio.Driver
 
 	mu      sync.Mutex
 	closed  bool
@@ -39,7 +39,7 @@ type codexWorkerKey struct {
 	allowDirect  bool
 }
 
-func NewCodexAppServerAdapter(driver sandbox.Driver) *CodexAppServerAdapter {
+func NewCodexAppServerAdapter(driver agentio.Driver) *CodexAppServerAdapter {
 	return &CodexAppServerAdapter{
 		driver:  driver,
 		workers: make(map[codexWorkerKey]*codexWorker),
@@ -81,7 +81,7 @@ func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, si
 		sessionID:  parsed.sessionID,
 		threadID:   threadID,
 		worker:     worker,
-		queue:      newBoundedQueue[codexQueuedEvent](maxCodexQueuedEvents),
+		queue:      agentio.NewBoundedQueue[codexQueuedEvent](maxCodexQueuedEvents),
 		approvals:  make(map[string]codexPendingApproval),
 		userInputs: make(map[string]json.RawMessage),
 	}
@@ -114,7 +114,7 @@ func (a *CodexAppServerAdapter) Steer(sessionID, prompt string) error {
 	}
 	ctx, cancel := codexControlBudget.bind(context.Background())
 	defer cancel()
-	_, err := turn.worker.call(ctx, codexTurnSteer, codexTurnSteerParams{
+	_, err := turn.worker.Call(ctx, codexTurnSteer, codexTurnSteerParams{
 		ThreadID:       turn.threadID,
 		ExpectedTurnID: turn.getTurnID(),
 		Input:          []codexInputItem{{Type: "text", Text: prompt}},
@@ -129,7 +129,7 @@ func (a *CodexAppServerAdapter) Interrupt(sessionID string) error {
 	}
 	ctx, cancel := codexControlBudget.bind(context.Background())
 	defer cancel()
-	_, err := turn.worker.call(ctx, codexTurnInterrupt, codexTurnInterruptParams{
+	_, err := turn.worker.Call(ctx, codexTurnInterrupt, codexTurnInterruptParams{
 		ThreadID: turn.threadID,
 		TurnID:   turn.getTurnID(),
 	})
@@ -145,7 +145,7 @@ func (a *CodexAppServerAdapter) RespondApproval(sessionID, requestID, decision s
 	if !ok {
 		return fmt.Errorf("%w: approval request %s not pending", ErrInvalidRequest, requestID)
 	}
-	return turn.worker.respond(pending.rpcID, buildCodexApprovalResponsePayload(pending, decision), nil)
+	return turn.worker.Respond(pending.rpcID, buildCodexApprovalResponsePayload(pending, decision), nil)
 }
 
 func (a *CodexAppServerAdapter) RespondUserInput(sessionID, requestID string, answers map[string][]string) error {
@@ -157,7 +157,7 @@ func (a *CodexAppServerAdapter) RespondUserInput(sessionID, requestID string, an
 	if !ok {
 		return fmt.Errorf("%w: user input request %s not pending", ErrInvalidRequest, requestID)
 	}
-	return turn.worker.respond(rpcID, buildCodexUserInputResponsePayload(answers), nil)
+	return turn.worker.Respond(rpcID, buildCodexUserInputResponsePayload(answers), nil)
 }
 
 func (a *CodexAppServerAdapter) CompactThread(ctx context.Context, sessionID string) error {
@@ -171,7 +171,7 @@ func (a *CodexAppServerAdapter) CompactThread(ctx context.Context, sessionID str
 	}
 	compactCtx, cancel := codexControlBudget.bind(ctx)
 	defer cancel()
-	_, err := worker.call(compactCtx, codexThreadCompactStart, map[string]string{"threadId": threadID})
+	_, err := worker.Call(compactCtx, codexThreadCompactStart, map[string]string{"threadId": threadID})
 	return err
 }
 
@@ -183,7 +183,7 @@ func (a *CodexAppServerAdapter) lookupThreadWorker(sessionID string) (*codexWork
 		w.stateMu.Lock()
 		tid := w.threads[sessionID]
 		w.stateMu.Unlock()
-		if tid != "" && !w.broken.Load() {
+		if tid != "" && !w.Broken() {
 			return w, tid
 		}
 	}
@@ -205,7 +205,7 @@ func (a *CodexAppServerAdapter) HasResidentWorker(toolID string) bool {
 		return false
 	}
 	for _, w := range a.workers {
-		if w != nil && !w.broken.Load() {
+		if w != nil && !w.Broken() {
 			return true
 		}
 	}

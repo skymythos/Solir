@@ -1,4 +1,4 @@
-package adapters
+package agentio
 
 import (
 	"context"
@@ -12,7 +12,7 @@ type queuedEntry[T any] struct {
 	terminal bool
 }
 
-type boundedQueue[T any] struct {
+type BoundedQueue[T any] struct {
 	mu       sync.Mutex
 	items    []queuedEntry[T]
 	capacity int
@@ -23,18 +23,18 @@ type boundedQueue[T any] struct {
 	closeRun sync.Once
 }
 
-func newBoundedQueue[T any](capacity int) *boundedQueue[T] {
+func NewBoundedQueue[T any](capacity int) *BoundedQueue[T] {
 	if capacity <= 0 {
 		capacity = defaultQueueCapacity
 	}
-	return &boundedQueue[T]{
+	return &BoundedQueue[T]{
 		capacity: capacity,
 		notify:   make(chan struct{}, 1),
 		closedCh: make(chan struct{}),
 	}
 }
 
-func (q *boundedQueue[T]) push(val T, terminal bool) bool {
+func (q *BoundedQueue[T]) Push(val T, terminal bool) bool {
 	q.mu.Lock()
 	if q.closed {
 		q.mu.Unlock()
@@ -54,7 +54,7 @@ func (q *boundedQueue[T]) push(val T, terminal bool) bool {
 	return dropped
 }
 
-func (q *boundedQueue[T]) evictOneLocked() {
+func (q *BoundedQueue[T]) evictOneLocked() {
 	evictIdx := 0
 	for idx, entry := range q.items {
 		if !entry.terminal {
@@ -68,7 +68,7 @@ func (q *boundedQueue[T]) evictOneLocked() {
 	q.items = q.items[:len(q.items)-1]
 }
 
-func (q *boundedQueue[T]) pop(ctx context.Context) (T, bool, error) {
+func (q *BoundedQueue[T]) Pop(ctx context.Context) (T, bool, error) {
 	var zero T
 	for {
 		q.mu.Lock()
@@ -97,7 +97,7 @@ func (q *boundedQueue[T]) pop(ctx context.Context) (T, bool, error) {
 	}
 }
 
-func (q *boundedQueue[T]) closeWithErr(err error) {
+func (q *BoundedQueue[T]) CloseWithErr(err error) {
 	q.mu.Lock()
 	q.closed = true
 	if q.closeErr == nil {
@@ -107,4 +107,10 @@ func (q *boundedQueue[T]) closeWithErr(err error) {
 	q.closeRun.Do(func() {
 		close(q.closedCh)
 	})
+}
+
+func (q *BoundedQueue[T]) Len() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return len(q.items)
 }

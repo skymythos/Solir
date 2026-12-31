@@ -9,10 +9,12 @@ import (
 	"maps"
 	"sync"
 	"sync/atomic"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 type codexWorker struct {
-	*rpcWorker
+	*agentio.Client
 	key codexWorkerKey
 
 	scrubMu sync.RWMutex
@@ -42,7 +44,7 @@ func (a *CodexAppServerAdapter) acquireWorker(ctx context.Context, parsed *parse
 		return nil, ErrAdapterClosed
 	}
 	existing := a.workers[key]
-	if existing != nil && !existing.broken.Load() {
+	if existing != nil && !existing.Broken() {
 		a.mu.Unlock()
 		return existing, nil
 	}
@@ -65,7 +67,7 @@ func (a *CodexAppServerAdapter) acquireWorker(ctx context.Context, parsed *parse
 		fresh.shutdown(ErrAdapterClosed)
 		return nil, ErrAdapterClosed
 	}
-	if current := a.workers[key]; current != nil && !current.broken.Load() {
+	if current := a.workers[key]; current != nil && !current.Broken() {
 		a.mu.Unlock()
 		fresh.shutdown(errors.New("codex worker deduplicated"))
 		return current, nil
@@ -81,19 +83,19 @@ func (a *CodexAppServerAdapter) spawnCodexWorker(
 	parsed *parsedTurnRequest,
 ) (*codexWorker, error) {
 	args := append([]string{"app-server", "--listen", "stdio://"}, parsed.extraArgs...)
-	client, stdout, stderr, err := startRPCWorker(a.driver, parsed.execSpec(args), "codex app-server")
+	client, stdout, stderr, err := agentio.StartClient(a.driver, parsed.execSpec(args), "codex app-server")
 	if err != nil {
 		return nil, err
 	}
 	w := &codexWorker{
-		rpcWorker: client,
-		key:       key,
-		scrubFn:   parsed.scrub,
-		threads:   make(map[string]string),
-		turns:     make(map[string]*codexActiveTurn),
-		onExit:    a.detachWorker,
+		Client:  client,
+		key:     key,
+		scrubFn: parsed.scrub,
+		threads: make(map[string]string),
+		turns:   make(map[string]*codexActiveTurn),
+		onExit:  a.detachWorker,
 	}
-	go w.readStderr(stderr, w.getScrub)
+	go w.ReadStderr(stderr, w.getScrub)
 	go w.readLoop(stdout)
 
 	if err := w.initialize(ctx); err != nil {
@@ -115,37 +117,33 @@ func (a *CodexAppServerAdapter) detachWorker(w *codexWorker) {
 func (w *codexWorker) initialize(ctx context.Context) error {
 	initCtx, cancel := codexInitBudget.bind(ctx)
 	defer cancel()
-	_, err := w.call(initCtx, codexInitialize, codexInitializeParams{
-		ClientInfo:   rpcClientInfo{Name: "solir", Version: "1.0.0"},
+	_, err := w.Call(initCtx, codexInitialize, codexInitializeParams{
+		ClientInfo:   agentio.ClientInfo{Name: "solir", Version: "1.0.0"},
 		Capabilities: map[string]bool{"experimentalApi": true},
 	})
 	if err != nil {
 		return fmt.Errorf("codex initialize: %w", err)
 	}
-	if err := w.notify(codexInitialized, struct{}{}); err != nil {
+	if err := w.Notify(codexInitialized, struct{}{}); err != nil {
 		return fmt.Errorf("codex initialized notification: %w", err)
 	}
 	return nil
 }
 
 func (w *codexWorker) readLoop(stdout io.ReadCloser) {
-	scanErr := scanJSONObjects(stdout, maxCodexLineBytes, w.dispatchLine)
-	if scanErr != nil {
-		w.broken.Store(true)
-		w.cancel()
-	}
-	w.failAll(w.awaitExit(scanErr))
+	scanErr := agentio.ScanJSONObjects(stdout, maxCodexLineBytes, w.dispatchLine)
+	w.failAll(w.AwaitExit(scanErr))
 	if w.onExit != nil {
 		w.onExit(w)
 	}
-	close(w.doneCh)
+	w.Finish()
 }
 
 func (w *codexWorker) dispatchLine(line []byte) {
-	w.dispatchRPC(line, w.routeServerEvent)
+	w.DispatchRPC(line, w.routeServerEvent)
 }
 
-func (w *codexWorker) routeServerEvent(env jsonRPCEnvelope) {
+func (w *codexWorker) routeServerEvent(env agentio.Envelope) {
 	if env.Method == codexAccountUpdated || env.Method == codexModelListChanged {
 		w.invalidateModels()
 		return
@@ -156,7 +154,7 @@ func (w *codexWorker) routeServerEvent(env jsonRPCEnvelope) {
 			return
 		}
 		if turn := w.lookupTurnForThread(image.ThreadID); turn != nil {
-			turn.queue.push(codexQueuedEvent{rawImage: image}, false)
+			turn.queue.Push(codexQueuedEvent{rawImage: image}, false)
 		}
 		return
 	}
@@ -173,7 +171,7 @@ func (w *codexWorker) routeServerEvent(env jsonRPCEnvelope) {
 		return
 	}
 	terminal := isCodexPriorityMethod(env.Method)
-	turn.queue.push(codexQueuedEvent{envelope: env, turnID: h.TurnID}, terminal)
+	turn.queue.Push(codexQueuedEvent{envelope: env, turnID: h.TurnID}, terminal)
 }
 
 func (w *codexWorker) lookupTurnForThread(threadID string) *codexActiveTurn {
@@ -193,20 +191,18 @@ func (w *codexWorker) lookupTurnForThread(threadID string) *codexActiveTurn {
 
 func (w *codexWorker) failAll(err error) {
 	w.models.Store(nil)
-	w.failPending(err)
+	w.FailPending(err)
 
 	w.stateMu.Lock()
 	for _, turn := range w.turns {
-		turn.queue.closeWithErr(err)
+		turn.queue.CloseWithErr(err)
 	}
 	w.stateMu.Unlock()
 }
 
 func (w *codexWorker) shutdown(reason error) {
-	w.broken.Store(true)
-	closeQuietly(w.stdin, "codex stdin")
-	w.cancel()
-	<-w.doneCh
+	w.Stop()
+	<-w.Done()
 	w.failAll(reason)
 }
 

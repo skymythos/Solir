@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sync"
 	"testing"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 func TestCodexModelResetsAndPlan(t *testing.T) {
@@ -170,14 +172,14 @@ func TestCodexModelClearPreviousOverride(t *testing.T) {
 func TestCodexModelWriteGuard(t *testing.T) {
 	var out bytes.Buffer
 	var mu sync.Mutex
-	w := &codexWorker{rpcWorker: newRPCWorker("codex", nil)}
+	w := &codexWorker{Client: agentio.NewClient("codex", nil)}
 	a := NewCodexAppServerAdapter(nil)
 	s := &codexModelSession{adapter: a, worker: w, epoch: w.modelEpoch.Load(), id: "test"}
 	a.workers[w.key] = w
 	a.models[s.id] = s
 	params := codexTurnStartParams{binding: s, ThreadID: "ready"}
 	w.dispatchLine([]byte(`{"method":"account/updated","params":{}}`))
-	if err := writeJSONLine(&out, &mu, jsonRPCRequest{Method: codexTurnStart, Params: params}); !errors.Is(err, ErrSessionConfiguration) || out.Len() != 0 {
+	if err := agentio.WriteJSONLine(&out, &mu, agentio.Request{Method: codexTurnStart, Params: params}); !errors.Is(err, ErrSessionConfiguration) || out.Len() != 0 {
 		t.Fatalf("stale request wrote %d bytes: %v", out.Len(), err)
 	}
 }

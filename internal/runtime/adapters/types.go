@@ -5,8 +5,8 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
-	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
 const (
@@ -115,6 +115,9 @@ type SubagentEvent struct {
 
 type ApprovalPrompt struct {
 	CoordinatorDispatch bool
+	CoordinatorProject  string
+	VerifiedPath        string
+	VerifiedCommand     bool
 	RequestID           string
 	Kind                string
 	Target              string
@@ -178,6 +181,8 @@ type CanonicalEvent struct {
 }
 
 type TurnRequest struct {
+	hostWorkspace      string
+	coordinatorDir     string
 	Thread             *ThreadReference
 	SessionID          string
 	RunID              string
@@ -205,7 +210,7 @@ type TurnRequest struct {
 	ReadOnly           bool
 	Env                map[string]string
 	EnvUnset           []string
-	ExecSpecBase       sandbox.ExecSpec
+	ExecSpecBase       agentio.Spec
 	ScrubFunc          func(string) string
 }
 
@@ -252,7 +257,7 @@ var (
 	ErrSessionNotActive      = errors.New("adapters: session not active")
 	ErrFallbackPTY           = errors.New("adapters: tool requires PTY fallback")
 	ErrAdapterClosed         = errors.New("adapters: adapter closed")
-	ErrRPCOverload           = errors.New("adapters: pending RPC queue limit reached")
+	ErrRPCOverload           = agentio.ErrRPCOverload
 )
 
 func firstNonEmpty(values ...string) string {

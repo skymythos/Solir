@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
@@ -109,6 +110,12 @@ func localCodex(t *testing.T) (*CodexAppServerAdapter, TurnRequest, *loopbackReq
 	captures := new(loopbackRequests)
 	server := httptest.NewServer(captures)
 	t.Cleanup(server.Close)
+	profile := localCodexProfile(t, layout, server.URL, "approval_policy=\"never\"\nsandbox_mode=\"read-only\"\n")
+	return newLoopbackAdapter(t), TurnRequest{SessionID: "local", RunID: "first", ToolID: "codex", BinaryPath: bin, WorkDir: t.TempDir(), Model: "gpt-5.3-codex", Effort: "high", Prompt: firstProbe, ApprovalPolicy: "never", ReadOnly: true, Env: map[string]string{"CODEX_HOME": profile}, ExecSpecBase: sandbox.ExecSpec{ProfileID: "default", Layout: layout, UserHome: home, ReadOnlyWorkDir: true}}, captures
+}
+
+func localCodexProfile(t *testing.T, layout *sandbox.SandboxLayout, url, defaults string) string {
+	t.Helper()
 	profile := filepath.Join(layout.ProfileHome("default"), ".codex")
 	if err := os.MkdirAll(profile, 0700); err != nil {
 		t.Fatal(err)
@@ -116,9 +123,7 @@ func localCodex(t *testing.T) (*CodexAppServerAdapter, TurnRequest, *loopbackReq
 	config := fmt.Sprintf(`model_provider="fixture"
 model="gpt-5.5"
 model_reasoning_effort="medium"
-approval_policy="never"
-sandbox_mode="read-only"
-check_for_update_on_startup=false
+%scheck_for_update_on_startup=false
 cli_auth_credentials_store="file"
 [analytics]
 enabled=false
@@ -130,11 +135,11 @@ base_url="%s/v1"
 wire_api="responses"
 request_max_retries=0
 stream_max_retries=0
-`, server.URL)
+`, defaults, url)
 	if err := os.WriteFile(filepath.Join(profile, "config.toml"), []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
-	return newLoopbackAdapter(t), TurnRequest{SessionID: "local", RunID: "first", ToolID: "codex", BinaryPath: bin, WorkDir: t.TempDir(), Model: "gpt-5.3-codex", Effort: "high", Prompt: firstProbe, ApprovalPolicy: "never", ReadOnly: true, Env: map[string]string{"CODEX_HOME": profile}, ExecSpecBase: sandbox.ExecSpec{ProfileID: "default", Layout: layout, UserHome: home, ReadOnlyWorkDir: true}}, captures
+	return profile
 }
 
 func newLoopbackAdapter(t *testing.T) *CodexAppServerAdapter {
@@ -174,7 +179,7 @@ type fixtureAccount struct {
 }
 
 func (f *fixtureAccount) Write(line []byte) (int, error) {
-	var req jsonRPCEnvelope
+	var req agentio.Envelope
 	if err := json.Unmarshal(line, &req); err != nil {
 		return 0, err
 	}
@@ -207,8 +212,8 @@ func bindFixtureAccount(t *testing.T, a *CodexAppServerAdapter, req TurnRequest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fixtureAccount{worker: w, WriteCloser: w.stdin}
-	w.stdin = f
+	f := &fixtureAccount{worker: w, WriteCloser: w.Input}
+	w.Input = f
 	return f
 }
 

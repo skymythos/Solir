@@ -1,4 +1,4 @@
-package adapters
+package agentio
 
 import (
 	"bytes"
@@ -9,59 +9,59 @@ import (
 	"sync"
 )
 
-type rpcClientInfo struct {
+type ClientInfo struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 }
 
-type jsonRPCEnvelope struct {
+type Envelope struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id,omitempty"`
 	Method  string          `json:"method,omitempty"`
 	Params  json.RawMessage `json:"params,omitempty"`
 	Result  json.RawMessage `json:"result,omitempty"`
-	Error   *jsonRPCError   `json:"error,omitempty"`
+	Error   *RPCError       `json:"error,omitempty"`
 }
 
-type jsonRPCError struct {
+type RPCError struct {
 	Code    int             `json:"code"`
 	Message string          `json:"message"`
 	Data    json.RawMessage `json:"data,omitempty"`
 }
 
-func (e *jsonRPCError) Error() string {
+func (e *RPCError) Error() string {
 	if e == nil {
 		return ""
 	}
 	return fmt.Sprintf("jsonrpc error %d: %s", e.Code, e.Message)
 }
 
-type jsonRPCRequest struct {
+type Request struct {
 	JSONRPC string `json:"jsonrpc"`
 	ID      int64  `json:"id"`
 	Method  string `json:"method"`
 	Params  any    `json:"params,omitempty"`
 }
 
-type jsonRPCNotification struct {
+type Notification struct {
 	JSONRPC string `json:"jsonrpc"`
 	Method  string `json:"method"`
 	Params  any    `json:"params,omitempty"`
 }
 
-type jsonRPCResponse struct {
+type Response struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id"`
 	Result  any             `json:"result,omitempty"`
-	Error   *jsonRPCError   `json:"error,omitempty"`
+	Error   *RPCError       `json:"error,omitempty"`
 }
 
-type rpcReply struct {
-	result json.RawMessage
-	err    error
+type Reply struct {
+	Result json.RawMessage
+	Err    error
 }
 
-func normalizeRPCID(raw json.RawMessage) string {
+func ID(raw json.RawMessage) string {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return ""
@@ -77,7 +77,7 @@ func normalizeRPCID(raw json.RawMessage) string {
 	return string(trimmed)
 }
 
-func writeJSONLine(w io.Writer, mu *sync.Mutex, payload any) error {
+func WriteJSONLine(w io.Writer, mu *sync.Mutex, payload any) error {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return err
@@ -85,9 +85,9 @@ func writeJSONLine(w io.Writer, mu *sync.Mutex, payload any) error {
 	raw = append(raw, '\n')
 	mu.Lock()
 	defer mu.Unlock()
-	if req, ok := payload.(jsonRPCRequest); ok {
-		if check, guarded := req.Params.(interface{ beforeWrite() error }); guarded {
-			if err := check.beforeWrite(); err != nil {
+	if req, ok := payload.(Request); ok {
+		if check, guarded := req.Params.(interface{ BeforeWrite() error }); guarded {
+			if err := check.BeforeWrite(); err != nil {
 				return err
 			}
 		}

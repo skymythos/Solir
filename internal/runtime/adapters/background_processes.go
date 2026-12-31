@@ -94,7 +94,7 @@ func (w *codexWorker) threadOwner(sid string) processOwner {
 	w.stateMu.Lock()
 	defer w.stateMu.Unlock()
 	owner := w.owners[sid]
-	if owner.thread != w.threads[sid] || w.broken.Load() {
+	if owner.thread != w.threads[sid] || w.Broken() {
 		return processOwner{}
 	}
 	return owner
@@ -152,7 +152,7 @@ func (w *codexWorker) listProcesses(ctx context.Context, owner processOwner) (Pr
 	seen := make(map[string]bool)
 	params := map[string]any{"threadId": owner.thread, "limit": processPageSize}
 	for range processPageLimit {
-		raw, err := w.call(ctx, codexThreadBackgroundTerminalsList, params)
+		raw, err := w.Call(ctx, codexThreadBackgroundTerminalsList, params)
 		if err != nil {
 			return ProcessSnapshot{}, err
 		}
@@ -201,7 +201,7 @@ func (w *codexWorker) stopProcesses(ctx context.Context, owner processOwner, row
 		if w.processOwner(in.SessionID) != owner {
 			return ErrProcessesChanged
 		}
-		raw, err := w.call(ctx, codexThreadBackgroundTerminalsTerminate, map[string]string{"threadId": owner.thread, "processId": p.ProcessID})
+		raw, err := w.Call(ctx, codexThreadBackgroundTerminalsTerminate, map[string]string{"threadId": owner.thread, "processId": p.ProcessID})
 		if err != nil {
 			return err
 		}

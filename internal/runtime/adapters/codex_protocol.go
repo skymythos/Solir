@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 )
 
 const (
@@ -29,8 +32,8 @@ const (
 )
 
 type codexInitializeParams struct {
-	ClientInfo   rpcClientInfo   `json:"clientInfo"`
-	Capabilities map[string]bool `json:"capabilities,omitempty"`
+	ClientInfo   agentio.ClientInfo `json:"clientInfo"`
+	Capabilities map[string]bool    `json:"capabilities,omitempty"`
 }
 
 type codexThreadStartParams struct {
@@ -74,11 +77,20 @@ type codexSandboxPolicy struct {
 	NetworkAccess string `json:"networkAccess"`
 }
 
-func (w *codexWorker) turnSandbox(p *parsedTurnRequest) *codexSandboxPolicy {
-	if !w.key.readOnly || w.key.allowDirect || !p.readOnly || p.sandboxMode != "" {
-		return nil
+func (k codexWorkerKey) hostSandbox(p *parsedTurnRequest) bool {
+	if k.allowDirect || k.readOnly != p.readOnly || k.workDir != p.workDir {
+		return false
 	}
-	if w.prepared == nil || w.prepared.Cmd == nil || w.prepared.Cmd.Path != "/usr/bin/sandbox-exec" {
+	if p.readOnly {
+		return p.sandboxMode == ""
+	}
+	return p.hostWorkspace == p.workDir && filepath.IsAbs(p.workDir) &&
+		p.sandboxMode == "workspace-write" && p.approvalPolicy == "untrusted" &&
+		(p.permissionMode == "auto" || p.permissionMode == "full")
+}
+
+func (w *codexWorker) turnSandbox(p *parsedTurnRequest) *codexSandboxPolicy {
+	if !w.key.hostSandbox(p) || !w.Seatbelt() {
 		return nil
 	}
 	return &codexSandboxPolicy{Type: "externalSandbox", NetworkAccess: "restricted"}
@@ -173,19 +185,21 @@ type codexTokenBreakdown struct {
 }
 
 type codexApprovalParams struct {
-	RequestID   string          `json:"requestId"`
-	ApprovalID  string          `json:"approvalId"`
-	ItemID      string          `json:"itemId"`
-	CallID      string          `json:"callId"`
-	Kind        string          `json:"kind"`
-	Command     string          `json:"command"`
-	ParsedCmd   []string        `json:"parsedCmd"`
-	Target      string          `json:"target"`
-	GrantRoot   string          `json:"grantRoot"`
-	Cwd         string          `json:"cwd"`
-	Reason      string          `json:"reason"`
-	ImpactScope string          `json:"impactScope"`
-	Permissions json.RawMessage `json:"permissions"`
+	RequestID              string          `json:"requestId"`
+	ApprovalID             string          `json:"approvalId"`
+	ItemID                 string          `json:"itemId"`
+	CallID                 string          `json:"callId"`
+	Kind                   string          `json:"kind"`
+	Command                string          `json:"command"`
+	ParsedCmd              []string        `json:"parsedCmd"`
+	Target                 string          `json:"target"`
+	GrantRoot              string          `json:"grantRoot"`
+	Cwd                    string          `json:"cwd"`
+	Reason                 string          `json:"reason"`
+	ImpactScope            string          `json:"impactScope"`
+	Permissions            json.RawMessage `json:"permissions"`
+	AdditionalPermissions  json.RawMessage `json:"additionalPermissions"`
+	NetworkApprovalContext json.RawMessage `json:"networkApprovalContext"`
 }
 
 type codexErrorDetail struct {
@@ -280,6 +294,9 @@ func normalizeCodexApprovalDecision(raw string) string {
 
 func buildCodexApprovalResponsePayload(pending codexPendingApproval, decision string) any {
 	normalized := normalizeCodexApprovalDecision(decision)
+	if pending.method == mcpwire.CodexElicitation {
+		return mcpwire.CodexToolAnswer(normalized == "accept" || normalized == "acceptForSession")
+	}
 	if pending.method == codexItemPermissionsRequestApproval {
 		return buildCodexPermissionsPayload(pending.permissions, normalized)
 	}

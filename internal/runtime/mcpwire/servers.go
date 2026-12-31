@@ -2,6 +2,7 @@ package mcpwire
 
 import (
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -113,4 +114,24 @@ func Clone(src []Server) []Server {
 		}
 	}
 	return out
+}
+
+func CoordinatorProject(servers []Server, binary, socket, session string) string {
+	var project string
+	for _, server := range servers {
+		if server.Name == "solir_coordinator" {
+			return ""
+		}
+		if server.Name != "solir-coordinator" {
+			continue
+		}
+		if project != "" || server.Command != binary || len(server.Args) != 7 || server.Args[4] == "" {
+			return ""
+		}
+		project = server.Args[4]
+		if !slices.Equal(server.Args, []string{"coordinator-mcp", "--socket", socket, "--project-id", project, "--session-id", session}) {
+			return ""
+		}
+	}
+	return project
 }

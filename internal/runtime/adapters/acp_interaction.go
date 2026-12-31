@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 type acpPendingRequest struct {
@@ -13,7 +15,7 @@ type acpPendingRequest struct {
 }
 
 func (s *acpActiveSession) recordPendingRequest(id string, req acpPendingRequest) bool {
-	if id == "" || normalizeRPCID(req.rpcID) == "" || (req.input == nil) == (req.approval == nil) {
+	if id == "" || agentio.ID(req.rpcID) == "" || (req.input == nil) == (req.approval == nil) {
 		return false
 	}
 	s.mu.Lock()
@@ -42,10 +44,10 @@ func (s *acpActiveSession) popPendingRequest(id string, input bool) (acpPendingR
 }
 
 func (s *acpActiveSession) requestID(parsed *parsedTurnRequest) string {
-	return fmt.Sprintf("acp-%d-%s", s.worker.seq.Add(1), parsed.runID)
+	return fmt.Sprintf("acp-%d-%s", s.worker.NextID(), parsed.runID)
 }
 
-func (s *acpActiveSession) askApproval(env jsonRPCEnvelope, parsed *parsedTurnRequest, prompt *ApprovalPrompt, reply func(string) any) {
+func (s *acpActiveSession) askApproval(env agentio.Envelope, parsed *parsedTurnRequest, prompt *ApprovalPrompt, reply func(string) any) {
 	id := s.requestID(parsed)
 	if !s.recordPendingRequest(id, acpPendingRequest{rpcID: env.ID, approval: reply}) {
 		return
@@ -56,7 +58,7 @@ func (s *acpActiveSession) askApproval(env jsonRPCEnvelope, parsed *parsedTurnRe
 	parsed.sink(ev)
 }
 
-func (s *acpActiveSession) askInput(env jsonRPCEnvelope, parsed *parsedTurnRequest, prompt *UserInputPrompt, reply func(map[string][]string) any) {
+func (s *acpActiveSession) askInput(env agentio.Envelope, parsed *parsedTurnRequest, prompt *UserInputPrompt, reply func(map[string][]string) any) {
 	id := s.requestID(parsed)
 	if !s.recordPendingRequest(id, acpPendingRequest{rpcID: env.ID, input: reply}) {
 		return
@@ -68,10 +70,10 @@ func (s *acpActiveSession) askInput(env jsonRPCEnvelope, parsed *parsedTurnReque
 }
 
 func (w *acpWorker) rejectReverseRequest(id json.RawMessage) {
-	if normalizeRPCID(id) == "" {
+	if agentio.ID(id) == "" {
 		return
 	}
-	if err := w.respond(id, nil, &jsonRPCError{Code: -32602, Message: "Invalid or inactive ACP session request"}); err != nil {
+	if err := w.Respond(id, nil, &agentio.RPCError{Code: -32602, Message: "Invalid or inactive ACP session request"}); err != nil {
 		w.failAll(err)
 	}
 }
@@ -85,7 +87,7 @@ func (p *ACPPool) RespondApproval(sessionID, requestID, decision string) error {
 	if !ok {
 		return fmt.Errorf("%w: permission request not pending", ErrInvalidRequest)
 	}
-	return s.worker.respond(req.rpcID, req.approval(decision), nil)
+	return s.worker.Respond(req.rpcID, req.approval(decision), nil)
 }
 
 func (p *ACPPool) RespondUserInput(sessionID, requestID string, answers map[string][]string) error {
@@ -97,7 +99,7 @@ func (p *ACPPool) RespondUserInput(sessionID, requestID string, answers map[stri
 	if !ok {
 		return fmt.Errorf("%w: input request not pending", ErrInvalidRequest)
 	}
-	return s.worker.respond(req.rpcID, req.input(answers), nil)
+	return s.worker.Respond(req.rpcID, req.input(answers), nil)
 }
 
 func isACPPriorityMethod(method string) bool {
@@ -108,8 +110,8 @@ func isACPPriorityMethod(method string) bool {
 	return false
 }
 
-func (s *acpActiveSession) handleReverseRequest(env jsonRPCEnvelope, p *parsedTurnRequest) {
-	if normalizeRPCID(env.ID) == "" {
+func (s *acpActiveSession) handleReverseRequest(env agentio.Envelope, p *parsedTurnRequest) {
+	if agentio.ID(env.ID) == "" {
 		return
 	}
 	switch {
@@ -122,19 +124,19 @@ func (s *acpActiveSession) handleReverseRequest(env jsonRPCEnvelope, p *parsedTu
 	case p.toolID == "grok" && env.Method == grokExitPlan:
 		s.askGrokExitPlan(env, p)
 	default:
-		if err := s.worker.respond(env.ID, nil, &jsonRPCError{Code: -32601, Message: "Unsupported client method"}); err != nil {
+		if err := s.worker.Respond(env.ID, nil, &agentio.RPCError{Code: -32601, Message: "Unsupported client method"}); err != nil {
 			s.worker.failAll(err)
 		}
 	}
 }
 
-func (s *acpActiveSession) decline(env jsonRPCEnvelope, field, outcome string) {
-	if err := s.worker.respond(env.ID, map[string]string{field: outcome}, nil); err != nil {
+func (s *acpActiveSession) decline(env agentio.Envelope, field, outcome string) {
+	if err := s.worker.Respond(env.ID, map[string]string{field: outcome}, nil); err != nil {
 		s.worker.failAll(err)
 	}
 }
 
-func (s *acpActiveSession) askForm(env jsonRPCEnvelope, parsed *parsedTurnRequest, field string) {
+func (s *acpActiveSession) askForm(env agentio.Envelope, parsed *parsedTurnRequest, field string) {
 	var form acpElicitationParams
 	if json.Unmarshal(env.Params, &form) != nil || (form.Mode != "" && form.Mode != "form") {
 		s.decline(env, field, "decline")

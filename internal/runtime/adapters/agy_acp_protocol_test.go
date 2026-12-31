@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 )
 
@@ -138,7 +139,7 @@ func assertAgyFullEvents(t *testing.T, events []CanonicalEvent) {
 				sawUsage = true
 			}
 		case EventApprovalNeeded:
-			if ev.Approval != nil && strings.Contains(ev.Approval.ImpactScope, "main.go") {
+			if ev.Approval != nil && ev.Approval.VerifiedCommand && ev.Approval.Target == "go test ./..." && strings.Contains(ev.Approval.ImpactScope, "main.go") {
 				sawApprove = true
 			}
 		case EventUserInputNeeded:
@@ -166,7 +167,7 @@ func runMockAgyACPFullServer() {
 		if line == "" {
 			continue
 		}
-		var env jsonRPCEnvelope
+		var env agentio.Envelope
 		if json.Unmarshal([]byte(line), &env) != nil {
 			continue
 		}
@@ -299,7 +300,7 @@ func runMockAgyTurn1(sc *bufio.Scanner, promptID json.RawMessage, configOK bool)
 			"sessionId": "acp-agy-sess-1",
 			"toolCall": map[string]any{
 				"toolCallId": "tc-1",
-				"title":      "go test ./...",
+				"title":      "Run tests",
 				"kind":       "execute",
 				"locations":  []map[string]string{{"path": "main.go"}},
 			},

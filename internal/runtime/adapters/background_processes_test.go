@@ -4,15 +4,17 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
-func mockProcessList(env jsonRPCEnvelope) {
+func mockProcessList(env agentio.Envelope) {
 	var request struct {
 		ThreadID string
 		Cursor   string
 	}
 	if err := json.Unmarshal(env.Params, &request); err != nil || request.ThreadID != "thr-100" {
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Error: &jsonRPCError{Code: -32000, Message: "unexpected thread"}})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Error: &agentio.RPCError{Code: -32000, Message: "unexpected thread"}})
 		return
 	}
 	next := "next"
@@ -22,16 +24,16 @@ func mockProcessList(env jsonRPCEnvelope) {
 		id = "p2"
 	}
 	data := []map[string]any{{"processId": id, "itemId": "item-" + id, "command": "test", "cwd": "/sample", "cpuPercent": 7.1, "osPid": 560, "rssKb": 500}}
-	writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"data": data, "nextCursor": next}})
+	writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"data": data, "nextCursor": next}})
 }
 
-func mockProcessStop(env jsonRPCEnvelope) {
+func mockProcessStop(env agentio.Envelope) {
 	var request struct {
 		ThreadID  string
 		ProcessID string
 	}
 	ok := json.Unmarshal(env.Params, &request) == nil && request.ThreadID == "thr-100" && (request.ProcessID == "p1" || request.ProcessID == "p2")
-	writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]bool{"terminated": ok}})
+	writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]bool{"terminated": ok}})
 }
 
 func TestBackgroundProcessesOnlyControlReviewedThread(t *testing.T) {

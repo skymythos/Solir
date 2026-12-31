@@ -89,7 +89,7 @@ func (m *acpSessionMeta) selectOption(ctx context.Context, w *acpWorker, key, va
 	} else if len(opt.Options) > 0 || m.toolID == "dsh" {
 		return errors.New("unsupported ACP " + key)
 	}
-	raw, err := w.call(ctx, acpMethodSessionSetConfigOption, map[string]string{"sessionId": m.acpSessionID, "configId": opt.ID, "value": wire})
+	raw, err := w.Call(ctx, acpMethodSessionSetConfigOption, map[string]string{"sessionId": m.acpSessionID, "configId": opt.ID, "value": wire})
 	if err != nil {
 		return errors.New("agent rejected " + key)
 	}
@@ -131,7 +131,7 @@ func (m *acpSessionMeta) setLegacy(ctx context.Context, w *acpWorker, key, value
 	if key != "mode" && key != "model" {
 		return errors.New("unsupported ACP option")
 	}
-	_, err := w.call(ctx, acpSetOptionPrefix+key, map[string]string{"sessionId": m.acpSessionID, key + "Id": value})
+	_, err := w.Call(ctx, acpSetOptionPrefix+key, map[string]string{"sessionId": m.acpSessionID, key + "Id": value})
 	if err != nil {
 		return errors.New("agent rejected " + key)
 	}
@@ -177,6 +177,17 @@ func (m *acpSessionMeta) confirmTurnOptions(p *parsedTurnRequest, effort string)
 	if !isAutoOrEmptyModel(p.model) && m.currentModel != p.model || effort != "" && m.currentEffort != effort {
 		return errors.New("agent changed the selected model or effort")
 	}
+	return m.confirmPermissionMode(p.permissionMode)
+}
+
+func (m *acpSessionMeta) confirmPermissionMode(permissionMode string) error {
+	if m.toolID == "agy" {
+		switch strings.ToLower(m.currentMode) {
+		case "", "default", "ask", "plan":
+			return nil
+		}
+		return errors.New("could not confirm host-controlled permissions for Antigravity")
+	}
 	if !usesStandardACPOptions(m.toolID) {
 		return nil
 	}
@@ -184,7 +195,7 @@ func (m *acpSessionMeta) confirmTurnOptions(p *parsedTurnRequest, effort string)
 	case "yolo", "bypasspermissions", "acceptedits":
 		return errors.New("the agent requires broader permissions")
 	case "auto":
-		if !strings.EqualFold(p.permissionMode, "auto") {
+		if !strings.EqualFold(permissionMode, "auto") {
 			return errors.New("the agent could not disable automatic approval")
 		}
 	}
@@ -270,7 +281,7 @@ func (p *ACPPool) SessionCapabilities(toolID, sid string) (Capabilities, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for k, w := range p.workers {
-		if k.toolID != toolID || w.broken.Load() {
+		if k.toolID != toolID || w.Broken() {
 			continue
 		}
 		m := w.sessionSnapshot(sid)

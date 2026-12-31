@@ -42,7 +42,7 @@ func (w *codexWorker) accountBinding(ctx context.Context) string {
 func (w *codexWorker) readAccountBinding(ctx context.Context) string {
 	lookup, cancel := codexControlBudget.bind(ctx)
 	defer cancel()
-	raw, err := w.call(lookup, codexAccountSessionList, map[string]bool{"refreshWorkspaceMetadata": false})
+	raw, err := w.Call(lookup, codexAccountSessionList, map[string]bool{"refreshWorkspaceMetadata": false})
 	if err != nil {
 		return ""
 	}
@@ -145,7 +145,7 @@ func (w *codexWorker) openCodexThread(ctx context.Context, parsed *parsedTurnReq
 		return id, nil
 	}
 	params.RawEvents = parsed.generatedImageHome != ""
-	raw, err := w.call(ctx, codexThreadStart, params)
+	raw, err := w.Call(ctx, codexThreadStart, params)
 	if err != nil {
 		return "", fmt.Errorf("codex thread/start: %w", err)
 	}
@@ -165,7 +165,7 @@ func (w *codexWorker) continueCodexThread(ctx context.Context, ref ThreadReferen
 	} else {
 		p.InitialTurnsPage = &codexTurnPage{Limit: 1, SortDirection: "desc", ItemsView: "notLoaded"}
 	}
-	raw, err := w.call(ctx, method, p)
+	raw, err := w.Call(ctx, method, p)
 	if err != nil {
 		return "", fmt.Errorf("codex %s: %w", method, err)
 	}
@@ -187,7 +187,7 @@ func (w *codexWorker) checkNativeTip(ctx context.Context, raw json.RawMessage, i
 		return err
 	}
 	if result.Page == nil {
-		resp, err := w.call(ctx, codexThreadTurnsList, map[string]any{"threadId": id, "limit": 1, "sortDirection": "desc", "itemsView": "notLoaded"})
+		resp, err := w.Call(ctx, codexThreadTurnsList, map[string]any{"threadId": id, "limit": 1, "sortDirection": "desc", "itemsView": "notLoaded"})
 		if err != nil {
 			return fmt.Errorf("codex thread/turns/list: %w", err)
 		}

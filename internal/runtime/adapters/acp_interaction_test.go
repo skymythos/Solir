@@ -6,6 +6,8 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 type acpReverseWire struct{ bytes.Buffer }
@@ -22,8 +24,8 @@ type acpInteraction struct {
 
 func newACPInteraction(tool string) *acpInteraction {
 	c := &acpInteraction{pool: NewACPPool(nil), parsed: parsedTurnRequest{toolID: tool, runID: "run", scrub: testSecretScrubber}}
-	c.session = &acpActiveSession{queue: newBoundedQueue[acpQueuedItem](4), requests: map[string]acpPendingRequest{}}
-	c.worker = &acpWorker{key: acpPoolKey{toolID: tool}, rpcWorker: newRPCWorker("acp", &c.wire), routes: map[string]*acpActiveSession{"live": c.session}}
+	c.session = &acpActiveSession{queue: agentio.NewBoundedQueue[acpQueuedItem](4), requests: map[string]acpPendingRequest{}}
+	c.worker = &acpWorker{key: acpPoolKey{toolID: tool}, Client: agentio.NewClient("acp", &c.wire), routes: map[string]*acpActiveSession{"live": c.session}}
 	c.session.worker = c.worker
 	c.pool.active["s"] = c.session
 	return c
@@ -37,10 +39,10 @@ func (c *acpInteraction) request(t *testing.T, method, params string) CanonicalE
 	if c.wire.Len() != 0 {
 		return event
 	}
-	if len(c.session.queue.items) != 1 {
+	if c.session.queue.Len() != 1 {
 		t.Fatal("unrouted request")
 	}
-	item, ok, err := c.session.queue.pop(t.Context())
+	item, ok, err := c.session.queue.Pop(t.Context())
 	if err != nil || !ok {
 		t.Fatalf("missing request: %v", err)
 	}
@@ -163,8 +165,8 @@ func TestACPQwenPlanKeepsManualApproval(t *testing.T) {
 func TestACPProviderToolDetails(t *testing.T) {
 	for _, key := range []string{"path", "filePath", "file_path"} {
 		env := acpPermissionParams{ToolCall: &acpPermToolCall{ToolCallID: "call", Title: "Command", RawInput: json.RawMessage(`{"command":"echo example","` + key + `":"/work/test"}`)}}
-		_, title, _, scope := extractACPPermFields("qwen", env)
-		if title != "echo example" || scope != "/work/test" {
+		prompt := (&parsedTurnRequest{toolID: "qwen", scrub: identityScrub}).acpPermissionPrompt(env, &acpTurnState{})
+		if prompt.Target != "echo example" || prompt.ImpactScope != "/work/test" {
 			t.Fatal("missing target")
 		}
 	}

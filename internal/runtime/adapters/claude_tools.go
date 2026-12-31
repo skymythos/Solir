@@ -25,7 +25,7 @@ func handleClaudeToolUse(block claudeContentBlock, parsed *parsedTurnRequest, st
 	case "Task", "Agent":
 		handleClaudeTaskTool(block, parsed, state)
 	default:
-		toolKind, command, filePath, title := classifyClaudeToolUse(block.Name, block.Input, parsed.scrub)
+		toolKind, command, filePath, title := classifyClaudeToolUse(block.Name, claudeToolParams(block.Input), parsed.scrub)
 		diff := claudeSynthesizedDiff(block, parsed, state)
 		if block.ID != "" {
 			state.pendingTools[block.ID] = claudePendingTool{
@@ -54,11 +54,15 @@ func handleClaudeToolUse(block claudeContentBlock, parsed *parsedTurnRequest, st
 	}
 }
 
-func classifyClaudeToolUse(name string, rawInput json.RawMessage, scrub func(string) string) (string, string, string, string) {
+func claudeToolParams(rawInput json.RawMessage) map[string]any {
 	var params map[string]any
 	if err := json.Unmarshal(rawInput, &params); err != nil {
-		params = nil
+		return nil
 	}
+	return params
+}
+
+func classifyClaudeToolUse(name string, params map[string]any, scrub func(string) string) (string, string, string, string) {
 	cmd := scrub(claudeParamString(params, "command", "query", "pattern", "url"))
 	filePath := scrub(claudeParamString(params, "file_path", "path"))
 	lower := strings.ToLower(strings.TrimSpace(name))

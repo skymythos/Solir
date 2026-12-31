@@ -89,19 +89,31 @@ func extractACPLocationPaths(locs []acpPermLocation) []string {
 	return out
 }
 
-func acpToolInput(raw json.RawMessage) (command, path string) {
+func (p *parsedTurnRequest) acpToolInput(raw json.RawMessage) (command, path string, verified bool) {
 	var obj struct {
-		Command     string `json:"command"`
-		CommandLine string `json:"CommandLine"`
-		Cmd         string `json:"cmd"`
-		Path        string `json:"path"`
-		FilePath    string `json:"filePath"`
-		File        string `json:"file_path"`
+		Command          string `json:"command"`
+		CommandLine      string `json:"CommandLine"`
+		Cmd              string `json:"cmd"`
+		Path             string `json:"path"`
+		FilePath         string `json:"filePath"`
+		File             string `json:"file_path"`
+		Cwd              string `json:"cwd"`
+		WorkingDirectory string `json:"working_directory"`
 	}
 	if json.Unmarshal(raw, &obj) != nil {
-		return "", ""
+		return "", "", false
 	}
-	return firstNonEmpty(obj.Command, obj.CommandLine, obj.Cmd), firstNonEmpty(obj.Path, obj.FilePath, obj.File)
+	command = firstNonEmpty(obj.Command, obj.CommandLine, obj.Cmd)
+	path = firstNonEmpty(obj.Path, obj.FilePath, obj.File)
+	if p.toolID != "agy" || command == "" || path != "" {
+		return command, path, false
+	}
+	for _, rawCommand := range []string{obj.Command, obj.CommandLine, obj.Cmd} {
+		if rawCommand != "" && rawCommand != command {
+			return command, path, false
+		}
+	}
+	return command, path, p.verifiesCommand(command, obj.Cwd) && p.verifiesCommand(command, obj.WorkingDirectory)
 }
 
 func extractACPRawOutput(raw json.RawMessage) (string, int32, bool) {

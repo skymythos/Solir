@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 func mockClaudePrediction() {
@@ -30,7 +32,7 @@ func mockClaudePrediction() {
 	send(sid, "A duplicate")
 }
 
-func mockCodexPrediction(env jsonRPCEnvelope) {
+func mockCodexPrediction(env agentio.Envelope) {
 	var p struct {
 		ThreadID       string `json:"threadId"`
 		ExpectedTurnID string `json:"expectedTurnId"`
@@ -42,7 +44,7 @@ func mockCodexPrediction(env jsonRPCEnvelope) {
 	if json.Unmarshal(env.Params, &p) != nil || p.ThreadID != "thr-100" || p.ExpectedTurnID != "trn-200" || !p.DisableMCP || p.ThreadSource != "composer_predictions" || p.TurnTrigger != p.ThreadSource || p.Prompt != predictionPrompt {
 		os.Exit(9)
 	}
-	writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"sourceTurnId": "trn-200", "responseId": "sample-1", "text": `{"suggestion":"Run the tests"}`}})
+	writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"sourceTurnId": "trn-200", "responseId": "sample-1", "text": `{"suggestion":"Run the tests"}`}})
 }
 
 func TestNativePromptPrediction(t *testing.T) {
@@ -180,7 +182,7 @@ func TestCodexCancelPrediction(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	w := &codexWorker{rpcWorker: newRPCWorker("codex", stdin)}
+	w := &codexWorker{Client: agentio.NewClient("codex", stdin)}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
@@ -205,9 +207,9 @@ func TestCodexCancelPrediction(t *testing.T) {
 	if err := decoder.Decode(&stop); err != nil || stop.Method != "thread/sample/cancel" || stop.Params.RequestID != sample.ID {
 		t.Fatalf("cancel %+v, err %v", stop, err)
 	}
-	w.resolvePending(strconv.FormatInt(stop.ID, 10), jsonRPCEnvelope{Result: json.RawMessage(`{}`)})
-	if err := <-done; !errors.Is(err, context.Canceled) || len(w.pending) != 0 {
-		t.Fatalf("sample err %v, pending %d", err, len(w.pending))
+	w.dispatchLine([]byte(`{"id":` + strconv.FormatInt(stop.ID, 10) + `,"result":{}}`))
+	if err := <-done; !errors.Is(err, context.Canceled) || w.Pending() != 0 {
+		t.Fatalf("sample err %v, pending %d", err, w.Pending())
 	}
 }
 

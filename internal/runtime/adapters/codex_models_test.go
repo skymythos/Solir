@@ -9,6 +9,8 @@ import (
 	"os"
 	"slices"
 	"testing"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 func mockCodexModels() {
@@ -16,7 +18,7 @@ func mockCodexModels() {
 	var m modelFixture
 	m.mode = os.Getenv("SOLIR_MOCK_CATALOG")
 	for scanner.Scan() {
-		var env jsonRPCEnvelope
+		var env agentio.Envelope
 		if json.Unmarshal(scanner.Bytes(), &env) != nil {
 			os.Exit(21)
 		}
@@ -29,26 +31,26 @@ type modelFixture struct {
 	threads, turns, pages, lookups int
 }
 
-func (m *modelFixture) reply(env jsonRPCEnvelope) {
+func (m *modelFixture) reply(env agentio.Envelope) {
 	if m.mode == "notify-"+env.Method {
-		writeMockLine(jsonRPCNotification{Method: "account/updated", Params: struct{}{}})
+		writeMockLine(agentio.Notification{Method: "account/updated", Params: struct{}{}})
 	}
 	switch env.Method {
 	case "model/list":
 		m.pages++
 		if m.pages > 2 && m.mode == "removed" {
-			writeMockLine(jsonRPCResponse{ID: env.ID, Result: json.RawMessage(`{"data":[{"model":"gamma","isDefault":true,"defaultReasoningEffort":"medium","supportedReasoningEfforts":[{"reasoningEffort":"medium"}]}]}`)})
+			writeMockLine(agentio.Response{ID: env.ID, Result: json.RawMessage(`{"data":[{"model":"gamma","isDefault":true,"defaultReasoningEffort":"medium","supportedReasoningEfforts":[{"reasoningEffort":"medium"}]}]}`)})
 			return
 		}
 		if m.pages > 2 && m.mode == "lost" {
-			writeMockLine(jsonRPCResponse{ID: env.ID, Error: &jsonRPCError{Code: -32601, Message: "unavailable"}})
+			writeMockLine(agentio.Response{ID: env.ID, Error: &agentio.RPCError{Code: -32601, Message: "unavailable"}})
 			return
 		}
 		mockCodexModelPage(env, m.mode)
 	case "accountSession/list":
 		m.lookups++
 		if m.unbound() {
-			writeMockLine(jsonRPCResponse{ID: env.ID, Result: map[string]string{"activeSessionId": ""}})
+			writeMockLine(agentio.Response{ID: env.ID, Result: map[string]string{"activeSessionId": ""}})
 			return
 		}
 		handleMockCodexMethod(env, &m.threads)
@@ -63,7 +65,7 @@ func (m *modelFixture) reply(env jsonRPCEnvelope) {
 		if m.mode == "obsolete" {
 			config = `{"config":{"model":"removed"}}`
 		}
-		writeMockLine(jsonRPCResponse{ID: env.ID, Result: json.RawMessage(config)})
+		writeMockLine(agentio.Response{ID: env.ID, Result: json.RawMessage(config)})
 	case "turn/start":
 		m.turns++
 		if path := os.Getenv("SOLIR_TURN_ATTEMPT"); path != "" {
@@ -91,13 +93,13 @@ func (m *modelFixture) unbound() bool {
 	return false
 }
 
-func mockCodexModelPage(env jsonRPCEnvelope, mode string) {
+func mockCodexModelPage(env agentio.Envelope, mode string) {
 	var p codexModelListParams
 	if json.Unmarshal(env.Params, &p) != nil || p.IncludeHidden || p.Limit <= 0 {
 		os.Exit(22)
 	}
 	if mode == "unavailable" || mode == "unavailable-empty" {
-		writeMockLine(jsonRPCResponse{ID: env.ID, Error: &jsonRPCError{Code: -32601, Message: "unsupported"}})
+		writeMockLine(agentio.Response{ID: env.ID, Error: &agentio.RPCError{Code: -32601, Message: "unsupported"}})
 		return
 	}
 	page := `{"data":[{"id":"internal-a","model":"alpha","displayName":"Alpha Pro","isDefault":true,"defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"low"}]},{"model":"hidden","hidden":true},{"model":"bad name"},{"model":"malformed","supportedReasoningEfforts":[{"reasoningEffort":"-unsound"}]},{"model":42},{"model":"auto"}],"nextCursor":"second"}`
@@ -110,10 +112,10 @@ func mockCodexModelPage(env jsonRPCEnvelope, mode string) {
 	if mode == "invalid" {
 		page = `{"data":[null,{"model":"-unsafe"},{"id":"missing-wire-model"}]}`
 	}
-	writeMockLine(jsonRPCResponse{ID: env.ID, Result: json.RawMessage(page)})
+	writeMockLine(agentio.Response{ID: env.ID, Result: json.RawMessage(page)})
 }
 
-func mockCodexModelTurn(env jsonRPCEnvelope, turns, pages int) {
+func mockCodexModelTurn(env agentio.Envelope, turns, pages int) {
 	var p codexTurnStartParams
 	if json.Unmarshal(env.Params, &p) != nil || (p.ThreadID != "thr-100" && p.ThreadID != "thr-fork") || len(p.Input) == 0 {
 		os.Exit(23)
@@ -307,8 +309,8 @@ func TestCodexModelLateReply(t *testing.T) {
 	for _, invalidate := range []string{"account", "session"} {
 		t.Run(invalidate, func(t *testing.T) {
 			reader, stdin := io.Pipe()
-			t.Cleanup(func() { closeQuietly(reader, "reader"); closeQuietly(stdin, "writer") })
-			worker := &codexWorker{rpcWorker: newRPCWorker("codex", stdin)}
+			t.Cleanup(func() { agentio.Close(reader, "reader"); agentio.Close(stdin, "writer") })
+			worker := &codexWorker{Client: agentio.NewClient("codex", stdin)}
 			adapter := NewCodexAppServerAdapter(nil)
 			adapter.workers[worker.key] = worker
 			request := &parsedTurnRequest{sessionID: "active", sink: noopSink}
@@ -317,7 +319,7 @@ func TestCodexModelLateReply(t *testing.T) {
 			decoder := json.NewDecoder(reader)
 			reply := func(method, body string) {
 				t.Helper()
-				var env jsonRPCEnvelope
+				var env agentio.Envelope
 				if err := decoder.Decode(&env); err != nil || env.Method != method {
 					t.Fatalf("expected %s, got %s: %v", method, env.Method, err)
 				}

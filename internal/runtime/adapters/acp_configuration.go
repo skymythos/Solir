@@ -35,7 +35,7 @@ func resolveACPTargetMode(parsed *parsedTurnRequest, current string, available [
 	switch {
 	case strings.EqualFold(parsed.collaborationMode, "plan"):
 		want = "plan"
-	case strings.EqualFold(parsed.permissionMode, "auto"):
+	case parsed.toolID != "agy" && strings.EqualFold(parsed.permissionMode, "auto"):
 		want = "auto"
 	}
 	targets := []string{want}

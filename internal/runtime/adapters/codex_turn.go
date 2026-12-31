@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 )
 
 type codexPendingApproval struct {
@@ -16,7 +19,7 @@ type codexPendingApproval struct {
 
 type codexQueuedEvent struct {
 	turnID   string
-	envelope jsonRPCEnvelope
+	envelope agentio.Envelope
 	rawImage *codexItemParams
 }
 
@@ -24,7 +27,7 @@ type codexActiveTurn struct {
 	sessionID string
 	threadID  string
 	worker    *codexWorker
-	queue     *boundedQueue[codexQueuedEvent]
+	queue     *agentio.BoundedQueue[codexQueuedEvent]
 
 	mu         sync.Mutex
 	turnID     string
@@ -33,13 +36,15 @@ type codexActiveTurn struct {
 }
 
 type codexItemState struct {
-	started     time.Time
-	phase       string
-	streamed    bool
-	fileTargets string
+	started      time.Time
+	phase        string
+	streamed     bool
+	fileTargets  string
+	verifiedPath string
 }
 
 type codexTurnState struct {
+	mcp mcpwire.CodexCalls
 	structuredTurn
 	images            codexTurnImages
 	items             map[string]*codexItemState
@@ -68,7 +73,7 @@ func (a *CodexAppServerAdapter) driveCodexTurn(
 		Effort:            effort,
 		CollaborationMode: buildCodexCollaborationMode(parsed.collaborationMode, wireModel, effort, resetMode),
 	}
-	rawResp, err := worker.call(ctx, codexTurnStart, startParams)
+	rawResp, err := worker.Call(ctx, codexTurnStart, startParams)
 	if err != nil {
 		if rl := parsed.reportWorkerError(err); rl != nil {
 			return TurnResult{Tier: TierStructured}, rl
@@ -81,7 +86,7 @@ func (a *CodexAppServerAdapter) driveCodexTurn(
 	parsed.emitTurnStarted(wireModel)
 
 	parsed.readApp = appReader(ctx, worker, turn.threadID)
-	state := &codexTurnState{model: wireModel, images: newCodexTurnImages(ctx, worker.call, turn.threadID, turn.getTurnID())}
+	state := &codexTurnState{model: wireModel, images: newCodexTurnImages(ctx, worker.Call, turn.threadID, turn.getTurnID())}
 	return consumeCodexTurnQueue(ctx, worker, turn, parsed, state)
 }
 
@@ -94,7 +99,7 @@ func consumeCodexTurnQueue(
 ) (TurnResult, error) {
 	turnID := turn.getTurnID()
 	for {
-		event, ok, err := turn.queue.pop(ctx)
+		event, ok, err := turn.queue.Pop(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				sendBestEffortCodexInterrupt(worker, turn)
@@ -126,7 +131,7 @@ func consumeCodexTurnQueue(
 func sendBestEffortCodexInterrupt(worker *codexWorker, turn *codexActiveTurn) {
 	cancelCtx, cancel := codexCancelBudget.bind(context.Background())
 	defer cancel()
-	_, err := worker.call(cancelCtx, codexTurnInterrupt, codexTurnInterruptParams{
+	_, err := worker.Call(cancelCtx, codexTurnInterrupt, codexTurnInterruptParams{
 		ThreadID: turn.threadID,
 		TurnID:   turn.getTurnID(),
 	})

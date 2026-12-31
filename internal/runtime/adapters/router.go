@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 type Router struct {
@@ -17,7 +17,7 @@ type Router struct {
 	active   map[string]StructuredAdapter
 }
 
-func NewRouter(driver sandbox.Driver, extra ...StructuredAdapter) *Router {
+func NewRouter(driver agentio.Driver, extra ...StructuredAdapter) *Router {
 	return &Router{
 		adapters: append(extra, NewClaudeAdapter(driver), NewCodexAppServerAdapter(driver), NewACPPool(driver)),
 		active:   make(map[string]StructuredAdapter),

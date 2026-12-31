@@ -4,9 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 )
 
 const (
+	claudeDispatchTool    = "mcp__solir-coordinator__project_dispatch_thread"
 	claudeControlResponse = "control_response"
 	claudeControlRequest  = "control_request"
 	claudeDecline         = "decline"
@@ -105,16 +109,52 @@ func handleClaudeControlRequest(
 	}) {
 		return
 	}
-	_, command, filePath, title := classifyClaudeToolUse(toolName, rec.Request.Input, parsed.scrub)
+	params := claudeToolParams(rec.Request.Input)
+	_, command, filePath, title := classifyClaudeToolUse(toolName, params, parsed.scrub)
 	target := firstNonEmpty(command, filePath, title, toolName)
 	ev := parsed.baseEvent(EventApprovalNeeded)
 	ev.Approval = &ApprovalPrompt{
-		RequestID:   rec.RequestID,
-		Kind:        claudeApprovalKind(toolName),
-		Target:      parsed.scrub(target),
-		ImpactScope: parsed.scrub(fmt.Sprintf("Claude requests %s execution", toolName)),
+		CoordinatorProject: parsed.claudeDispatchProject(rec.Request.ToolName, params),
+		VerifiedPath:       parsed.claudePermissionPath(params),
+		VerifiedCommand:    toolName == "Bash" && parsed.verifiesClaudeCommand(params),
+		RequestID:          rec.RequestID,
+		Kind:               claudeApprovalKind(toolName),
+		Target:             parsed.scrub(target),
+		ImpactScope:        parsed.scrub(fmt.Sprintf("Claude requests %s execution", toolName)),
 	}
 	parsed.sink(ev)
+}
+
+func (p *parsedTurnRequest) claudeDispatchProject(tool string, params map[string]any) string {
+	if p.toolID != "claude" || tool != claudeDispatchTool || !mcpwire.HasDispatchPrompt(params) {
+		return ""
+	}
+	return p.coordinatorProject()
+}
+
+func (p *parsedTurnRequest) claudePermissionPath(params map[string]any) string {
+	path, _ := params["file_path"].(string)
+	alternate, _ := params["path"].(string)
+	return p.singlePermissionPath(path, alternate)
+}
+
+func (p *parsedTurnRequest) verifiesClaudeCommand(params map[string]any) bool {
+	command, ok := params["command"].(string)
+	if !ok || !p.verifiesCommand(command, "") {
+		return false
+	}
+	for key, value := range params {
+		switch key {
+		case "command", "description", "timeout", "run_in_background":
+		case "dangerouslyDisableSandbox":
+			if value != false {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func claudeApprovalKind(toolName string) string {
@@ -350,7 +390,7 @@ func (s *activeClaudeSession) writeStdinJSON(payload any) error {
 	raw = append(raw, '\n')
 	if _, err := s.stdin.Write(raw); err != nil {
 		s.stdinOpen = false
-		closeQuietly(s.stdin, "claude stdin")
+		agentio.Close(s.stdin, "claude stdin")
 		return err
 	}
 	return nil

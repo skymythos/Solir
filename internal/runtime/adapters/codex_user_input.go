@@ -3,6 +3,8 @@ package adapters
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 type codexUserInputQuestionPayload struct {
@@ -20,12 +22,12 @@ type codexUserInputParams struct {
 	Questions []codexUserInputQuestionPayload `json:"questions"`
 }
 
-func handleCodexUserInputRequest(env jsonRPCEnvelope, turn *codexActiveTurn, parsed *parsedTurnRequest) {
+func handleCodexUserInputRequest(env agentio.Envelope, turn *codexActiveTurn, parsed *parsedTurnRequest) {
 	var p codexUserInputParams
 	if err := json.Unmarshal(env.Params, &p); err != nil || len(p.Questions) == 0 {
 		return
 	}
-	reqID := firstNonEmpty(p.RequestID, p.ItemID, normalizeRPCID(env.ID))
+	reqID := firstNonEmpty(p.RequestID, p.ItemID, agentio.ID(env.ID))
 	turn.recordUserInput(reqID, env.ID)
 	questions := make([]UserInputQuestion, 0, len(p.Questions))
 	for _, q := range p.Questions {

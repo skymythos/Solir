@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 type claudeTurnState struct {
@@ -32,7 +34,7 @@ func consumeClaudeStream(
 	state *claudeTurnState,
 	sess *activeClaudeSession,
 ) error {
-	return scanJSONObjects(stdout, maxScanLineBytes, func(line string) {
+	return agentio.ScanJSONObjects(stdout, agentio.MaxScanLineBytes, func(line string) {
 		dispatchClaudeLine(line, parsed, state, sess)
 	})
 }
@@ -266,7 +268,7 @@ func (s *claudeTurnState) buildResult() TurnResult {
 func finalizeClaudeTurn(
 	parsed *parsedTurnRequest,
 	state *claudeTurnState,
-	stderrRing *cappedRing,
+	stderrRing *agentio.Stderr,
 	scanErr, waitErr, ctxErr error,
 ) (TurnResult, error) {
 	res := state.buildResult()
@@ -282,7 +284,7 @@ func finalizeClaudeTurn(
 		return res, fmt.Errorf("read claude stream: %w", scanErr)
 	}
 	if waitErr != nil {
-		msg := "claude exited: " + cmp.Or(stderrRing.text(), waitErr.Error())
+		msg := "claude exited: " + cmp.Or(stderrRing.Text(), waitErr.Error())
 		cleanMsg := parsed.scrub(msg)
 		parsed.emitError(cleanMsg)
 		if rl := ClassifyRateLimitText(parsed.toolID, cleanMsg); rl != nil {
@@ -296,11 +298,11 @@ func finalizeClaudeTurn(
 	return res, nil
 }
 
-func enrichClaudeTurnError(toolID string, turnErr error, stderrRing *cappedRing) error {
+func enrichClaudeTurnError(toolID string, turnErr error, stderrRing *agentio.Stderr) error {
 	if _, ok := IsRateLimitError(turnErr); ok {
 		return turnErr
 	}
-	stderrText := stderrRing.text()
+	stderrText := stderrRing.Text()
 	if stderrText == "" {
 		return turnErr
 	}

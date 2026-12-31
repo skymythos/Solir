@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 const (
@@ -13,7 +15,7 @@ const (
 	grokElicit   = "x.ai/mcp/elicit"
 )
 
-func unwrapGrokRequest(env jsonRPCEnvelope) (jsonRPCEnvelope, bool) {
+func unwrapGrokRequest(env agentio.Envelope) (agentio.Envelope, bool) {
 	method, wrapped := strings.CutPrefix(env.Method, "_")
 	if !wrapped || !strings.HasPrefix(method, "x.ai/") {
 		return env, true
@@ -41,7 +43,7 @@ type grokQuestion struct {
 	Options     []UserInputOption `json:"options"`
 }
 
-func (s *acpActiveSession) askGrokQuestions(env jsonRPCEnvelope, p *parsedTurnRequest) {
+func (s *acpActiveSession) askGrokQuestions(env agentio.Envelope, p *parsedTurnRequest) {
 	var req struct {
 		Questions []grokQuestion `json:"questions"`
 	}
@@ -115,7 +117,7 @@ func grokAnswer(q UserInputQuestion, values []string) ([]string, string) {
 	return choices, notes
 }
 
-func (s *acpActiveSession) askGrokExitPlan(env jsonRPCEnvelope, p *parsedTurnRequest) {
+func (s *acpActiveSession) askGrokExitPlan(env agentio.Envelope, p *parsedTurnRequest) {
 	var params struct {
 		Plan string `json:"planContent"`
 	}

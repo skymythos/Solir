@@ -32,7 +32,7 @@ func (w *codexWorker) setMemoryMode(ctx context.Context, id string, enabled bool
 	}
 	scoped, cancel := codexControlBudget.bind(ctx)
 	defer cancel()
-	_, err := w.call(scoped, codexThreadMemoryModeSet, map[string]string{"threadId": id, "mode": mode})
+	_, err := w.Call(scoped, codexThreadMemoryModeSet, map[string]string{"threadId": id, "mode": mode})
 	if err != nil {
 		return fmt.Errorf("codex thread memory mode: %w", err)
 	}
@@ -102,7 +102,7 @@ func (r *CodexAppServerAdapter) ReadThreadMemory(ctx context.Context, sessionID 
 func (worker *codexWorker) readSummary(ctx context.Context, threadID string) (string, error) {
 	scoped, cancel := codexControlBudget.bind(ctx)
 	defer cancel()
-	raw, err := worker.call(scoped, codexThreadMemoryRead, map[string]string{"threadId": threadID})
+	raw, err := worker.Call(scoped, codexThreadMemoryRead, map[string]string{"threadId": threadID})
 	if err != nil {
 		return "", err
 	}

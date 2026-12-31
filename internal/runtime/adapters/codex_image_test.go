@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 func TestCodexImageEvents(t *testing.T) {
@@ -89,14 +91,14 @@ func TestCodexImageOrdering(t *testing.T) {
 	encoded, data := testImageData(t)
 	for _, rawFirst := range []bool{true, false} {
 		t.Run(map[bool]string{true: "raw_first", false: "display_first"}[rawFirst], func(t *testing.T) {
-			turn := &codexActiveTurn{threadID: "thr", turnID: "trn", queue: newBoundedQueue[codexQueuedEvent](32)}
+			turn := &codexActiveTurn{threadID: "thr", turnID: "trn", queue: agentio.NewBoundedQueue[codexQueuedEvent](32)}
 			w := &codexWorker{turns: map[string]*codexActiveTurn{"thr": turn}}
 			emit := func(method, raw string) {
-				w.routeServerEvent(jsonRPCEnvelope{Method: method, Params: json.RawMessage(raw)})
+				w.routeServerEvent(agentio.Envelope{Method: method, Params: json.RawMessage(raw)})
 			}
 			const rawMethod = "rawResponseItem/completed"
 			emit(rawMethod, `{"threadId":"thr","turnId":"trn","item":{"type":"message","content":"image_generation_call"}}`)
-			if len(turn.queue.items) != 0 {
+			if turn.queue.Len() != 0 {
 				t.Fatal("non-image response queued")
 			}
 			raw := `{"threadId":"thr","turnId":"trn","item":{"type":"image_generation_call","id":"a","status":"completed","result":"` + encoded + `","revised_prompt":"sk-codex-secret"}}`
@@ -114,7 +116,7 @@ func TestCodexImageOrdering(t *testing.T) {
 			emit("item/completed", standard)
 			emit(rawMethod, raw)
 			emit("turn/completed", `{"threadId":"thr","turn":{"id":"trn","status":"completed","items":[{"type":"imageGeneration","id":"a","status":"completed","result":"`+encoded+`"},{"type":"imageGeneration","id":"b","status":"completed","result":"`+encoded+`"}]}}`)
-			turn.queue.closeWithErr(io.ErrUnexpectedEOF)
+			turn.queue.CloseWithErr(io.ErrUnexpectedEOF)
 			var images []CanonicalEvent
 			started, finished := 0, 0
 			parsed := &parsedTurnRequest{imageProvider: ImageResults{}, scrub: testSecretScrubber, sink: func(ev CanonicalEvent) {

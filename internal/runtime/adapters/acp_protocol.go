@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 )
 
@@ -35,9 +36,9 @@ const (
 )
 
 type acpInitParams struct {
-	ProtocolVersion    int           `json:"protocolVersion"`
-	ClientCapabilities acpClientCaps `json:"clientCapabilities"`
-	ClientInfo         rpcClientInfo `json:"clientInfo"`
+	ProtocolVersion    int                `json:"protocolVersion"`
+	ClientCapabilities acpClientCaps      `json:"clientCapabilities"`
+	ClientInfo         agentio.ClientInfo `json:"clientInfo"`
 }
 
 type acpElicitationCapabilities struct {

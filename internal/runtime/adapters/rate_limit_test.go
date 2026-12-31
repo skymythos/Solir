@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 func TestClassifyRateLimitTextAndRetryAfter(t *testing.T) {
@@ -127,8 +129,8 @@ func TestClaudeAdapterClassifiesRateLimitErrors(t *testing.T) {
 	}
 
 	exitState := &claudeTurnState{}
-	ring := newCappedRing(defaultStderrCap)
-	ring.appendLine("Error 429: overloaded_error, try again in 30 seconds")
+	ring := agentio.NewStderr(agentio.DefaultStderrCap)
+	ring.AppendLine("Error 429: overloaded_error, try again in 30 seconds")
 	_, err := finalizeClaudeTurn(parsed, exitState, ring, nil, errors.New("exit status 1"), nil)
 	rlExit, ok := IsRateLimitError(err)
 	if !ok || rlExit.RetryAfter != 30*time.Second {
@@ -171,8 +173,8 @@ func TestACPPoolClassifiesRateLimitErrors(t *testing.T) {
 		sink:      noopSink,
 	}
 	state := &acpTurnState{}
-	_, err := handleACPPromptDone(rpcReply{
-		err: &jsonRPCError{
+	_, err := handleACPPromptDone(agentio.Reply{
+		Err: &agentio.RPCError{
 			Code:    -32000,
 			Message: "request failed",
 			Data:    json.RawMessage(`{"status":"RESOURCE_EXHAUSTED","detail":"quota exceeded, retry in 45 seconds"}`),

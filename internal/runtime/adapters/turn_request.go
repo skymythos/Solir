@@ -6,11 +6,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
-	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
 type parsedTurnRequest struct {
+	hostWorkspace      string
+	coordinatorDir     string
 	apps               MCPAppProvider
 	imageProvider      ImageProvider
 	readApp            appRead
@@ -42,7 +44,7 @@ type parsedTurnRequest struct {
 	readOnly           bool
 	env                map[string]string
 	envUnset           []string
-	execSpecBase       sandbox.ExecSpec
+	execSpecBase       agentio.Spec
 	scrub              func(string) string
 	sink               EventSink
 }
@@ -96,6 +98,8 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		mcpServers:         mcpwire.Clone(req.MCPServers),
 		approvalPolicy:     strings.TrimSpace(req.ApprovalPolicy),
 		sandboxMode:        strings.TrimSpace(req.SandboxMode),
+		hostWorkspace:      req.hostWorkspace,
+		coordinatorDir:     req.coordinatorDir,
 		readOnly:           req.ReadOnly,
 		env:                cloneEnvMap(req.Env),
 		envUnset:           append([]string(nil), req.EnvUnset...),
@@ -130,7 +134,7 @@ func cloneEnvMap(src map[string]string) map[string]string {
 	return maps.Clone(src)
 }
 
-func (r *parsedTurnRequest) execSpec(args []string) sandbox.ExecSpec {
+func (r *parsedTurnRequest) execSpec(args []string) agentio.Spec {
 	spec := r.execSpecBase
 	spec.SessionID = r.sessionID
 	spec.WorkDir = r.workDir

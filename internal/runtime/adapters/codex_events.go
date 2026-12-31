@@ -7,6 +7,9 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 )
 
 const (
@@ -41,7 +44,7 @@ const (
 
 func isCodexPriorityMethod(method string) bool {
 	switch method {
-	case codexTurnCompleted,
+	case codexTurnCompleted, mcpwire.CodexElicitation,
 		codexItemCommandExecutionRequestApproval,
 		codexItemFileChangeRequestApproval,
 		codexItemPermissionsRequestApproval,
@@ -55,12 +58,15 @@ func isCodexPriorityMethod(method string) bool {
 }
 
 func handleCodexEnvelope(
-	env jsonRPCEnvelope,
+	env agentio.Envelope,
 	turn *codexActiveTurn,
 	parsed *parsedTurnRequest,
 	state *codexTurnState,
 ) (bool, error) {
 	switch env.Method {
+	case mcpwire.CodexElicitation:
+		err := handleCodexToolApproval(env, turn, parsed, state)
+		return err != nil, err
 	case codexAccountUpdated:
 		parsed.sink(parsed.baseEvent(EventCapabilitiesChanged))
 	case codexItemAgentMessageDelta:
@@ -87,7 +93,7 @@ func handleCodexEnvelope(
 	return false, nil
 }
 
-func handleCodexControlEnvelope(env jsonRPCEnvelope, turn *codexActiveTurn, parsed *parsedTurnRequest, state *codexTurnState) {
+func handleCodexControlEnvelope(env agentio.Envelope, turn *codexActiveTurn, parsed *parsedTurnRequest, state *codexTurnState) {
 	switch env.Method {
 	case codexItemCommandExecutionRequestApproval,
 		codexItemFileChangeRequestApproval,
@@ -216,22 +222,47 @@ func (p *codexTokenUsageParams) breakdown() *codexTokenBreakdown {
 	return &p.codexTokenBreakdown
 }
 
-func handleCodexApprovalRequest(env jsonRPCEnvelope, turn *codexActiveTurn, parsed *parsedTurnRequest, state *codexTurnState) {
+func handleCodexToolApproval(env agentio.Envelope, turn *codexActiveTurn, parsed *parsedTurnRequest, state *codexTurnState) error {
+	requestID := agentio.ID(env.ID)
+	if requestID == "" {
+		return nil
+	}
+	call, ok := state.mcp.Take(env.Params, turn.threadID, turn.getTurnID())
+	if !ok {
+		return turn.worker.Respond(env.ID, mcpwire.CodexToolAnswer(false), nil)
+	}
+	id := "mcp-" + requestID
+	turn.recordApproval(id, codexPendingApproval{rpcID: env.ID, method: env.Method})
+	ev := parsed.baseEvent(EventApprovalNeeded)
+	ev.BlockID = id
+	ev.Approval = &ApprovalPrompt{RequestID: id, Kind: "tool_execution", Target: parsed.scrub(call.Target()), ImpactScope: parsed.scrub(call.Arguments)}
+	if parsed.toolID == "codex" && call.Server == "solir_coordinator" && call.Tool == "project_dispatch_thread" && call.HasPrompt {
+		ev.Approval.CoordinatorProject = parsed.coordinatorProject()
+	}
+	parsed.sink(ev)
+	return nil
+}
+
+func handleCodexApprovalRequest(env agentio.Envelope, turn *codexActiveTurn, parsed *parsedTurnRequest, state *codexTurnState) {
 	var p codexApprovalParams
 	if err := json.Unmarshal(env.Params, &p); err != nil {
 		return
 	}
-	reqID := firstNonEmpty(p.RequestID, p.ApprovalID, p.ItemID, p.CallID, normalizeRPCID(env.ID))
+	reqID := firstNonEmpty(p.RequestID, p.ApprovalID, p.ItemID, p.CallID, agentio.ID(env.ID))
 	turn.recordApproval(reqID, codexPendingApproval{
 		rpcID:       env.ID,
 		method:      env.Method,
 		permissions: p.Permissions,
 	})
 
-	kind := firstNonEmpty(p.Kind, defaultCodexApprovalKind(env.Method))
+	kind := defaultCodexApprovalKind(env.Method)
 	target := firstNonEmpty(p.Command, strings.Join(p.ParsedCmd, " "), p.Target, p.GrantRoot, p.Cwd, kind)
 	scope := firstNonEmpty(p.ImpactScope, p.Reason, p.Cwd)
+	verifiedPath := ""
 	if meta := state.items[p.ItemID]; meta != nil && meta.fileTargets != "" && kind == "file_change" {
+		if p.GrantRoot == "" && (target == kind || target == meta.fileTargets) {
+			verifiedPath = meta.verifiedPath
+		}
 		paths := meta.fileTargets
 		if target != kind && target != paths {
 			paths += "\n" + target
@@ -243,12 +274,20 @@ func handleCodexApprovalRequest(env jsonRPCEnvelope, turn *codexActiveTurn, pars
 	ev := parsed.baseEvent(EventApprovalNeeded)
 	ev.BlockID = reqID
 	ev.Approval = &ApprovalPrompt{
-		RequestID:   reqID,
-		Kind:        kind,
-		Target:      parsed.scrub(target),
-		ImpactScope: parsed.scrub(scope),
+		VerifiedPath:    verifiedPath,
+		VerifiedCommand: parsed.verifiesCodexCommand(kind, &p),
+		RequestID:       reqID,
+		Kind:            kind,
+		Target:          parsed.scrub(target),
+		ImpactScope:     parsed.scrub(scope),
 	}
 	parsed.sink(ev)
+}
+
+func (parsed *parsedTurnRequest) verifiesCodexCommand(kind string, p *codexApprovalParams) bool {
+	return kind == "command_execution" && (p.Kind == "" || p.Kind == "command" || p.Kind == kind) &&
+		p.GrantRoot == "" && len(p.Permissions)+len(p.AdditionalPermissions)+len(p.NetworkApprovalContext) == 0 &&
+		parsed.verifiesCommand(p.Command, p.Cwd)
 }
 
 func defaultCodexApprovalKind(method string) string {

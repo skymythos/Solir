@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go.uber.org/goleak"
 	"io"
 	"os"
 	"os/exec"
@@ -15,8 +16,7 @@ import (
 	"sync"
 	"testing"
 
-	"go.uber.org/goleak"
-
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
 
@@ -522,23 +522,23 @@ func assertACPSessionIsolated(t *testing.T, ownTag, foreignTag string, events []
 }
 
 func TestACPPoolBackpressureCap(t *testing.T) {
-	q := newBoundedQueue[int](maxPausedEvents)
+	q := agentio.NewBoundedQueue[int](maxPausedEvents)
 	dropped := 0
 	for i := range 400 {
-		if q.push(i, false) {
+		if q.Push(i, false) {
 			dropped++
 		}
 	}
-	if q.push(9999, true) {
+	if q.Push(9999, true) {
 		dropped++
 	}
 	if dropped != 145 {
 		t.Fatalf("expected 145 evictions, got %d", dropped)
 	}
 	var got []int
-	q.closeWithErr(nil)
+	q.CloseWithErr(nil)
 	for {
-		val, ok, err := q.pop(context.Background())
+		val, ok, err := q.Pop(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -937,7 +937,7 @@ func mockCodexAppServer() {
 	sc := bufio.NewScanner(os.Stdin)
 	threadStarts := 0
 	for sc.Scan() {
-		var env jsonRPCEnvelope
+		var env agentio.Envelope
 		if err := json.Unmarshal(sc.Bytes(), &env); err != nil {
 			continue
 		}
@@ -945,10 +945,10 @@ func mockCodexAppServer() {
 	}
 }
 
-func handleMockCodexMethod(env jsonRPCEnvelope, threadStarts *int) {
+func handleMockCodexMethod(env agentio.Envelope, threadStarts *int) {
 	switch env.Method {
 	case "initialize":
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"serverInfo": map[string]string{"name": "mock-codex"}}})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"serverInfo": map[string]string{"name": "mock-codex"}}})
 	case "initialized":
 		return
 	case "thread/sample":
@@ -958,17 +958,17 @@ func handleMockCodexMethod(env jsonRPCEnvelope, threadStarts *int) {
 		if json.Unmarshal(env.Params, &params) != nil || params["threadId"] != "thr-100" || (env.Method == "thread/memoryMode/set" && params["mode"] != "enabled") {
 			os.Exit(10)
 		}
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"summary": "test summary"}})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"summary": "test summary"}})
 	case "thread/backgroundTerminals/list":
 		mockProcessList(env)
 	case "thread/backgroundTerminals/terminate":
 		mockProcessStop(env)
 	case "config/read":
-		writeMockLine(jsonRPCResponse{ID: env.ID, Result: json.RawMessage(`{"config":{"model":"gpt-5.4","model_reasoning_effort":"medium"}}`)})
+		writeMockLine(agentio.Response{ID: env.ID, Result: json.RawMessage(`{"config":{"model":"gpt-5.4","model_reasoning_effort":"medium"}}`)})
 	case "accountSession/list":
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"activeSessionId": "a", "sessions": []any{map[string]any{"sessionId": "a", "isActive": true, "userId": "actor", "selectedWorkspaceAccountId": "team"}}}})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"activeSessionId": "a", "sessions": []any{map[string]any{"sessionId": "a", "isActive": true, "userId": "actor", "selectedWorkspaceAccountId": "team"}}}})
 	case "model/list":
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Error: &jsonRPCError{Code: -32601, Message: "method unavailable"}})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Error: &agentio.RPCError{Code: -32601, Message: "method unavailable"}})
 	case "thread/resume", "thread/fork":
 		var p codexContinueParams
 		if json.Unmarshal(env.Params, &p) != nil || p.ThreadID != "thr-100" || !p.ExcludeTurns {
@@ -981,16 +981,16 @@ func handleMockCodexMethod(env jsonRPCEnvelope, threadStarts *int) {
 			}
 			id = "thr-fork"
 		}
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"thread": map[string]string{"id": id}}})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"thread": map[string]string{"id": id}}})
 	case "thread/turns/list":
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"data": []any{map[string]string{"id": "trn-200", "status": "completed"}}}})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"data": []any{map[string]string{"id": "trn-200", "status": "completed"}}}})
 	case "thread/start":
 		*threadStarts++
 		if *threadStarts > 1 {
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Error: &jsonRPCError{Code: -32000, Message: "duplicate thread/start"}})
+			writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Error: &agentio.RPCError{Code: -32000, Message: "duplicate thread/start"}})
 			return
 		}
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"thread": map[string]string{"id": "thr-100"}}})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"thread": map[string]string{"id": "thr-100"}}})
 	case "turn/start":
 		handleMockCodexTurnStart(env)
 	case "turn/steer":
@@ -1000,29 +1000,29 @@ func handleMockCodexMethod(env jsonRPCEnvelope, threadStarts *int) {
 	}
 }
 
-func handleMockCodexTurnStart(env jsonRPCEnvelope) {
+func handleMockCodexTurnStart(env agentio.Envelope) {
 	var p codexTurnStartParams
 	if err := json.Unmarshal(env.Params, &p); err != nil {
 		os.Exit(6)
 	}
-	writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"turn": map[string]string{"id": "trn-200"}}})
+	writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"turn": map[string]string{"id": "trn-200"}}})
 	if len(p.Input) > 0 && strings.Contains(p.Input[0].Text, "quick") {
 		reply, ok := strings.CutPrefix(p.Input[0].Text, "quick:")
 		if !ok {
 			reply = "Quick reply"
 		}
-		writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "item/agentMessage/delta", Params: map[string]any{"threadId": p.ThreadID, "delta": reply}})
-		writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "turn/completed", Params: map[string]any{"threadId": p.ThreadID, "status": "completed"}})
+		writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "item/agentMessage/delta", Params: map[string]any{"threadId": p.ThreadID, "delta": reply}})
+		writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "turn/completed", Params: map[string]any{"threadId": p.ThreadID, "status": "completed"}})
 		return
 	}
-	writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "item/reasoning/delta", Params: map[string]any{"threadId": p.ThreadID, "delta": "Thinking sk-codex-secret"}})
-	writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "item/agentMessage/delta", Params: map[string]any{"threadId": p.ThreadID, "delta": "Initial chunk "}})
-	writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "item/plan/delta", Params: map[string]any{
+	writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "item/reasoning/delta", Params: map[string]any{"threadId": p.ThreadID, "delta": "Thinking sk-codex-secret"}})
+	writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "item/agentMessage/delta", Params: map[string]any{"threadId": p.ThreadID, "delta": "Initial chunk "}})
+	writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "item/plan/delta", Params: map[string]any{
 		"threadId": p.ThreadID,
 		"steps":    []map[string]string{{"id": "1", "title": "Plan A", "status": "completed"}},
 	}})
-	writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "turn/diff/updated", Params: map[string]any{"threadId": p.ThreadID, "diff": "+diff sk-codex-secret"}})
-	writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "thread/tokenUsage/updated", Params: map[string]any{
+	writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "turn/diff/updated", Params: map[string]any{"threadId": p.ThreadID, "diff": "+diff sk-codex-secret"}})
+	writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "thread/tokenUsage/updated", Params: map[string]any{
 		"threadId": p.ThreadID,
 		"tokenUsage": map[string]any{
 			"total": map[string]any{"inputTokens": 200, "outputTokens": 80, "cachedInputTokens": 50, "costUsd": 0.02},
@@ -1041,37 +1041,37 @@ func handleMockCodexTurnStart(env jsonRPCEnvelope) {
 	})
 }
 
-func handleMockCodexTurnSteer(env jsonRPCEnvelope) {
+func handleMockCodexTurnSteer(env agentio.Envelope) {
 	var p codexTurnSteerParams
 	if err := json.Unmarshal(env.Params, &p); err != nil {
 		os.Exit(6)
 	}
 	if p.ThreadID != "thr-100" || p.ExpectedTurnID != "trn-200" {
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Error: &jsonRPCError{Code: -32602, Message: "mismatched steer ids"}})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Error: &agentio.RPCError{Code: -32602, Message: "mismatched steer ids"}})
 		return
 	}
-	writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]bool{"ok": true}})
+	writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]bool{"ok": true}})
 	text := ""
 	if len(p.Input) > 0 {
 		text = p.Input[0].Text
 	}
-	writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "item/agentMessage/delta", Params: map[string]any{
+	writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "item/agentMessage/delta", Params: map[string]any{
 		"threadId": p.ThreadID,
 		"delta":    "STEERED:" + text,
 	}})
 }
 
-func handleMockCodexTurnInterrupt(env jsonRPCEnvelope) {
+func handleMockCodexTurnInterrupt(env agentio.Envelope) {
 	var p codexTurnInterruptParams
 	if err := json.Unmarshal(env.Params, &p); err != nil {
 		os.Exit(6)
 	}
 	if p.ThreadID != "thr-100" || p.TurnID != "trn-200" {
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Error: &jsonRPCError{Code: -32602, Message: "mismatched interrupt ids"}})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Error: &agentio.RPCError{Code: -32602, Message: "mismatched interrupt ids"}})
 		return
 	}
-	writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]bool{"ok": true}})
-	writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "turn/completed", Params: map[string]any{
+	writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]bool{"ok": true}})
+	writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "turn/completed", Params: map[string]any{
 		"threadId": p.ThreadID,
 		"turn":     map[string]string{"id": p.TurnID, "status": "interrupted"},
 	}})
@@ -1088,13 +1088,13 @@ func mockACPIsolation() {
 	nextSession := 0
 	var buffered []mockBufferedPrompt
 	for sc.Scan() {
-		var env jsonRPCEnvelope
+		var env agentio.Envelope
 		if err := json.Unmarshal(sc.Bytes(), &env); err != nil {
 			continue
 		}
 		switch env.Method {
 		case "initialize":
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"protocolVersion": 1}})
+			writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"protocolVersion": 1}})
 		case "session/new":
 			nextSession++
 			result := map[string]any{"sessionId": fmt.Sprintf("acp-%d", nextSession)}
@@ -1102,14 +1102,14 @@ func mockACPIsolation() {
 				f := providerFixture{tool: "dsh", model: "fast"}
 				result["configOptions"] = f.options()
 			}
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: result})
+			writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: result})
 		case "session/prompt":
 			buffered = handleMockACPPrompt(env, buffered)
 		}
 	}
 }
 
-func handleMockACPPrompt(env jsonRPCEnvelope, buffered []mockBufferedPrompt) []mockBufferedPrompt {
+func handleMockACPPrompt(env agentio.Envelope, buffered []mockBufferedPrompt) []mockBufferedPrompt {
 	var p acpSessionPromptParams
 	if err := json.Unmarshal(env.Params, &p); err != nil {
 		os.Exit(7)
@@ -1119,11 +1119,11 @@ func handleMockACPPrompt(env jsonRPCEnvelope, buffered []mockBufferedPrompt) []m
 		tag = p.Prompt[0].Text
 	}
 	if strings.HasPrefix(tag, "single") {
-		writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
+		writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
 			"sessionId": p.SessionID,
 			"update":    map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": tag + "-reply"}},
 		}})
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"stopReason": "end_turn"}})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"stopReason": "end_turn"}})
 		return buffered
 	}
 	buffered = append(buffered, mockBufferedPrompt{id: env.ID, sessionID: p.SessionID, tag: tag})
@@ -1136,7 +1136,7 @@ func handleMockACPPrompt(env jsonRPCEnvelope, buffered []mockBufferedPrompt) []m
 
 func emitInterleavedACP(a, b mockBufferedPrompt) {
 	for _, item := range []mockBufferedPrompt{a, b} {
-		writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
+		writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
 			"sessionId": item.sessionID,
 			"update":    map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": item.tag + "-chunk-1"}},
 		}})
@@ -1160,11 +1160,11 @@ func emitInterleavedACP(a, b mockBufferedPrompt) {
 				"message":       item.tag + "-question",
 			},
 		})
-		writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
+		writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
 			"sessionId": item.sessionID,
 			"update":    map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": item.tag + "-chunk-2"}},
 		}})
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: item.id, Result: map[string]any{"stopReason": "end_turn"}})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: item.id, Result: map[string]any{"stopReason": "end_turn"}})
 	}
 }
 
@@ -1172,56 +1172,56 @@ func mockACPBackpressure() {
 	sc := bufio.NewScanner(os.Stdin)
 	nextSession := 0
 	for sc.Scan() {
-		var env jsonRPCEnvelope
+		var env agentio.Envelope
 		if err := json.Unmarshal(sc.Bytes(), &env); err != nil {
 			continue
 		}
 		switch env.Method {
 		case "initialize":
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"protocolVersion": 1}})
+			writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"protocolVersion": 1}})
 		case "session/new":
 			nextSession++
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"sessionId": fmt.Sprintf("bp-%d", nextSession)}})
+			writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"sessionId": fmt.Sprintf("bp-%d", nextSession)}})
 		case "session/prompt":
 			handleMockBackpressurePrompt(env)
 		}
 	}
 }
 
-func handleMockBackpressurePrompt(env jsonRPCEnvelope) {
+func handleMockBackpressurePrompt(env agentio.Envelope) {
 	var p acpSessionPromptParams
 	if err := json.Unmarshal(env.Params, &p); err != nil {
 		os.Exit(8)
 	}
 	if len(p.Prompt) > 0 && p.Prompt[0].Text == "flood" {
 		for i := range 350 {
-			writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
+			writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
 				"sessionId": p.SessionID,
 				"update":    map[string]any{"sessionUpdate": "agent_message_chunk", "text": fmt.Sprintf("d-%d;", i)},
 			}})
 		}
-		writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"stopReason": "end_turn"}})
+		writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"stopReason": "end_turn"}})
 		return
 	}
-	writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
+	writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
 		"sessionId": p.SessionID,
 		"update":    map[string]any{"sessionUpdate": "agent_message_chunk", "text": "barrier-ok"},
 	}})
-	writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"stopReason": "end_turn"}})
+	writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"stopReason": "end_turn"}})
 }
 
 func mockACPStderrCrash() {
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
-		var env jsonRPCEnvelope
+		var env agentio.Envelope
 		if err := json.Unmarshal(sc.Bytes(), &env); err != nil {
 			continue
 		}
 		switch env.Method {
 		case "initialize":
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"protocolVersion": 1}})
+			writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"protocolVersion": 1}})
 		case "session/new":
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"sessionId": "acp-crash-1"}})
+			writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"sessionId": "acp-crash-1"}})
 		case "session/prompt":
 			if _, err := io.WriteString(os.Stderr, "acp stderr leak sk-acp-secret-999\n"); err != nil {
 				os.Exit(9)
@@ -1235,23 +1235,23 @@ func mockACPCancel() {
 	sc := bufio.NewScanner(os.Stdin)
 	var pendingID json.RawMessage
 	for sc.Scan() {
-		var env jsonRPCEnvelope
+		var env agentio.Envelope
 		if err := json.Unmarshal(sc.Bytes(), &env); err != nil {
 			continue
 		}
 		switch env.Method {
 		case "initialize":
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"protocolVersion": 1}})
+			writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"protocolVersion": 1}})
 		case "session/new":
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"sessionId": "acp-cancel-1"}})
+			writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"sessionId": "acp-cancel-1"}})
 		case "session/prompt":
 			pendingID = env.ID
-			writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
+			writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
 				"sessionId": "acp-cancel-1",
 				"update":    map[string]any{"sessionUpdate": "agent_message_chunk", "text": "WORKING"},
 			}})
 		case "session/cancel":
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: pendingID, Result: map[string]any{"stopReason": "cancelled"}})
+			writeMockLine(agentio.Response{JSONRPC: "2.0", ID: pendingID, Result: map[string]any{"stopReason": "cancelled"}})
 		}
 	}
 }
@@ -1260,24 +1260,24 @@ func mockACPRetireOnce() {
 	count := bumpCounterFile(os.Getenv("SOLIR_MOCK_COUNTER_FILE"))
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
-		var env jsonRPCEnvelope
+		var env agentio.Envelope
 		if err := json.Unmarshal(sc.Bytes(), &env); err != nil {
 			continue
 		}
 		switch env.Method {
 		case "initialize":
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"protocolVersion": 1}})
+			writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"protocolVersion": 1}})
 		case "session/new":
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"sessionId": fmt.Sprintf("acp-retire-%d", count)}})
+			writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]string{"sessionId": fmt.Sprintf("acp-retire-%d", count)}})
 		case "session/prompt":
 			if count == 1 {
 				os.Exit(1)
 			}
-			writeMockLine(jsonRPCNotification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
+			writeMockLine(agentio.Notification{JSONRPC: "2.0", Method: "session/update", Params: map[string]any{
 				"sessionId": fmt.Sprintf("acp-retire-%d", count),
 				"update":    map[string]any{"sessionUpdate": "agent_message_chunk", "text": "RECOVERED"},
 			}})
-			writeMockLine(jsonRPCResponse{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"stopReason": "end_turn"}})
+			writeMockLine(agentio.Response{JSONRPC: "2.0", ID: env.ID, Result: map[string]any{"stopReason": "end_turn"}})
 		}
 	}
 }

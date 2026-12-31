@@ -9,6 +9,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/mcpwire"
 )
 
 func extractACPSessionID(raw json.RawMessage) string {
@@ -20,7 +23,7 @@ func extractACPSessionID(raw json.RawMessage) string {
 }
 
 func handleACPEnvelope(
-	env jsonRPCEnvelope,
+	env agentio.Envelope,
 	sess *acpActiveSession,
 	parsed *parsedTurnRequest,
 	state *acpTurnState,
@@ -110,7 +113,7 @@ func emitACPToolLifecycleEvent(u *acpSessionUpdate, contentText string, parsed *
 	toolStatus, terminal, isErr := normalizeACPToolStatus(u.Status)
 	rawOutText, exitCode, hasExit := extractACPRawOutput(u.RawOutput)
 	outText := firstNonEmpty(contentText, rawOutText, u.Text)
-	cmdText, filePath := acpToolInput(u.RawInput)
+	cmdText, filePath, verified := parsed.acpToolInput(u.RawInput)
 	locPaths := extractACPLocationPaths(u.Locations)
 	if len(locPaths) > 0 {
 		filePath = locPaths[0]
@@ -141,9 +144,19 @@ func emitACPToolLifecycleEvent(u *acpSessionUpdate, contentText string, parsed *
 		delete(state.startedTools, u.ToolCallID)
 		parsed.attachEmbeddedApp(&ev, u.RawInput, u.RawOutput)
 	} else if u.ToolCallID != "" {
-		state.startedTools[u.ToolCallID] = acpToolSummary{title: ev.Title, kind: ev.ToolKind, command: ev.Command, path: ev.FilePath}
+		state.startedTools[u.ToolCallID] = previous.withUpdate(ev, u.RawInput, verified)
 	}
 	parsed.sink(ev)
+}
+
+func (previous acpToolSummary) withUpdate(ev CanonicalEvent, input json.RawMessage, verified bool) acpToolSummary {
+	if len(input) == 0 {
+		verified = previous.verifiedCommand
+	}
+	return acpToolSummary{
+		title: ev.Title, kind: ev.ToolKind, command: ev.Command, path: ev.FilePath,
+		verifiedCommand: verified && ev.ToolKind == "command",
+	}
 }
 
 func handleACPPlanUpdate(u *acpSessionUpdate, parsed *parsedTurnRequest) {
@@ -194,73 +207,111 @@ func (p *parsedTurnRequest) hasCoordinatorServer(name string) bool {
 	return false
 }
 
-func handleACPPermissionRequest(env jsonRPCEnvelope, sess *acpActiveSession, parsed *parsedTurnRequest, state *acpTurnState) {
+func (p *parsedTurnRequest) acpDispatchProject(call *acpPermToolCall) string {
+	if p.toolID != "agy" || call == nil || call.Kind != "execute" || call.Name != "call_mcp_tool" || !bytes.Equal(call.RawInput, call.Args) {
+		return ""
+	}
+	var input struct {
+		ServerName, ToolName string
+		Arguments            map[string]any
+	}
+	if json.Unmarshal(call.RawInput, &input) != nil || input.ServerName != "solir-coordinator" || input.ToolName != "project_dispatch_thread" || !mcpwire.HasDispatchPrompt(input.Arguments) {
+		return ""
+	}
+	return p.coordinatorProject()
+}
+
+func handleACPPermissionRequest(env agentio.Envelope, sess *acpActiveSession, parsed *parsedTurnRequest, state *acpTurnState) {
 	var p acpPermissionParams
 	if err := json.Unmarshal(env.Params, &p); err != nil {
 		sess.worker.rejectReverseRequest(env.ID)
 		return
 	}
-	toolCallID, title, kind, scope := extractACPPermFields(parsed.toolID, p)
-	if previous, ok := state.startedTools[toolCallID]; ok {
-		title = firstNonEmpty(title, previous.command, previous.title)
-		scope = firstNonEmpty(scope, previous.path)
-		if kind == "" || kind == "permission" {
-			kind = previous.kind
-		}
-	}
-	if kind == "command" {
-		kind = "command_execution"
-	}
-	prompt := &ApprovalPrompt{
-		CoordinatorDispatch: parsed.coordinatorDispatch(p.ToolCall),
-		Kind:                firstNonEmpty(kind, "permission"),
-		Target:              parsed.scrub(title),
-		ImpactScope:         parsed.scrub(scope),
-	}
+	prompt := parsed.acpPermissionPrompt(p, state)
 	sess.askApproval(env, parsed, prompt, func(decision string) any {
 		return map[string]any{"outcome": acpPermissionOutcome(parsed.toolID, decision, p.Options)}
 	})
 }
 
-func extractACPPermFields(tool string, p acpPermissionParams) (string, string, string, string) {
+func (parsed *parsedTurnRequest) acpPermissionPrompt(p acpPermissionParams, state *acpTurnState) *ApprovalPrompt {
 	call := p.ToolCall
 	if call == nil {
-		return "", "", "permission", p.Scope
+		return &ApprovalPrompt{Kind: "permission", ImpactScope: parsed.scrub(p.Scope)}
 	}
-	cmd, path := acpToolInput(call.RawInput)
-	locs := extractACPLocationPaths(call.Locations)
-	scope := firstNonEmpty(p.Scope, strings.Join(locs, ", "), path)
-	if tool == "qwen" && qwenExitPlan(p.Options) {
+	if parsed.toolID == "qwen" && qwenExitPlan(p.Options) {
 		text, _ := parseACPUpdateContent(call.Content)
-		return call.ToolCallID, firstNonEmpty(text, call.Title), "exit_plan", "Exit plan mode and manually approve edits"
+		return &ApprovalPrompt{Kind: "exit_plan", Target: parsed.scrub(firstNonEmpty(text, call.Title)), ImpactScope: "Exit plan mode and manually approve edits"}
 	}
-	title := firstNonEmpty(cmd, call.Title, path)
-	if !usesStandardACPOptions(tool) {
-		title = firstNonEmpty(call.Title, cmd, path)
+	previous := state.startedTools[call.ToolCallID]
+	kind := previous.approvalKind(call.Kind)
+	cmd, path, verified := parsed.acpPermissionInput(call, previous)
+	locs := extractACPLocationPaths(call.Locations)
+	scope := firstNonEmpty(p.Scope, strings.Join(locs, ", "), path, previous.path)
+	title := firstNonEmpty(cmd, call.Title, path, previous.command, previous.title)
+	if parsed.toolID != "agy" && !usesStandardACPOptions(parsed.toolID) {
+		title = firstNonEmpty(call.Title, title)
 	}
-	return call.ToolCallID, title, call.Kind, scope
+	prompt := &ApprovalPrompt{
+		CoordinatorDispatch: parsed.coordinatorDispatch(p.ToolCall),
+		CoordinatorProject:  parsed.acpDispatchProject(call),
+		Kind:                kind,
+		Target:              parsed.scrub(title),
+		ImpactScope:         parsed.scrub(scope),
+	}
+	if !parsed.canVerifyACPInput(p) {
+		return prompt
+	}
+	if path != "" || len(locs) != 0 {
+		prompt.VerifiedPath = parsed.singlePermissionPath(append(locs, path, scope)...)
+	}
+	prompt.VerifiedCommand = verified && (kind == "execute" || kind == "command_execution")
+	return prompt
+}
+
+func (previous acpToolSummary) approvalKind(kind string) string {
+	if kind == "" || kind == "permission" {
+		kind = firstNonEmpty(previous.kind, "permission")
+	}
+	if kind == "command" {
+		return "command_execution"
+	}
+	return kind
+}
+
+func (parsed *parsedTurnRequest) acpPermissionInput(call *acpPermToolCall, previous acpToolSummary) (string, string, bool) {
+	cmd, path, verified := parsed.acpToolInput(call.RawInput)
+	if parsed.toolID == "agy" && len(call.RawInput) == 0 && len(call.Args) == 0 {
+		cmd = previous.command
+		verified = previous.verifiedCommand
+	}
+	return cmd, path, verified && (call.Name == "" || call.Name == "run_command")
+}
+
+func (parsed *parsedTurnRequest) canVerifyACPInput(p acpPermissionParams) bool {
+	call := p.ToolCall
+	return parsed.toolID == "agy" && acpPermissionChoice(parsed.toolID, "accept", p.Options) != "" && (len(call.Args) == 0 || bytes.Equal(call.RawInput, call.Args))
 }
 
 func handleACPPromptDone(
-	rep rpcReply,
+	rep agentio.Reply,
 	parsed *parsedTurnRequest,
 	state *acpTurnState,
 ) (TurnResult, error) {
-	if rep.err != nil {
-		clean := parsed.scrub(rep.err.Error())
+	if rep.Err != nil {
+		clean := parsed.scrub(rep.Err.Error())
 		parsed.emitError(clean)
 		extra := ""
-		var rpcErr *jsonRPCError
-		if errors.As(rep.err, &rpcErr) && len(rpcErr.Data) > 0 {
+		var rpcErr *agentio.RPCError
+		if errors.As(rep.Err, &rpcErr) && len(rpcErr.Data) > 0 {
 			extra = parsed.scrub(string(rpcErr.Data))
 		}
 		if rl := ClassifyRateLimitText(parsed.toolID, clean+" "+extra); rl != nil {
 			rl.RawMessage = clean
 			return state.buildResult(), rl
 		}
-		return state.buildResult(), rep.err
+		return state.buildResult(), rep.Err
 	}
-	if err := applyACPPromptResult(rep.result, parsed, state); err != nil {
+	if err := applyACPPromptResult(rep.Result, parsed, state); err != nil {
 		return state.buildResult(), err
 	}
 	finalRes := state.buildResult()

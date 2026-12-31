@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 const (
@@ -55,7 +57,7 @@ func (w *codexWorker) listModels(ctx context.Context, account string) *codexMode
 	catalog := &codexModelCatalog{account: account}
 	seen := make(map[string]bool)
 	for range maxCodexModelPages {
-		raw, err := w.call(ctx, codexModelList, params)
+		raw, err := w.Call(ctx, codexModelList, params)
 		var page codexModelPage
 		if err != nil || json.Unmarshal(raw, &page) != nil || page.Data == nil || len(page.Data) > codexModelPageSize {
 			return nil
@@ -208,7 +210,7 @@ func (a *CodexAppServerAdapter) prepareCodexSession(ctx context.Context, w *code
 
 func (s *codexModelSession) current() bool {
 	w := s.worker
-	return s.adapter.models[s.id] == s && s.adapter.workers[w.key] == w && !w.broken.Load() && s.epoch == w.modelEpoch.Load() && (s.catalog == nil || w.models.Load() == s.catalog)
+	return s.adapter.models[s.id] == s && s.adapter.workers[w.key] == w && !w.Broken() && s.epoch == w.modelEpoch.Load() && (s.catalog == nil || w.models.Load() == s.catalog)
 }
 
 func (s *codexModelSession) inherit(previous *codexModelSession, p *parsedTurnRequest) {
@@ -256,7 +258,7 @@ func (w *codexWorker) invalidateModels() {
 	w.stateMu.Lock()
 	defer w.stateMu.Unlock()
 	for _, turn := range w.turns {
-		turn.queue.push(codexQueuedEvent{envelope: jsonRPCEnvelope{Method: codexAccountUpdated}}, false)
+		turn.queue.Push(codexQueuedEvent{envelope: agentio.Envelope{Method: codexAccountUpdated}}, false)
 	}
 }
 
@@ -313,7 +315,7 @@ func (s *codexModelSession) defaults(ctx context.Context, p *parsedTurnRequest, 
 			Effort string `json:"model_reasoning_effort"`
 		} `json:"config"`
 	}
-	raw, err := s.worker.call(ctx, codexConfigRead, map[string]any{"cwd": p.workDir, "includeLayers": false, "excludeOrigins": true})
+	raw, err := s.worker.Call(ctx, codexConfigRead, map[string]any{"cwd": p.workDir, "includeLayers": false, "excludeOrigins": true})
 	if err != nil || json.Unmarshal(raw, &response) != nil {
 		return "", "", errCodexChanged
 	}
@@ -348,7 +350,7 @@ func (c *codexModelCatalog) resolve(model, effort, profile, level string) (strin
 	return model, effort, c.checkSelection(model, effort)
 }
 
-func (p codexTurnStartParams) beforeWrite() error {
+func (p codexTurnStartParams) BeforeWrite() error {
 	s := p.binding
 	if s == nil {
 		return errCodexChanged

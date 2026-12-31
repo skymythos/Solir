@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 const (
@@ -22,7 +22,7 @@ const (
 type ACPPool struct {
 	EmbeddedApps
 
-	driver  sandbox.Driver
+	driver  agentio.Driver
 	idleTTL time.Duration
 
 	mu       sync.Mutex
@@ -46,7 +46,7 @@ type acpWorkerSlot struct {
 	err   error
 }
 
-func NewACPPool(driver sandbox.Driver) *ACPPool {
+func NewACPPool(driver agentio.Driver) *ACPPool {
 	return &ACPPool{
 		driver:   driver,
 		idleTTL:  acpDefaultIdleTTL,
@@ -158,7 +158,7 @@ func (p *ACPPool) HasResidentWorker(toolID string) bool {
 		return false
 	}
 	for key, w := range p.workers {
-		if key.toolID == norm && w != nil && !w.broken.Load() {
+		if key.toolID == norm && w != nil && !w.Broken() {
 			return true
 		}
 	}
@@ -286,7 +286,7 @@ func (p *ACPPool) tryGrabOrStartSlot(key acpPoolKey) (*acpWorker, *acpWorkerSlot
 	}
 	var dead *acpWorker
 	if existing := p.workers[key]; existing != nil {
-		if !existing.broken.Load() {
+		if !existing.Broken() {
 			existing.stopIdleTimer()
 			existing.activeTurns.Add(1)
 			return existing, nil, nil, nil

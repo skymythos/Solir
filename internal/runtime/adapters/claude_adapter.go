@@ -5,18 +5,20 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 
-	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 type ClaudeAdapter struct {
 	EmbeddedApps
 
-	driver      sandbox.Driver
+	driver      agentio.Driver
 	stdinStream bool
 
 	mu         sync.Mutex
@@ -36,11 +38,11 @@ type activeClaudeSession struct {
 	pendingControls  map[string]claudePendingControl
 }
 
-func NewClaudeAdapter(driver sandbox.Driver) *ClaudeAdapter {
+func NewClaudeAdapter(driver agentio.Driver) *ClaudeAdapter {
 	return NewClaudeAdapterWithStdinStream(driver, true)
 }
 
-func NewClaudeAdapterWithStdinStream(driver sandbox.Driver, stdinStream bool) *ClaudeAdapter {
+func NewClaudeAdapterWithStdinStream(driver agentio.Driver, stdinStream bool) *ClaudeAdapter {
 	return &ClaudeAdapter{
 		driver:      driver,
 		stdinStream: stdinStream,
@@ -51,6 +53,18 @@ func NewClaudeAdapterWithStdinStream(driver sandbox.Driver, stdinStream bool) *C
 
 func (a *ClaudeAdapter) SupportsTool(toolID string) bool {
 	return normalizeToolID(toolID) == "claude"
+}
+
+func claudeLaunchSpec(spec agentio.Spec) agentio.Spec {
+	if runtime.GOOS != "darwin" || !filepath.IsAbs(spec.Binary) || spec.UserHome == "" {
+		return spec
+	}
+	resolved, err := filepath.EvalSymlinks(spec.Binary)
+	if err != nil || resolved == spec.Binary || agentio.ProtectedPath(spec.Binary, spec.UserHome) || agentio.ProtectedPath(resolved, spec.UserHome) {
+		return spec
+	}
+	spec.Binary = resolved
+	return spec
 }
 
 func (a *ClaudeAdapter) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
@@ -81,47 +95,33 @@ func (a *ClaudeAdapter) RunTurn(ctx context.Context, req TurnRequest, sink Event
 		parsed.prompt = parsed.resumePrompt
 	}
 	args := buildClaudeArgs(&parsed, a.stdinStream, resumeID)
-	prepared, err := a.driver.Prepare(runCtx, parsed.execSpec(args))
-	if err != nil {
-		return TurnResult{}, fmt.Errorf("prepare claude command: %w", err)
-	}
-	defer runCleanup(prepared)
-
-	stdin, stdout, stderr, err := openCommandPipes(prepared)
+	process, err := agentio.Start(runCtx, a.driver, claudeLaunchSpec(parsed.execSpec(args)), "claude")
 	if err != nil {
 		return TurnResult{}, err
 	}
-	if err := prepared.Cmd.Start(); err != nil {
-		closeQuietly(stdin, "claude stdin")
-		closeQuietly(stdout, "claude stdout")
-		closeQuietly(stderr, "claude stderr")
-		return TurnResult{}, fmt.Errorf("start claude process: %w", err)
-	}
-
+	defer process.Cleanup()
 	sess := &activeClaudeSession{
 		cancel:           runCancel,
 		expirePrediction: func() { abort(errClaudePredictionExpired) },
-		stdin:            stdin,
+		stdin:            process.Stdin,
 		stdinOpen:        a.stdinStream,
 	}
 	if err := a.registerSession(parsed.sessionID, sess); err != nil {
 		runCancel()
 		sess.closeStdin()
-		drainAndWaitFailedStart(stdout, stderr, prepared)
+		process.Drain()
 		return TurnResult{}, err
 	}
 	defer a.unregisterSession(parsed.sessionID, sess)
 
-	return a.executeClaudeTurn(runCtx, &parsed, prepared, sess, stdout, stderr)
+	return a.executeClaudeTurn(runCtx, &parsed, process, sess)
 }
 
 func (a *ClaudeAdapter) executeClaudeTurn(
 	runCtx context.Context,
 	parsed *parsedTurnRequest,
-	prepared *sandbox.PreparedCmd,
+	process *agentio.Process,
 	sess *activeClaudeSession,
-	stdout io.ReadCloser,
-	stderr io.ReadCloser,
 ) (TurnResult, error) {
 	if a.stdinStream {
 		if steerErr := sess.writeSteer(parsed.prompt, parsed.images...); steerErr != nil {
@@ -129,16 +129,16 @@ func (a *ClaudeAdapter) executeClaudeTurn(
 		}
 	}
 	if !a.stdinStream {
-		closeQuietly(sess.stdin, "claude stdin")
+		agentio.Close(sess.stdin, "claude stdin")
 	}
 
 	parsed.emitTurnStarted(parsed.model)
 
-	stderrRing := newCappedRing(defaultStderrCap)
+	stderrRing := agentio.NewStderr(agentio.DefaultStderrCap)
 	stderrDone := make(chan struct{})
 	go func() {
 		defer close(stderrDone)
-		drainStderr(stderr, func() func(string) string { return parsed.scrub }, stderrRing)
+		agentio.DrainStderr(process.Stderr, func() func(string) string { return parsed.scrub }, stderrRing)
 	}()
 
 	state := &claudeTurnState{
@@ -146,10 +146,10 @@ func (a *ClaudeAdapter) executeClaudeTurn(
 		subagents:    make(map[string]SubagentEvent),
 		pendingTools: make(map[string]claudePendingTool),
 	}
-	scanErr := consumeClaudeStream(stdout, parsed, state, sess)
+	scanErr := consumeClaudeStream(process.Stdout, parsed, state, sess)
 	sess.closeStdin()
 	<-stderrDone
-	waitErr := prepared.Cmd.Wait()
+	waitErr := process.Wait()
 
 	result, err := state.finishClaudeStream(runCtx, parsed, stderrRing, scanErr, waitErr)
 	if err != nil || !state.completed || !validClaudeID(state.claudeSessionID) {
@@ -325,7 +325,7 @@ func (s *activeClaudeSession) closeStdin() {
 		return
 	}
 	s.stdinOpen = false
-	closeQuietly(s.stdin, "claude stdin")
+	agentio.Close(s.stdin, "claude stdin")
 }
 
 func buildClaudeArgs(req *parsedTurnRequest, stdinStream bool, resumeID string) []string {
@@ -362,12 +362,4 @@ func appendClaudeInputArgs(args []string, prompt string, stdinStream bool) []str
 		return append(args, "--input-format", "stream-json", "-p")
 	}
 	return append(args, "-p", prompt)
-}
-
-func drainAndWaitFailedStart(stdout, stderr io.ReadCloser, prepared *sandbox.PreparedCmd) {
-	closeQuietly(stdout, "claude stdout")
-	closeQuietly(stderr, "claude stderr")
-	if err := prepared.Cmd.Wait(); err != nil {
-		return
-	}
 }

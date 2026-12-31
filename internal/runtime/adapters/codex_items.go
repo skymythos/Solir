@@ -169,7 +169,12 @@ func (state *codexTurnState) recordFileTargets(item *codexItemPayload, parsed *p
 		}
 		paths = append(paths, parsed.scrub(path))
 	}
-	state.itemState(item.ID).fileTargets = strings.Join(paths, "\n")
+	meta := state.itemState(item.ID)
+	meta.fileTargets = strings.Join(paths, "\n")
+	meta.verifiedPath = ""
+	if len(item.Changes) == 1 {
+		meta.verifiedPath = parsed.singlePermissionPath(item.Changes[0].Path)
+	}
 }
 
 func handleCodexFileChangeItem(method string, item *codexItemPayload, parsed *parsedTurnRequest, state *codexTurnState) {
@@ -185,6 +190,7 @@ func handleCodexFileChangeItem(method string, item *codexItemPayload, parsed *pa
 		return
 	}
 	state.itemState(item.ID).fileTargets = ""
+	state.itemState(item.ID).verifiedPath = ""
 	if len(item.Changes) == 0 {
 		parsed.sink(state.toolEvent(method, item, parsed, "file_change", "File changes"))
 		return
@@ -220,6 +226,10 @@ func handleCodexMCPItem(method string, item *codexItemPayload, parsed *parsedTur
 		title = srv + "/" + title
 	}
 	title = displayValue(firstNonEmpty(title, "mcpToolCall"), 256, parsed.scrub)
+	state.mcp.Finish(item.ID)
+	if method == codexItemStarted && item.Environment == "" {
+		state.mcp.Start(item.ID, item.Server, item.Tool, item.Arguments)
+	}
 	ev := state.toolEvent(method, item, parsed, "mcp", title)
 	ev.Text = toolInput(item.Arguments, parsed.scrub)
 	if ev.Kind == EventToolCompleted {

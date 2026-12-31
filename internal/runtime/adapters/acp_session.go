@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 	"log/slog"
 	"sync"
 
@@ -15,7 +16,7 @@ type acpActiveSession struct {
 	solirSessionID string
 	acpSessionID   string
 	worker         *acpWorker
-	queue          *boundedQueue[acpQueuedItem]
+	queue          *agentio.BoundedQueue[acpQueuedItem]
 
 	mu       sync.Mutex
 	finished bool
@@ -25,6 +26,7 @@ type acpActiveSession struct {
 
 type acpToolSummary struct {
 	title, kind, command, path string
+	verifiedCommand            bool
 }
 
 type acpTurnState struct {
@@ -54,7 +56,7 @@ func (p *ACPPool) runSession(ctx context.Context, worker *acpWorker, parsed *par
 		solirSessionID: parsed.sessionID,
 		acpSessionID:   meta.acpSessionID,
 		worker:         worker,
-		queue:          newBoundedQueue[acpQueuedItem](maxPausedEvents),
+		queue:          agentio.NewBoundedQueue[acpQueuedItem](maxPausedEvents),
 		requests:       make(map[string]acpPendingRequest),
 	}
 	if err := p.registerActiveSession(worker, sess); err != nil {
@@ -101,7 +103,7 @@ func (p *ACPPool) driveACPTurn(
 		parsed.emitError(parsed.scrub(err.Error()))
 		return TurnResult{Tier: TierStructured}, fmt.Errorf("acp session/prompt: %w", err)
 	}
-	defer worker.deletePending(idKey)
+	defer worker.DeletePending(idKey)
 
 	state := &acpTurnState{
 		model:        model,
@@ -118,7 +120,7 @@ func consumeACPQueue(
 	state *acpTurnState,
 ) (TurnResult, error) {
 	for {
-		item, ok, err := sess.queue.pop(ctx)
+		item, ok, err := sess.queue.Pop(ctx)
 		if ctx.Err() != nil || (item.isPromptDone && !sess.finish()) {
 			sendBestEffortACPCancel(worker, sess.acpSessionID)
 			if ctx.Err() != nil {
@@ -143,7 +145,7 @@ func consumeACPQueue(
 }
 
 func sendBestEffortACPCancel(worker *acpWorker, acpSessionID string) {
-	if err := worker.notify(acpMethodSessionCancel, acpSessionHeader{SessionID: acpSessionID}); err != nil {
+	if err := worker.Notify(acpMethodSessionCancel, acpSessionHeader{SessionID: acpSessionID}); err != nil {
 		return
 	}
 }
@@ -157,7 +159,7 @@ func (p *ACPPool) registerActiveSession(w *acpWorker, sess *acpActiveSession) er
 	w.routeMu.Lock()
 	defer w.routeMu.Unlock()
 	meta := w.sessionMeta[sess.solirSessionID]
-	if p.active[sess.solirSessionID] != nil || meta == nil || meta.acpSessionID != sess.acpSessionID || w.broken.Load() {
+	if p.active[sess.solirSessionID] != nil || meta == nil || meta.acpSessionID != sess.acpSessionID || w.Broken() {
 		return ErrSessionNotActive
 	}
 	p.active[sess.solirSessionID] = sess
@@ -223,7 +225,7 @@ func (w *acpWorker) openSession(ctx context.Context, parsed *parsedTurnRequest) 
 	}
 	openCtx, cancel := acpOpenBudget.bind(ctx)
 	defer cancel()
-	raw, err := w.call(openCtx, method, params)
+	raw, err := w.Call(openCtx, method, params)
 	if err != nil {
 		return nil, fmt.Errorf("acp %s: %w", method, err)
 	}
@@ -246,7 +248,7 @@ func (w *acpWorker) bindSession(parsed *parsedTurnRequest, params acpSessionNewP
 	if params.Model != "" && !meta.hasModels && meta.configOptionsByID["model"].ID == "" {
 		meta.legacyModel, meta.currentModel = params.Model, params.Model
 	}
-	meta.generation = w.seq.Add(1)
+	meta.generation = w.NextID()
 	meta.account = parsed.threadAccount()
 	meta.prompted = resumed != ""
 	if meta.acpSessionID == "" {
@@ -266,12 +268,12 @@ func (w *acpWorker) bindSession(parsed *parsedTurnRequest, params acpSessionNewP
 }
 
 func (w *acpWorker) closeSession(id string) {
-	if !w.caps.supportsCloseSession || w.broken.Load() {
+	if !w.caps.supportsCloseSession || w.Broken() {
 		return
 	}
 	ctx, cancel := acpCloseBudget.bind(context.Background())
 	defer cancel()
-	if _, err := w.call(ctx, acpMethodSessionClose, acpSessionHeader{SessionID: id}); err != nil {
+	if _, err := w.Call(ctx, acpMethodSessionClose, acpSessionHeader{SessionID: id}); err != nil {
 		slog.Debug("ACP session close did not complete", "tool", w.key.toolID)
 	}
 }

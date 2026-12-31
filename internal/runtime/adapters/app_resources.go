@@ -48,7 +48,7 @@ func appReader(ctx context.Context, worker *codexWorker, thread string) appRead 
 		request := mcpwire.ReadRequest{Thread: thread, Origin: item.ID, Server: item.Server, URI: uri, Environment: item.Environment, Connector: item.AppContext.Connector}
 		readCtx, cancel := codexAttachmentBudget.bind(ctx)
 		defer cancel()
-		raw, err := worker.call(readCtx, codexMcpServerResourceRead, request)
+		raw, err := worker.Call(readCtx, codexMcpServerResourceRead, request)
 		if err != nil {
 			return mcpwire.Resource{}, err
 		}
