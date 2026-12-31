@@ -18,6 +18,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "../ui/context-menu";
+import { WorkspaceMenu, type WorkspaceActions } from "./WorkspaceMenu";
 import type { MainChatStatus } from "../../lib/projectSessions";
 
 function ProjectContextMenuItems({
@@ -57,6 +58,8 @@ function ProjectContextMenuItems({
 }
 
 interface HeaderProps {
+  workspace?: WorkspaceActions;
+  grouped: boolean;
   proj: WorkspaceProject;
   pathHint?: string;
   searchParent: boolean;
@@ -150,7 +153,7 @@ export function ProjectHeaderRow(props: HeaderProps) {
   } = props;
   const { t } = useI18n();
 
-  const selected = status.isMainActive || overview;
+  const selected = (status.isMainActive && !(props.grouped && expanded)) || overview;
   const actionClass =
     "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground";
   const reveal =
@@ -182,16 +185,7 @@ export function ProjectHeaderRow(props: HeaderProps) {
           >
             <ListChecks className="size-[15px]" />
           </button>
-          <button
-            type="button"
-            aria-label={t("sidebar.newThread")}
-            data-testid={`project-new-thread-${proj.id}`}
-            title={t("sidebar.newThread")}
-            onClick={onCreateThread}
-            className={actionClass}
-          >
-            <Plus className="size-[15px]" />
-          </button>
+          <ProjectAddButton {...props} className={actionClass} />
         </div>
       </ContextMenuTrigger>
       <ProjectContextMenuItems
@@ -201,5 +195,27 @@ export function ProjectHeaderRow(props: HeaderProps) {
         onCreateThread={onCreateThread}
       />
     </ContextMenu>
+  );
+}
+
+function ProjectAddButton({
+  proj,
+  workspace,
+  onCreateThread,
+  className,
+}: HeaderProps & { className: string }) {
+  const { t } = useI18n();
+  if (workspace) return <WorkspaceMenu project={proj} actions={workspace} />;
+  return (
+    <button
+      type="button"
+      aria-label={t("sidebar.newThread")}
+      data-testid={`project-new-thread-${proj.id}`}
+      title={t("sidebar.newThread")}
+      onClick={onCreateThread}
+      className={className}
+    >
+      <Plus className="size-[15px]" />
+    </button>
   );
 }

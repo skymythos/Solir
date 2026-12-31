@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { FolderOpen, FolderGit2 } from "lucide-react";
+import { ChevronRight, FolderOpen, FolderGit2 } from "lucide-react";
 import type { CLIRuntimeInfo } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
@@ -35,33 +35,7 @@ export function resolveProjectCliOptions(
   return [...base, { id: kept, name: resolveCliDisplayName(kept, matched?.name), disabled: true }];
 }
 
-function ProjectCoordinatorField({
-  value,
-  options,
-  onSelect,
-  onConnectTools,
-}: {
-  readonly value: string;
-  readonly options: readonly ProjectCliOption[];
-  readonly onSelect: (next: string) => void;
-  readonly onConnectTools: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-[13px] font-medium">{t("thread.coordinator")}</span>
-      <ProjectCliSelect
-        value={value}
-        options={options}
-        onSelect={onSelect}
-        onConnectTools={onConnectTools}
-        ariaLabel={t("newProject.cliLabel")}
-        className="h-8 text-xs"
-        connectTestId="new-project-connect-tools"
-      />
-    </div>
-  );
-}
+const projectGoalLimit = 1000;
 
 function ProjectDirectory({ draft }: { readonly draft: string }) {
   const { t } = useI18n();
@@ -111,6 +85,72 @@ function ProjectName({ name }: { readonly name: string }) {
     </div>
   );
 }
+function ProjectActions({
+  dir,
+  hasName,
+  inspected,
+  busy,
+}: {
+  readonly dir: string;
+  readonly hasName: boolean;
+  readonly inspected: boolean;
+  readonly busy: boolean;
+}) {
+  const dispatch = useDispatch();
+  const { t } = useI18n();
+  return (
+    <DialogFooter>
+      <Button
+        type="button"
+        disabled={busy}
+        variant="outline"
+        onClick={() => void dispatch({ kind: "ui.setNewProjectDialog", open: false })}
+      >
+        {t("newProject.cancel")}
+      </Button>
+      {!dir && (
+        <Button type="submit" disabled={busy || !hasName} data-testid="project-create">
+          {t("newProject.create")}
+        </Button>
+      )}
+      {dir && !inspected && (
+        <Button type="submit" disabled={busy} data-testid="project-inspect">
+          {t("thread.inspect")}
+        </Button>
+      )}
+      {inspected && (
+        <Button type="submit" disabled={busy} data-testid="project-submit">
+          {t("thread.open")}
+        </Button>
+      )}
+    </DialogFooter>
+  );
+}
+
+function ProjectGoal({
+  goal,
+  setGoal,
+}: {
+  readonly goal: string;
+  readonly setGoal: (goal: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <label className="grid gap-1.5 text-xs font-medium">
+      {t("newProject.goal")}
+      <textarea
+        data-testid="project-goal"
+        value={goal}
+        onChange={(event) => setGoal(event.currentTarget.value)}
+        maxLength={projectGoalLimit}
+        rows={3}
+        className="min-h-19 w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-[13px] font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        placeholder={t("newProject.goalPlaceholder")}
+      />
+    </label>
+  );
+}
+
 function NewProjectForm() {
   const dispatch = useDispatch();
   const { t } = useI18n();
@@ -122,25 +162,28 @@ function NewProjectForm() {
   const preview = useSlice((s) => s.projectRootPreview);
   const inspected = preview && preview.dir === dir && preview.root;
   const options = resolveProjectCliOptions(clis);
+  const [goal, setGoal] = useState("");
   const [choice, setChoice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [advanced, setAdvanced] = useState<boolean>();
+  const expanded = advanced ?? options.length === 0;
   const cli = choice || resolveInitialRuntime(clis, selected);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!dir || busy) return;
+    if ((!dir && !name.trim()) || busy) return;
     setBusy(true);
     try {
-      if (!inspected) {
+      if (dir && !inspected) {
         await dispatch({ kind: "project.inspect", dir });
         return;
       }
-      const root = preview.root;
-      const label = name.trim() || root.split("/").filter(Boolean).pop() || root;
+      const root = inspected || "";
       await dispatch({
         kind: "project.create",
-        name: label,
+        name: name.trim() || root.split("/").filter(Boolean).pop() || root,
         dir: root,
-        dirs: [root],
+        managedWorkspace: !root,
+        initialGoal: goal,
         coordinatorCli: cli,
       });
     } finally {
@@ -149,6 +192,8 @@ function NewProjectForm() {
   };
   return (
     <form onSubmit={submit} className="space-y-4">
+      <ProjectName name={name} />
+      <ProjectGoal goal={goal} setGoal={setGoal} />
       <ProjectDirectory draft={draft} />
       {inspected && (
         <section className="space-y-1.5 rounded-xl bg-secondary/70 p-3 text-xs">
@@ -160,35 +205,35 @@ function NewProjectForm() {
           <p className="text-muted-foreground">{t("thread.authorize")}</p>
         </section>
       )}
-      <ProjectName name={name} />
-      <ProjectCoordinatorField
-        value={cli}
-        options={options}
-        onSelect={setChoice}
-        onConnectTools={() => {
-          void dispatch({ kind: "ui.setNewProjectDialog", open: false });
-          void dispatch({ kind: "nav.setSettingsSection", section: "isolation" });
-        }}
-      />
-      <DialogFooter>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void dispatch({ kind: "ui.setNewProjectDialog", open: false })}
-        >
-          {t("newProject.cancel")}
-        </Button>
-        {!inspected && (
-          <Button type="submit" disabled={busy || !dir} data-testid="project-inspect">
-            {t("thread.inspect")}
-          </Button>
-        )}
-        {inspected && (
-          <Button type="submit" disabled={busy} data-testid="project-submit">
-            {t("thread.open")}
-          </Button>
-        )}
-      </DialogFooter>
+      <button
+        type="button"
+        disabled={busy}
+        aria-controls="project-coordinator-options"
+        aria-expanded={expanded}
+        onClick={() => setAdvanced(!expanded)}
+        className="flex cursor-pointer items-center gap-1 py-1 text-xs text-muted-foreground hover:text-foreground"
+      >
+        <ChevronRight className={(expanded && "rotate-90") || ""} size={14} />
+        {t("coordination.advanced")}
+      </button>
+      <div id="project-coordinator-options" hidden={!expanded}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[13px] font-medium">{t("thread.coordinator")}</span>
+          <ProjectCliSelect
+            value={cli}
+            ariaLabel={t("newProject.cliLabel")}
+            className="h-8 text-xs"
+            connectTestId="new-project-connect-tools"
+            options={options}
+            onSelect={setChoice}
+            onConnectTools={() => {
+              void dispatch({ kind: "ui.setNewProjectDialog", open: false });
+              void dispatch({ kind: "nav.setSettingsSection", section: "isolation" });
+            }}
+          />
+        </div>
+      </div>
+      <ProjectActions dir={dir} hasName={!!name.trim()} inspected={!!inspected} busy={busy} />
     </form>
   );
 }
@@ -202,7 +247,7 @@ export function NewProjectDialog() {
       open={open}
       onOpenChange={(next) => void dispatch({ kind: "ui.setNewProjectDialog", open: next })}
     >
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("newProject.title")}</DialogTitle>
           <DialogDescription>{t("thread.projectDesc")}</DialogDescription>

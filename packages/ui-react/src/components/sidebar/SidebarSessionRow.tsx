@@ -3,6 +3,7 @@ import { useSidebarMinute, elapsedLabel, moveSidebarFocus } from "./useSidebarGr
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { Archive, CircleHelp, Ellipsis, GitBranch, LoaderCircle, Pin, PinOff } from "lucide-react";
 import type { SessionSummary } from "@solir/protocol";
+import { sidebarDelivery } from "@solir/stave";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
@@ -49,12 +50,13 @@ function ThreadTime({ updatedAt }: { updatedAt: string }) {
   );
 }
 
-function useThreadActivity({ sess, pending, source }: RowProps) {
+export function useThreadActivity({ sess, pending, source }: RowProps) {
   const { t } = useI18n();
   const running = useSlice((s) => Boolean(s.streamingBySession[sess.id]));
   const unread = useSlice((s) => s.unreadBySession[sess.id] ?? 0);
   const waiting = useSlice((s) => Boolean(s.pendingUserInputBySession[sess.id]));
-  if (pending || sess.pendingApproval)
+  const delivery = useSlice((s) => sidebarDelivery(sess, s));
+  if (pending || sess.pendingApproval || delivery === "waiting_approval")
     return {
       label: "",
       tone: "text-[var(--warn)]",
@@ -73,7 +75,14 @@ function useThreadActivity({ sess, pending, source }: RowProps) {
       tone: "text-amber-700 dark:text-amber-400",
       icon: <CircleHelp className="size-3.5" />,
     };
-  if (running)
+  const problem = deliveryLabel(delivery);
+  if (problem)
+    return {
+      label: t(problem),
+      tone: "text-amber-700 dark:text-amber-400",
+      icon: <CircleHelp className="size-3.5" />,
+    };
+  if (running || delivery === "running")
     return {
       label: t("ade.streamingBadge"),
       tone: "text-teal-700 dark:text-teal-400",
@@ -90,9 +99,15 @@ function useThreadActivity({ sess, pending, source }: RowProps) {
         />
       ),
     };
-  if (sess.worktreeMode === "worktree")
-    return { label: "", tone: "text-muted-foreground", icon: <GitBranch className="size-3.5" /> };
   return null;
+}
+
+function deliveryLabel(status: ReturnType<typeof sidebarDelivery>) {
+  if (status === "stopping") return "thread.stopping";
+  if (status === "inspect") return "threads.inspect";
+  if (status === "no_changes") return "threads.noChanges";
+  if (status === "failed") return "threads.failed";
+  if (status === "interrupted") return "threads.interrupted";
 }
 
 function RowOptions({ sess, select }: { sess: SessionSummary; select: () => void }) {
@@ -138,6 +153,7 @@ function SessionLabel(props: RowProps & { shortcut: boolean }) {
   const { sess, source, shortcut } = props;
   const { t } = useI18n();
   const activity = useThreadActivity(props);
+  const branch = sess.worktreeMode === "worktree" && <GitBranch className="size-3.5" />;
   const nested = source === "project" || source === "remote";
   return (
     <>
@@ -145,11 +161,11 @@ function SessionLabel(props: RowProps & { shortcut: boolean }) {
         className={cn(
           "flex shrink-0 items-center justify-center",
           nested && "w-4",
-          activity?.tone,
+          activity?.tone ?? "text-muted-foreground",
           !nested && "empty:hidden"
         )}
       >
-        {activity?.icon}
+        {activity?.icon ?? branch}
       </span>
       <span className="min-w-0 flex-1 truncate">{sess.title || t("sidebar.newChat")}</span>
       {renderActivity(activity, shortcut, sess.updatedAt)}
