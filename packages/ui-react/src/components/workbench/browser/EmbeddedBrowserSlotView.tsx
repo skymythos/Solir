@@ -1,12 +1,11 @@
 import { BrowserComposer } from "./BrowserComposer";
 import { BrowserManagement, ProfileNotice } from "./BrowserManagement";
-import { useCallback, useRef } from "react";
+import { type ComponentType, useCallback, useRef } from "react";
 import { Bot, ShieldAlert } from "lucide-react";
-import { isBoundResource, type BrowserSlotTab } from "@solir/stave";
+import { isBoundResource, type BrowserSlotTab, type WorkspaceTabDescriptor } from "@solir/stave";
 import { useI18n } from "../../../i18n";
 import { useDispatch, useSlice } from "../../../primitives/StaveContext";
 import { Badge } from "../../ui/badge";
-import { WorkbenchNewTabView } from "../WorkbenchNewTabView";
 import { BrowserFailurePage } from "./BrowserFailurePage";
 import { BrowserAnnotationEditor } from "./BrowserAnnotationTray";
 import { BrowserCookieDialog } from "./BrowserCookieDialog";
@@ -151,7 +150,11 @@ function BrowserSlotNotices({
   );
 }
 
-export function EmbeddedBrowserSlotView() {
+export function EmbeddedBrowserSlotView({
+  NewTab,
+}: {
+  NewTab: ComponentType<{ tab: WorkspaceTabDescriptor }>;
+}) {
   const { t } = useI18n();
   const browserAvailable = useSlice((s) => s.browserAvailable);
   const activeBrowserTabId = useSlice((s) => s.activeBrowserTabId);
@@ -179,7 +182,7 @@ export function EmbeddedBrowserSlotView() {
     !workspaceTab.targetId &&
     !workspaceTab.initialUrl
   )
-    return <WorkbenchNewTabView tab={workspaceTab} />;
+    return <NewTab tab={workspaceTab} />;
   return <output className="m-auto text-sm text-muted-foreground">{t("browser.expired")}</output>;
 }
 

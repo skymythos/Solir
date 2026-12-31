@@ -82,7 +82,7 @@ const TAB_BODY_RENDERERS: Readonly<Record<string, (args: TabBodyRenderArgs) => R
       id="solir.browser"
       mode="inline"
       className="min-h-0 flex-1"
-      fallback={<EmbeddedBrowserSlotView />}
+      fallback={<EmbeddedBrowserSlotView NewTab={WorkbenchNewTabView} />}
     />
   ),
 };
