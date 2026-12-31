@@ -205,7 +205,7 @@ export function MaasCliRoutingCards() {
               toolInfo={item.toolInfo}
               discoveryEnabled={allowPathScan}
               cfg={maas.cliRouting[item.meta.id]}
-              providers={maas.providers}
+              providers={maas.providers.filter((p) => p.connectorType !== "decision")}
               index={idx}
               total={visibleItems.length}
             />

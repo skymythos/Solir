@@ -71,7 +71,7 @@ function GatewayFormSubmit(props: {
   );
 }
 
-function generateMaasProviderId(): string {
+export function generateMaasProviderId(): string {
   if (typeof globalThis.crypto?.randomUUID === "function") {
     return `maas-${globalThis.crypto.randomUUID()}`;
   }

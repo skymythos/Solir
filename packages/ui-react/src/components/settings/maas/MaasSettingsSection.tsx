@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useI18n } from "../../../i18n";
 import { useSlice } from "../../../primitives/StaveContext";
+import { DecisionSettings } from "./DecisionSettings";
 import { MaasCliRoutingCards } from "./MaasCliRoutingCards";
 import { MaasGatewayPanel } from "./MaasGatewayPanel";
 import { MaasModelMatrix } from "./MaasModelMatrix";
@@ -9,8 +10,8 @@ export function MaasSettingsSection() {
   const { t } = useI18n();
   const maas = useSlice((s) => s.maas);
   const [selectedId, setSelectedId] = useState("");
-  const activeProvider =
-    maas.providers.find((p) => p.id === selectedId) ?? maas.providers[0] ?? null;
+  const providers = maas.providers.filter((p) => p.connectorType !== "decision");
+  const activeProvider = providers.find((p) => p.id === selectedId) ?? providers[0] ?? null;
 
   return (
     <div className="space-y-6">
@@ -21,9 +22,10 @@ export function MaasSettingsSection() {
         <p className="text-[13px] text-muted-foreground">{t("maas.subtitle")}</p>
       </div>
 
+      <DecisionSettings />
       <MaasCliRoutingCards />
       <MaasGatewayPanel
-        providers={maas.providers}
+        providers={providers}
         selectedId={activeProvider?.id ?? ""}
         onSelectId={setSelectedId}
       />
