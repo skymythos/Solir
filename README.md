@@ -39,11 +39,11 @@ In **Tasks Overview**, review the diff on `fix/retry` and decide whether to appr
 
 | When you want to… | In Solir |
 | --- | --- |
-| Investigate before editing | Ask questions in the read-only project chat, then open a writable thread for the fix. |
-| Work on two changes at once | Check the starting point and files for each worktree. Track both branches on one board. |
-| Get a second opinion | Switch agents in the same conversation and review what context the next agent will receive. |
-| Try another approach | Branch from an earlier turn or use Side Chat to explore a question without interrupting the main thread. |
-| Check an agent's work | Keep the conversation visible while you read the diff, run tests in a terminal or inspect the result in a browser. |
+| [Investigate before editing](docs/user-guide.md#open-a-repository) | Ask questions in the read-only project chat, then open a writable thread for the fix. |
+| [Work on two changes at once](docs/user-guide.md#coordinate-two-tasks) | Check the starting point and files for each worktree. Track both branches on one board. |
+| [Get a second opinion](docs/user-guide.md#follow-up-or-switch-agents) | Switch agents in the same conversation and review what context the next agent will receive. |
+| [Try another approach](docs/user-guide.md#try-a-different-answer) | Branch from an earlier turn or use Side Chat to explore a question without interrupting the main thread. |
+| [Check an agent's work](docs/user-guide.md#use-the-workbench) | Keep the conversation visible while you read the diff, run tests in a terminal or inspect the result in a browser. |
 
 ## Quick start
 
@@ -57,7 +57,7 @@ Install a supported CLI such as Codex or Claude Code. Open Solir, select **Conne
 
 ### 3. Open your first project
 
-Choose **Add local project**, select a repository and click **Review access**. Check the root directory, branch and coordinator before selecting **Open project**.
+Choose **Add local project**, select a repository and click **Review access**. Check the root directory and branch. You can change the coordinator under **Advanced settings** before selecting **Open project**.
 
 Choose a connected agent and start in **Read only** mode. Try this in any repository.
 
@@ -65,7 +65,7 @@ Choose a connected agent and start in **Read only** mode. Try this in any reposi
 
 Follow the file references in the reply. When you're ready to make changes, choose **New Thread → Can edit** on the project row. Review the starting point and included files before creating the worktree.
 
-[Installation walkthrough](https://skymythos.ai/docs/solir/quick-start/) · [Workspace and tasks](https://skymythos.ai/docs/solir/workspace-and-clis/) · [Sandbox and approvals](https://skymythos.ai/docs/solir/sandbox-and-approvals/)
+[Desktop manual](docs/user-guide.md) · [Installation walkthrough](https://skymythos.ai/docs/solir/quick-start/) · [Workspace and tasks](https://skymythos.ai/docs/solir/workspace-and-clis/) · [Sandbox and approvals](https://skymythos.ai/docs/solir/sandbox-and-approvals/)
 
 ## Key features
 
@@ -174,6 +174,7 @@ Use `make run-tui` for an interactive client. Stop the standalone daemon before 
 
 ## Documentation
 
+- **[Desktop manual](docs/user-guide.md)** · [Editing threads](docs/user-guide.md#start-an-editing-thread) · [Approvals](docs/user-guide.md#handle-approvals) · [Verification and merge](docs/user-guide.md#verify-and-merge) · [Recovery](docs/user-guide.md#resume-after-an-interruption)
 - **User guides** · [English](https://skymythos.ai/docs/solir/) · [Chinese](https://skymythos.ai/zh/docs/solir/)
 - **Interface** · [Design system](docs/design-system.md) · [Localization](docs/i18n-architecture.md)
 - **Connections** · [IM channels](docs/im-plugin-guide.md) · [Self-hosted relay](deploy/byo-relay/README.md)
