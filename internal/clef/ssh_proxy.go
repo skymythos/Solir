@@ -10,84 +10,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/clefclient"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
-
-func (g *Gateway) closeSSHClients() {
-	g.sshClientsMu.Lock()
-	clients := make([]*clefclient.Client, 0, len(g.sshClients))
-	for id, c := range g.sshClients {
-		if c != nil {
-			clients = append(clients, c)
-		}
-		delete(g.sshClients, id)
-	}
-	clear(g.sshPtyHosts)
-	g.sshClientsMu.Unlock()
-	for _, c := range clients {
-		if err := c.Close(); err != nil {
-			slog.Debug("close ssh clef client", "err", err)
-		}
-	}
-}
-
-func (g *Gateway) getOrDialSSHClient(ctx context.Context, hostID string) (*clefclient.Client, error) {
-	cleanID := strings.TrimSpace(hostID)
-	if cleanID == "" {
-		return nil, errors.New("ssh_host_id is required")
-	}
-	if g.sshManager == nil {
-		return nil, errors.New("ssh remote manager is not initialized")
-	}
-	g.sshClientsMu.Lock()
-	existing := g.sshClients[cleanID]
-	g.sshClientsMu.Unlock()
-	if existing != nil {
-		select {
-		case <-existing.Done():
-			g.dropSSHClient(cleanID, existing)
-		default:
-			return existing, nil
-		}
-	}
-	sock, err := g.sshManager.EnsureConnectedSocket(ctx, cleanID)
-	if err != nil {
-		return nil, fmt.Errorf("connect ssh host %s: %w", cleanID, err)
-	}
-	return g.dialSSHClient(ctx, cleanID, sock)
-}
-
-func (g *Gateway) dialSSHClient(ctx context.Context, cleanID, sock string) (*clefclient.Client, error) {
-	client, err := clefclient.Dial(ctx, sock, "", clefclient.Handlers{
-		OnSyncDelta: g.makeSSHSyncDeltaForwarder(cleanID),
-		OnPTYChunk:  g.forwardRemoteSSHPtyChunk,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("dial remote solird on ssh host %s: %w", cleanID, err)
-	}
-	if err := client.SendSyncHello("", nil); err != nil {
-		if closeErr := client.Close(); closeErr != nil {
-			slog.Debug("close failed ssh client", "hostId", cleanID, "err", closeErr)
-		}
-		return nil, fmt.Errorf("send sync hello to ssh host %s: %w", cleanID, err)
-	}
-	g.sshClientsMu.Lock()
-	if g.sshClients == nil {
-		g.sshClients = make(map[string]*clefclient.Client)
-	}
-	g.sshClients[cleanID] = client
-	g.sshClientsMu.Unlock()
-	return client, nil
-}
-
-func (g *Gateway) dropSSHClient(hostID string, target *clefclient.Client) {
-	g.sshClientsMu.Lock()
-	if g.sshClients[hostID] == target {
-		delete(g.sshClients, hostID)
-	}
-	g.sshClientsMu.Unlock()
-}
 
 func (g *Gateway) makeSSHSyncDeltaForwarder(hostID string) func(*clefpb.SyncDelta) {
 	return func(delta *clefpb.SyncDelta) {
@@ -110,10 +34,10 @@ func (g *Gateway) makeSSHSyncDeltaForwarder(hostID string) func(*clefpb.SyncDelt
 
 func (g *Gateway) forwardRemoteSSHPtyChunk(streamID string, data []byte) {
 	if len(data) == 0 {
-		if g.sshHostForPTY(streamID) == "" {
+		if g.sshPeers.PTYHost(streamID) == "" {
 			return
 		}
-		g.deleteSSHPtyHost(streamID)
+		g.sshPeers.DeletePTY(streamID)
 		g.handlePTYExit(streamID, sandbox.PtyProfileSandboxed)
 		return
 	}
@@ -121,7 +45,21 @@ func (g *Gateway) forwardRemoteSSHPtyChunk(streamID string, data []byte) {
 }
 
 func (g *Gateway) proxySSHOp(ctx context.Context, hostID string, op clefpb.ClefOp, reqMsg, respMsg proto.Message) error {
-	client, err := g.getOrDialSSHClient(ctx, hostID)
+	hostID = strings.TrimSpace(hostID)
+	if hostID == "" {
+		return errors.New("ssh_host_id is required")
+	}
+	if g.sshManager == nil {
+		return errors.New("ssh remote manager is not initialized")
+	}
+	if client := g.sshPeers.Client(hostID); client != nil {
+		return client.Call(ctx, op, reqMsg, respMsg)
+	}
+	sock, err := g.sshManager.EnsureConnectedSocket(ctx, hostID)
+	if err != nil {
+		return fmt.Errorf("connect ssh host %s: %w", hostID, err)
+	}
+	client, err := g.sshPeers.Dial(ctx, hostID, sock, g.makeSSHSyncDeltaForwarder(hostID), g.forwardRemoteSSHPtyChunk)
 	if err != nil {
 		return err
 	}
@@ -161,37 +99,6 @@ func (g *Gateway) sshHostForWorkspace(projectID, sessionID string) string {
 		return hostID
 	}
 	return g.sshHostForProject(projectID)
-}
-
-func (g *Gateway) registerSSHPtyHost(ptyID, hostID string) {
-	cleanPTY := strings.TrimSpace(ptyID)
-	cleanHost := strings.TrimSpace(hostID)
-	if cleanPTY == "" || cleanHost == "" {
-		return
-	}
-	g.sshClientsMu.Lock()
-	if g.sshPtyHosts == nil {
-		g.sshPtyHosts = make(map[string]string)
-	}
-	g.sshPtyHosts[cleanPTY] = cleanHost
-	g.sshClientsMu.Unlock()
-}
-
-func (g *Gateway) sshHostForPTY(ptyID string) string {
-	cleanPTY := strings.TrimSpace(ptyID)
-	if cleanPTY == "" {
-		return ""
-	}
-	g.sshClientsMu.Lock()
-	hostID := g.sshPtyHosts[cleanPTY]
-	g.sshClientsMu.Unlock()
-	return hostID
-}
-
-func (g *Gateway) deleteSSHPtyHost(ptyID string) {
-	g.sshClientsMu.Lock()
-	delete(g.sshPtyHosts, strings.TrimSpace(ptyID))
-	g.sshClientsMu.Unlock()
 }
 
 func (g *Gateway) createSSHProject(ctx context.Context, conn *peerConn, in *clefpb.CreateProjectRequest) (*clefpb.Project, error) {
@@ -258,13 +165,11 @@ func (g *Gateway) createSSHSession(ctx context.Context, in *clefpb.CreateSession
 }
 
 func (g *Gateway) forwardSSHPtyChunk(streamID string, data []byte) bool {
-	hostID := g.sshHostForPTY(streamID)
+	hostID := g.sshPeers.PTYHost(streamID)
 	if hostID == "" {
 		return false
 	}
-	g.sshClientsMu.Lock()
-	client := g.sshClients[hostID]
-	g.sshClientsMu.Unlock()
+	client := g.sshPeers.Client(hostID)
 	if client == nil {
 		return true
 	}

@@ -28,6 +28,8 @@ func (g *Gateway) registerGitPortsPRHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_BRANCHES] = g.opGitBranches
 	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_STASH] = g.opGitStash
 	g.handlers[clefpb.ClefOp_CLEF_OP_GIT_LOG_AND_SYNC] = g.opGitLogAndSync
+	g.handlers[clefpb.ClefOp_CLEF_OP_COORDINATION_SETTINGS] = g.opCoordinationSettings
+	g.handlers[clefpb.ClefOp_CLEF_OP_COORDINATION_RESOLVE] = g.opCoordinationResolve
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_CONFIG_GET] = g.opProjectConfigGet
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_CONFIG_RUN_SCRIPT] = g.opProjectConfigRunScript
 	g.handlers[clefpb.ClefOp_CLEF_OP_PORTS_LIST] = g.opPortsList

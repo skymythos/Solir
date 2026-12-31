@@ -222,7 +222,8 @@ func TestDispatchHookExecutesScrubbedPayloadAndBlocksExitCode2(t *testing.T) {
 	}
 
 	bridge := newStructuredStreamBridge(gw, context.Background(), nil, sess.GetId(), "proj-h1", "run-codex-1", "codex", "", "blk-1")
-	decision := bridge.resolveCodexApproval(adapters.ApprovalPrompt{
+	bindApprovalFixture(t, bridge)
+	decision := bridge.resolveRuntimeApproval(adapters.ApprovalPrompt{
 		RequestID:   "req-1",
 		Kind:        "command_execution",
 		Target:      "rm -rf /tmp/foo",
@@ -364,7 +365,8 @@ func TestDispatchHookStreamBridgeEventsAndPermissionDeduplication(t *testing.T) 
 		CostUSD:          0.009,
 	})
 
-	_ = bridge.resolveCodexApproval(adapters.ApprovalPrompt{
+	bindApprovalFixture(t, bridge)
+	_ = bridge.resolveRuntimeApproval(adapters.ApprovalPrompt{
 		RequestID:   "perm-dedup-1",
 		Kind:        "command_execution",
 		Target:      "echo hi",

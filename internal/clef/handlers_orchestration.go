@@ -2,20 +2,19 @@ package clef
 
 import (
 	"context"
-
 	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
-	"google.golang.org/protobuf/proto"
-
 	"github.com/SkyMythos-ai/skybot/internal/auth"
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+	"google.golang.org/protobuf/proto"
 )
 
 func (g *Gateway) registerOrchestrationHandlers() {
@@ -37,7 +36,7 @@ func (g *Gateway) registerOrchestrationHandlers() {
 
 func (g *Gateway) initOrchestration() error {
 	if g.orch == nil {
-		g.orch = NewOrchestrationStore()
+		g.orch = orchestration.New()
 	}
 	g.adapters = adapters.NewRouter(g.cfg.Driver)
 	if err := g.initTrust(); err != nil {
@@ -62,7 +61,7 @@ func (g *Gateway) initTrust() error {
 	if g.cfg.Trust == nil {
 		return nil
 	}
-	guard, err := auth.OpenGuardian(g.cfg.SolirHome, g.cfg.Trust)
+	guard, err := auth.OpenGuardian(g.cfg.SolirHome, g.cfg.Trust, adapters.PermissionRuntimes())
 	if err != nil {
 		return err
 	}
@@ -186,9 +185,7 @@ func (g *Gateway) mutateSessionQueue(in *clefpb.SessionQueueUpsertRequest) (*cle
 		return nil, err
 	}
 	if err := g.writePersistedState(); err != nil {
-		g.orch.mu.Lock()
-		g.orch.queues[sid] = previous
-		g.orch.mu.Unlock()
+		g.orch.RestoreQueue(sid, previous)
 		return nil, err
 	}
 	return g.publishQueue(sid, items), nil
@@ -254,13 +251,7 @@ func (g *Gateway) opOrchestrationGateCreate(_ context.Context, _ *peerConn, req 
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	gate, snap, err := g.orch.RegisterGate(in.GetProjectId(), in.GetGateId(), in.GetTitle(), in.GetPrompt())
-	if err != nil {
-		return nil, err
-	}
-	g.savePersistedState()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED, "", snap)
-	return gate, nil
+	return g.commitGate(gateQuestion(in.GetProjectId(), in.GetGateId(), in.GetTitle(), in.GetPrompt()))
 }
 
 func (g *Gateway) detectProjectWorktreeDrift(ctx context.Context, projectID string) (string, bool) {
@@ -286,13 +277,7 @@ func (g *Gateway) opOrchestrationGateResolve(_ context.Context, conn *peerConn, 
 	if conn != nil && conn.peer.Principal.Name != "" {
 		resolvedBy = conn.peer.Principal.Name
 	}
-	gate, snap, err := g.orch.ResolveGate(in.GetProjectId(), in.GetGateId(), in.GetApproved(), resolvedBy)
-	if err != nil {
-		return nil, err
-	}
-	g.savePersistedState()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED, "", snap)
-	return gate, nil
+	return g.commitGate(gateAnswer(in.GetProjectId(), in.GetGateId(), in.GetApproved(), resolvedBy))
 }
 
 func (g *Gateway) opTrustLedgerList(_ context.Context, _ *peerConn, _ *clefpb.RpcRequest) (proto.Message, error) {
@@ -369,6 +354,8 @@ func (g *Gateway) opGuardianSetPolicy(_ context.Context, conn *peerConn, req *cl
 		AllowLowRiskWorkspaceReads:  in.GetAllowLowRiskWorkspaceReads(),
 		AllowLowRiskWorkspaceWrites: in.GetAllowLowRiskWorkspaceWrites(),
 	}
+	g.launchMu.Lock()
+	defer g.launchMu.Unlock()
 	if err := g.guardian.SetPolicy(policy); err != nil {
 		return nil, err
 	}

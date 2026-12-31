@@ -11,6 +11,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/rejoin"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
@@ -22,7 +23,7 @@ func TestEveryClefOpHasExplicitTrustTier(t *testing.T) {
 		if op == clefpb.ClefOp_CLEF_OP_UNSPECIFIED {
 			continue
 		}
-		if _, ok := opTrustTiers[op]; !ok {
+		if _, ok := rejoin.RequiredTrust(op); !ok {
 			t.Fatalf("ClefOp %s (%d) is missing an explicit entry in opTrustTiers", name, raw)
 		}
 	}

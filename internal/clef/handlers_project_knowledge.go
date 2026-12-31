@@ -136,63 +136,6 @@ func (g *Gateway) opProjectArtifactDelete(_ context.Context, _ *peerConn, req *c
 	return g.listProjectArtifactsPB(in.GetProjectId())
 }
 
-func projectKnowledgeToolsList() []mcp.ToolDef {
-	return []mcp.ToolDef{
-		{
-			Name:        "project_memory_read",
-			Label:       "Read Project Memory",
-			Description: "Read the shared MEMORY.md notes persisted for this project.",
-			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
-		},
-		{
-			Name:        "project_memory_write",
-			Label:       "Write Project Memory",
-			Description: "Update the shared MEMORY.md for this project. Defaults to mode=\"append\" with automatic attribution.",
-			Parameters: map[string]any{
-				"type":     "object",
-				"required": []string{"content"},
-				"properties": map[string]any{
-					"content": map[string]any{"type": "string", "description": "Note content to append or write"},
-					"mode":    map[string]any{"type": "string", "enum": []string{"append", "replace"}, "description": "append (default) or replace"},
-				},
-			},
-		},
-		{
-			Name:        "project_artifact_list",
-			Label:       "List Project Artifacts",
-			Description: "List deposited artifacts in workspace/artifacts/ for this project.",
-			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
-		},
-		{
-			Name:        "project_artifact_read",
-			Label:       "Read Project Artifact",
-			Description: "Read a deposited artifact from workspace/artifacts/ by relative path.",
-			Parameters: map[string]any{
-				"type":     "object",
-				"required": []string{"path"},
-				"properties": map[string]any{
-					"path": map[string]any{"type": "string", "description": "Relative artifact path under workspace/artifacts/"},
-				},
-			},
-		},
-		{
-			Name:        "project_artifact_write",
-			Label:       "Write Project Artifact",
-			Description: "Deposit a report, spec, HTML preview, CSV, or deliverable file into shared project workspace/artifacts/.",
-			Parameters: map[string]any{
-				"type":     "object",
-				"required": []string{"path", "content"},
-				"properties": map[string]any{
-					"path":     map[string]any{"type": "string", "description": "Relative filename under artifacts/, e.g. reports/audit.md"},
-					"title":    map[string]any{"type": "string", "description": "Human-readable artifact title"},
-					"content":  map[string]any{"type": "string", "description": "UTF-8 text or base64 payload"},
-					"encoding": map[string]any{"type": "string", "enum": []string{"utf8", "base64"}, "description": "Content encoding (default utf8)"},
-				},
-			},
-		},
-	}
-}
-
 func (g *Gateway) coordReadProjectMemory(projectID string) (mcp.ToolResult, error) {
 	snap, err := g.projects.ReadProjectMemory(projectID)
 	if err != nil {

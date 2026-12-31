@@ -7,6 +7,7 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/clef/a2ui"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
@@ -78,7 +79,7 @@ func (b *structuredStreamBridge) emitThinkingDelta(ev adapters.CanonicalEvent) {
 	}
 	if b.activeThink == nil {
 		seq := b.nextSeqLocked()
-		id := fmt.Sprintf("blk-think-%s-%s", b.runID, sanitizeCodexBlockSuffix(ev.BlockID, seq))
+		id := fmt.Sprintf("blk-think-%s-%s", b.runID, projection.BlockSuffix(ev.BlockID, seq))
 		b.activeThink = &activeThinkingStream{
 			blockID:   id,
 			itemKey:   itemKey,

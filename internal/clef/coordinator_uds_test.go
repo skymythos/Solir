@@ -745,7 +745,7 @@ func TestCoordinatorDispatchReusesExistingThreadAndInjectsThreadRoster(t *testin
 		"use_worktree": true,
 		"wait":         true,
 	})
-	if wtFollowup["thread_id"] != wtID || wtFollowup["branch"] != wtBranch || wtFollowup["status"] != "done" {
+	if wtFollowup["thread_id"] != wtID || wtFollowup["branch"] != wtBranch || wtFollowup["status"] != runBlocked || wtFollowup["error"] != emptyDelivery || wtFollowup["run_id"] == wt["run_id"] {
 		t.Fatalf("expected worktree follow-up to reuse %s on branch %s, got %+v", wtID, wtBranch, wtFollowup)
 	}
 }

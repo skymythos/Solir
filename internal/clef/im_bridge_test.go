@@ -158,7 +158,7 @@ func TestPluginIMCallbackResolvesDecisionGate(t *testing.T) {
 	defer func() { _ = gw.Close() }()
 
 	installBuiltinPluginForTest(t, gw, "solir.feishu", map[string]string{"default_chat_id": "oc-1", "allow_non_redline_approval": "true"})
-	if _, _, err := gw.orch.RegisterGate("proj-dag", "gate-release", "Release Signoff", "Proceed?"); err != nil {
+	if _, _, err := gw.orch.RegisterGate(gateQuestion("proj-dag", "gate-release", "Release Signoff", "Proceed?"), nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := gw.handlePluginIMCardAction(context.Background(), plugins.IMCardActionEvent{

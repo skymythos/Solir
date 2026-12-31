@@ -2,6 +2,8 @@ package projection
 
 import (
 	"cmp"
+	"github.com/SkyMythos-ai/skybot/internal/identifier"
+	"strconv"
 	"strings"
 	"time"
 
@@ -111,4 +113,17 @@ func (s BlockSource) ErrorNotice(message string) *clefpb.StreamBlock {
 	blk.Content = message
 	blk.Meta.IsError = true
 	return blk
+}
+
+const maxBlockSuffixBytes = 32
+
+func BlockSuffix(raw string, seq int) string {
+	cleaned := identifier.Segment(strings.TrimSpace(raw), '_')
+	if cleaned == "" {
+		return strconv.Itoa(seq)
+	}
+	if len(cleaned) > maxBlockSuffixBytes {
+		return cleaned[:maxBlockSuffixBytes]
+	}
+	return cleaned
 }

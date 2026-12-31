@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
@@ -180,33 +179,6 @@ func handleACPPlanUpdate(u *acpSessionUpdate, parsed *parsedTurnRequest) {
 	parsed.sink(ev)
 }
 
-func (p *parsedTurnRequest) coordinatorDispatch(call *acpPermToolCall) bool {
-	if call == nil || call.Kind != "execute" || call.Name != "call_mcp_tool" || !bytes.Equal(call.RawInput, call.Args) {
-		return false
-	}
-	var input struct {
-		ServerName, ToolName string
-		Arguments            map[string]json.RawMessage
-	}
-	if json.Unmarshal(call.RawInput, &input) != nil || input.ServerName != "solir-coordinator" || input.ToolName != "project_dispatch_thread" || len(input.Arguments) == 0 {
-		return false
-	}
-	return p.hasCoordinatorServer(input.ServerName)
-}
-
-func (p *parsedTurnRequest) hasCoordinatorServer(name string) bool {
-	spec := p.execSpecBase
-	if p.toolID != "agy" || !p.readOnly || spec.CoordinatorBinary == "" || spec.CoordinatorSocket == "" || p.sessionID == "" {
-		return false
-	}
-	for _, server := range p.mcpServers {
-		if server.Name == name && server.Command == spec.CoordinatorBinary && len(server.Args) == 7 && server.Args[4] != "" {
-			return slices.Equal(server.Args, []string{"coordinator-mcp", "--socket", spec.CoordinatorSocket, "--project-id", server.Args[4], "--session-id", p.sessionID})
-		}
-	}
-	return false
-}
-
 func (p *parsedTurnRequest) acpDispatchProject(call *acpPermToolCall) string {
 	if p.toolID != "agy" || call == nil || call.Kind != "execute" || call.Name != "call_mcp_tool" || !bytes.Equal(call.RawInput, call.Args) {
 		return ""
@@ -252,11 +224,10 @@ func (parsed *parsedTurnRequest) acpPermissionPrompt(p acpPermissionParams, stat
 		title = firstNonEmpty(call.Title, title)
 	}
 	prompt := &ApprovalPrompt{
-		CoordinatorDispatch: parsed.coordinatorDispatch(p.ToolCall),
-		CoordinatorProject:  parsed.acpDispatchProject(call),
-		Kind:                kind,
-		Target:              parsed.scrub(title),
-		ImpactScope:         parsed.scrub(scope),
+		CoordinatorProject: parsed.acpDispatchProject(call),
+		Kind:               kind,
+		Target:             parsed.scrub(title),
+		ImpactScope:        parsed.scrub(scope),
 	}
 	if !parsed.canVerifyACPInput(p) {
 		return prompt

@@ -343,7 +343,7 @@ func TestQueuedProposalNoImplicitStart(t *testing.T) {
 			t.Fatal("queued control accepted")
 		}
 	}
-	if g.orch.proposal(ids[0]).Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING || len(g.sessionsMeta) != 1 || requireSessionSnapshot(t, g, env.mainID).Revision != original.Revision {
+	if g.orch.Proposal(ids[0]).Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING || len(g.sessionsMeta) != 1 || requireSessionSnapshot(t, g, env.mainID).Revision != original.Revision {
 		t.Fatal("denied action changed proposal or thread state")
 	}
 }

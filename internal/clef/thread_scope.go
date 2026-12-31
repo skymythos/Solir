@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/SkyMythos-ai/skybot/internal/clef/a2ui"
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/localenv"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
@@ -62,6 +63,12 @@ func (g *Gateway) validateTurnSelection(in *clefpb.SendPromptRequest, sess *clef
 
 func (g *Gateway) validateWorkspaceMode(in *clefpb.SendPromptRequest, sess *clefpb.Session) error {
 	switch in.GetWorkspaceMode() {
+	case workspaceMode:
+		if !g.workspaceCoordinator(sess) || !adapters.SupportsRunPermission(in.ToolId) {
+			return errors.New("workspace requires a supported local coordinator")
+		}
+		_, err := g.workspaceRootDir(sess)
+		return err
 	case "coordinate", proposeMode, startThreadsMode:
 		if !g.isProjectMainChatSession(sess) {
 			return errors.New("dispatch requires the project coordinator")
@@ -70,7 +77,7 @@ func (g *Gateway) validateWorkspaceMode(in *clefpb.SendPromptRequest, sess *clef
 	default:
 		return errors.New("invalid workspace mode")
 	}
-	if in.GetWorkspaceMode() == "write" && (sess.GetProjectId() == "" || g.isProjectMainChatSession(sess)) {
+	if in.GetWorkspaceMode() == "write" && (sess.GetProjectId() == "" || g.isProjectMainChatSession(sess) || sess.WorkspaceId != "") {
 		return errors.New("editing requires an independent project thread")
 	}
 	return nil
@@ -160,7 +167,7 @@ func (g *Gateway) probeAntigravity(ctx context.Context, sid, profile string) err
 
 func (g *Gateway) applyTurnScope(req *clefpb.SendPromptRequest) {
 	sid := req.GetSessionId()
-	if req.GetWorkspaceMode() == "coordinate" {
+	if dispatchMode(req.GetWorkspaceMode()) {
 		g.clearVerifiedChange(sid)
 	}
 	var changed *clefpb.Session
@@ -196,10 +203,18 @@ func (g *Gateway) turnDirectory(layout *sandbox.SandboxLayout, in *clefpb.SendPr
 		work := filepath.Join(config, "discussion")
 		return work, true, os.MkdirAll(work, 0700)
 	}
+	if orchestration.SelectedWrite(in.WorkspaceMode, sess) {
+		dir, err := g.workspaceRootDir(sess)
+		return dir, false, err
+	}
 	if in.GetWorkspaceMode() == "write" {
 		dir, err := g.resolveWritableSessionDir(sess.ProjectId, sid)
 		return dir, false, err
 	}
+	return g.readTurnDirectory(sess, in.GetWorkspaceMode())
+}
+
+func (g *Gateway) readTurnDirectory(sess *clefpb.Session, mode string) (string, bool, error) {
 	if sess.WorktreeMode == "linked" {
 		dir, err := g.linkedWorkspace(sess)
 		return dir, true, err
@@ -209,11 +224,11 @@ func (g *Gateway) turnDirectory(layout *sandbox.SandboxLayout, in *clefpb.SendPr
 			return "", true, err
 		}
 	}
-	dir := g.resolveRunWorkDir(sid)
+	dir := g.resolveRunWorkDir(sess.Id)
 	if dir == "" {
 		return "", true, errors.New("project directory is unavailable")
 	}
-	return dir, in.GetWorkspaceMode() != "" || sess.WorktreePath == "" || g.isProjectMainChatSession(sess), nil
+	return dir, mode != "" || sess.WorktreePath == "" || g.isProjectMainChatSession(sess), nil
 }
 
 func (g *Gateway) promptForTurn(in *clefpb.SendPromptRequest, turn *adapters.TurnRequest) string {
@@ -287,13 +302,6 @@ func applyMagpieBinding(tool, model string, env map[string]string, args *[]strin
 		env["ANTHROPIC_DEFAULT_"+tier+"_MODEL"] = selected
 	}
 	return selected, nil
-}
-
-func turnApprovalPolicy(mode clefpb.PermissionMode, req *clefpb.SendPromptRequest) string {
-	if req.GetToolId() == "claude" && req.GetWorkspaceMode() == "write" && mode != clefpb.PermissionMode_PERMISSION_MODE_STRICT {
-		return "acceptEdits"
-	}
-	return codexApprovalPolicyForMode(mode)
 }
 
 func threadOperationEnabled(peer PeerContext, op clefpb.ClefOp) bool {

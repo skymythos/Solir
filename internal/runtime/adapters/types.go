@@ -114,14 +114,13 @@ type SubagentEvent struct {
 }
 
 type ApprovalPrompt struct {
-	CoordinatorDispatch bool
-	CoordinatorProject  string
-	VerifiedPath        string
-	VerifiedCommand     bool
-	RequestID           string
-	Kind                string
-	Target              string
-	ImpactScope         string
+	CoordinatorProject string
+	VerifiedPath       string
+	VerifiedCommand    bool
+	RequestID          string
+	Kind               string
+	Target             string
+	ImpactScope        string
 }
 
 type UserInputOption struct {

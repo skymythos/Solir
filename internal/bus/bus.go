@@ -186,16 +186,6 @@ func (b *EventBus) EnsureEpochAfter(prevEpoch int64) int64 {
 	return b.epoch
 }
 
-func (b *EventBus) LatestTopicSeq(topic int32) int64 {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	tr := b.topics[topic]
-	if tr == nil {
-		return 0
-	}
-	return tr.seq
-}
-
 func (b *EventBus) TopicSeqSnapshot() map[int32]int64 {
 	b.mu.RLock()
 	defer b.mu.RUnlock()

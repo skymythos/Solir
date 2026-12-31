@@ -18,6 +18,10 @@ import (
 const maxIMTitleRunes = 48
 
 func (g *Gateway) handleIMInboundEvent(ctx context.Context, ev plugins.IMInboundEvent) (string, error) {
+	if !g.asyncWG.Begin() {
+		return "", errRuntimeDraining
+	}
+	defer g.asyncWG.End()
 	if g.bridgeIndex == nil {
 		return "", errors.New("bridge index is unavailable")
 	}

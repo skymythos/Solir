@@ -16,7 +16,7 @@ import (
 )
 
 func (g *Gateway) configureContinuation(req *clefpb.SendPromptRequest, turn *adapters.TurnRequest, policy sandbox.PersistedPolicy) {
-	if !g.supportsContinuation(turn.ToolID) || g.cfg.Sessions == nil || req.WorkspaceMode == "" || req.WorkspaceMode == "coordinate" {
+	if !g.supportsContinuation(turn.ToolID) || g.cfg.Sessions == nil || req.WorkspaceMode == "" || dispatchMode(req.WorkspaceMode) {
 		return
 	}
 	sess := g.sessionSnapshot(turn.SessionID)

@@ -20,7 +20,7 @@ func (g *Gateway) finishTurnSnapshot(sid, run string) {
 	defer cancel()
 	g.worktreeMu.Lock()
 	defer g.worktreeMu.Unlock()
-	dir, err := g.resolveWritableSessionDir(g.sessionSnapshot(sid).GetProjectId(), sid)
+	dir, err := g.turnSnapshotDir(ctx, g.sessionSnapshot(sid))
 	if err != nil || dir != cp.WorkDir {
 		return
 	}
@@ -51,17 +51,17 @@ func missingTurnReview() error {
 	return &RemoteRPCError{Code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, Reason: "SNAPSHOT_UNAVAILABLE", I18NKey: "err.snapshot_unavailable", Detail: "The saved version for this turn is unavailable."}
 }
 
-func (g *Gateway) resolveTurnReview(in *clefpb.ProjectDiffRequest) (persistedCheckpoint, error) {
+func (g *Gateway) resolveTurnReview(ctx context.Context, in *clefpb.ProjectDiffRequest) (persistedCheckpoint, error) {
 	if g.cfg.Sessions == nil || in.BaseBranch != "" || (in.Source != "turn" && in.Source != "last-turn") {
 		return persistedCheckpoint{}, missingTurnReview()
 	}
 	owner, run := g.reviewOrigin(in)
-	sess := g.localReviewSession(in.ProjectId, owner)
-	if sess == nil || sess.Archived {
+	sess := g.sessionSnapshot(owner)
+	if sess == nil || sess.ProjectId != in.ProjectId || sess.Archived {
 		return persistedCheckpoint{}, missingTurnReview()
 	}
 	cp, ok := g.turnCheckpoint(sess.Id, run)
-	if !ok || !g.checkpointAvailable(sess, cp) {
+	if !ok || !g.checkpointAvailable(ctx, sess, cp) {
 		return persistedCheckpoint{}, missingTurnReview()
 	}
 	return cp, nil
@@ -98,11 +98,11 @@ func (g *Gateway) reviewRun(in *clefpb.ProjectDiffRequest, sess *clefpb.Session)
 	return run
 }
 
-func (g *Gateway) checkpointAvailable(sess *clefpb.Session, cp persistedCheckpoint) bool {
-	if cp.TreeSHA == "" || cp.AfterTree == "" || cp.WorkDir != sess.WorktreePath || cp.UserEventSeq <= 0 {
+func (g *Gateway) checkpointAvailable(ctx context.Context, sess *clefpb.Session, cp persistedCheckpoint) bool {
+	if cp.TreeSHA == "" || cp.AfterTree == "" || cp.WorkDir == "" || cp.UserEventSeq <= 0 {
 		return false
 	}
-	dir, err := g.resolveWritableSessionDir(sess.ProjectId, sess.Id)
+	dir, err := g.turnSnapshotDir(ctx, sess)
 	if err != nil || dir != cp.WorkDir {
 		return false
 	}
@@ -114,7 +114,7 @@ func (g *Gateway) turnReview(ctx context.Context, conn *peerConn, in *clefpb.Pro
 	if conn == nil || !localReviewPeer(conn.peer) {
 		return nil, nativeHostRequired("viewing saved workspace versions requires the local host")
 	}
-	cp, err := g.resolveTurnReview(in)
+	cp, err := g.resolveTurnReview(ctx, in)
 	if err != nil {
 		return nil, err
 	}
@@ -171,4 +171,38 @@ func (g *Gateway) reviewFiles(raw []projects.DiffFile) []*clefpb.DiffFile {
 		files = append(files, &clefpb.DiffFile{Path: f.Path, Added: clampInt32(f.Added), Deleted: clampInt32(f.Deleted), Patch: g.scrubber.ScrubString(f.Patch), Generated: f.Generated})
 	}
 	return files
+}
+
+func (g *Gateway) turnSnapshotDir(ctx context.Context, sess *clefpb.Session) (string, error) {
+	if !g.localProjectThread(sess) || sess.SideChat {
+		return "", missingTurnReview()
+	}
+	if sess.WorkspaceId == "" && !g.isProjectMainChatSession(sess) {
+		if g.localReviewSession(sess.ProjectId, sess.Id) == nil {
+			return "", missingTurnReview()
+		}
+		return g.resolveWritableSessionDir(sess.ProjectId, sess.Id)
+	}
+	if g.sshHostForWorkspace(sess.ProjectId, sess.Id) != "" {
+		return "", missingTurnReview()
+	}
+	dir, err := g.workspaceRootDir(sess)
+	if err != nil || dir == "" {
+		return "", missingTurnReview()
+	}
+	prefix, err := projects.RunGit(ctx, dir, "rev-parse", "--show-prefix")
+	if err != nil || prefix != "\n" {
+		return "", missingTurnReview()
+	}
+	return dir, nil
+}
+
+func (g *Gateway) workspaceDelivery(ctx context.Context, s *clefpb.Session, run string) projects.DiffManifest {
+	cp, ok := g.turnCheckpoint(s.Id, run)
+	if !ok || cp.TreeSHA == "" || cp.AfterTree == "" || !g.checkpointAvailable(ctx, s, cp) {
+		return projects.DiffManifest{}
+	}
+	opts := projects.ReviewOptions{Source: "turn", BeforeTree: cp.TreeSHA, AfterTree: cp.AfterTree}
+	files, err := projects.ReviewChanges(ctx, cp.WorkDir, "", opts)
+	return projects.DiffManifest{Files: files, Complete: err == nil}
 }

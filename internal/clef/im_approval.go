@@ -77,45 +77,34 @@ func (g *Gateway) handlePluginIMCardAction(_ context.Context, ev plugins.IMCardA
 	}
 	ev.TargetID = targetID
 	ev.Decision = decision
-	if projectID, gateID, isGate := g.resolveIMDecisionGateTarget(targetID, ev.ProjectID); isGate {
+	projectID, gateID, err := g.resolveIMDecisionGateTarget(targetID, strings.TrimSpace(ev.ProjectID))
+	if err != nil {
+		return err
+	}
+	if gateID != "" {
 		return g.resolveDecisionGateFromIM(projectID, gateID, ev)
 	}
 	return g.resolveApprovalFromIM(ev)
 }
 
-func (g *Gateway) resolveIMDecisionGateTarget(targetID, defaultProjectID string) (string, string, bool) {
+func (g *Gateway) resolveIMDecisionGateTarget(targetID, projectID string) (string, string, error) {
 	if rest, ok := strings.CutPrefix(targetID, "gate:"); ok {
-		projID, gateID, splitOK := strings.Cut(rest, ":")
-		if splitOK && strings.TrimSpace(projID) != "" && strings.TrimSpace(gateID) != "" {
-			return strings.TrimSpace(projID), strings.TrimSpace(gateID), true
+		pid, gid, found := strings.Cut(rest, ":")
+		pid = strings.TrimSpace(pid)
+		gid = strings.TrimSpace(gid)
+		if !found || pid == "" || gid == "" || projectID != "" && projectID != pid {
+			return "", "", errors.New("invalid decision gate target")
 		}
+		return pid, gid, nil
 	}
 	if g.orch == nil {
-		return "", "", false
+		return "", "", nil
 	}
-	if cleanProj := strings.TrimSpace(defaultProjectID); cleanProj != "" {
-		if hasDecisionGate(g.orch.GetDAG(cleanProj), targetID) {
-			return cleanProj, targetID, true
-		}
+	match, err := g.orch.GateProject(targetID, projectID)
+	if err != nil || match == "" {
+		return "", "", err
 	}
-	for _, snap := range g.orch.ExportDAGSnapshots() {
-		if hasDecisionGate(snap, targetID) {
-			return snap.GetProjectId(), targetID, true
-		}
-	}
-	return "", "", false
-}
-
-func hasDecisionGate(snap *clefpb.DagSnapshot, gateID string) bool {
-	if snap == nil {
-		return false
-	}
-	for _, gate := range snap.GetGates() {
-		if gate != nil && gate.GetId() == gateID {
-			return true
-		}
-	}
-	return false
+	return match, targetID, nil
 }
 
 func (g *Gateway) permitsIMAction(ev plugins.IMCardActionEvent) bool {
@@ -135,13 +124,8 @@ func (g *Gateway) resolveDecisionGateFromIM(projectID, gateID string, ev plugins
 	}
 	approved := ev.Decision == "approved"
 	resolvedBy := fmt.Sprintf("im:%s:%s", ev.PluginID, fallbackStr(ev.Actor, ev.ChatID))
-	_, snap, err := g.orch.ResolveGate(projectID, gateID, approved, resolvedBy)
-	if err != nil {
-		return err
-	}
-	g.savePersistedState()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_ORCHESTRATION, clefpb.SyncDeltaOp_SYNC_DELTA_OP_DAG_UPDATED, "", snap)
-	return nil
+	_, err := g.commitGate(gateAnswer(projectID, gateID, approved, resolvedBy))
+	return err
 }
 
 func formatIMApprovalDecisionNotice(locale, decision, actor, channel, comment string) string {
@@ -187,7 +171,7 @@ func (g *Gateway) resolveApprovalFromIM(ev plugins.IMCardActionEvent) error {
 	locale := g.locale
 	g.stateMu.RUnlock()
 	noticeText := formatIMApprovalDecisionNotice(locale, ev.Decision, ev.Actor, updated.Channel, ev.Comment)
-	g.deliverApprovalWaiter(ev.TargetID, approvalWaitResult{
+	g.approvalWaiters.Deliver(ev.TargetID, approvalWaitResult{
 		reply: &clefpb.ApprovalReply{
 			ApprovalId: ev.TargetID,
 			GrantScope: updated.GetGrantScope(),

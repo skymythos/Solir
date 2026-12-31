@@ -142,7 +142,7 @@ func approvedChildQueue(t *testing.T, mode string) {
 	}
 	release()
 	g.asyncWG.Wait()
-	if item := g.orch.proposal(ids[0]); item.GetProposal().GetChildRunId() != active.GetRunId() {
+	if item := g.orch.Proposal(ids[0]); item.GetProposal().GetChildRunId() != active.GetRunId() {
 		t.Fatalf("proposal lost its original run: %v", item)
 	}
 	if len(received) != 2 || received[1].Model != queued.Model || received[1].Effort != queued.Effort || received[1].Prompt != queued.Prompt || len(g.orch.ListQueue(sid)) != 0 {

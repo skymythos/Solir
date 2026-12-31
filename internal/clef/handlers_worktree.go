@@ -10,10 +10,23 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/isolation"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 )
+
+func worktreeProto(info isolation.WorktreeInfo) *clefpb.WorktreeInfo {
+	return &clefpb.WorktreeInfo{
+		Id:        info.ID,
+		ProjectId: info.ProjectID,
+		Path:      info.Path,
+		Branch:    info.Branch,
+		HeadSha:   info.HeadSHA,
+		IsMain:    info.IsMain,
+		Dirty:     info.Dirty,
+	}
+}
 
 func (g *Gateway) registerWorktreeHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_WORKTREE_LIST] = g.opWorktreeList
@@ -68,7 +81,7 @@ func (g *Gateway) opWorktreeList(ctx context.Context, _ *peerConn, req *clefpb.R
 	}
 	out := make([]*clefpb.WorktreeInfo, 0, len(items))
 	for _, item := range items {
-		out = append(out, worktreeInfoToPB(item))
+		out = append(out, worktreeProto(item))
 	}
 	out = append(out, g.privateThreadWorkspaces(ctx, pid)...)
 	return &clefpb.WorktreeListResponse{
@@ -79,12 +92,7 @@ func (g *Gateway) opWorktreeList(ctx context.Context, _ *peerConn, req *clefpb.R
 
 func (g *Gateway) privateThreadWorkspaces(ctx context.Context, pid string) []*clefpb.WorktreeInfo {
 	g.stateMu.RLock()
-	var candidates []*clefpb.Session
-	for _, s := range g.sessionsMeta {
-		if s.GetProjectId() == pid && s.GetBaselineRevision() != "" && !s.GetArchived() {
-			candidates = append(candidates, s)
-		}
-	}
+	candidates := orchestration.PrivateWorkspaces(g.sessionsMeta, pid)
 	g.stateMu.RUnlock()
 	var out []*clefpb.WorktreeInfo
 	for _, s := range candidates {
@@ -121,7 +129,7 @@ func (g *Gateway) opWorktreeCreate(ctx context.Context, conn *peerConn, req *cle
 		return nil, err
 	}
 	return &clefpb.WorktreeCreateResponse{
-		Worktree: worktreeInfoToPB(info),
+		Worktree: worktreeProto(info),
 	}, nil
 }
 
@@ -155,19 +163,10 @@ func (g *Gateway) opWorktreeDelete(ctx context.Context, conn *peerConn, req *cle
 	}, nil
 }
 
-func worktreeInfoToPB(info isolation.WorktreeInfo) *clefpb.WorktreeInfo {
-	return &clefpb.WorktreeInfo{
-		Id:        info.ID,
-		ProjectId: info.ProjectID,
-		Path:      info.Path,
-		Branch:    info.Branch,
-		HeadSha:   info.HeadSHA,
-		IsMain:    info.IsMain,
-		Dirty:     info.Dirty,
-	}
-}
-
 func (g *Gateway) registerSession(ctx context.Context, sess *clefpb.Session, mode string) error {
+	if mode == workspaceMode {
+		return g.registerWorkspaceSession(ctx, sess)
+	}
 	if mode == "new_worktree" || mode == "branch_copy" {
 		g.worktreeMu.Lock()
 		defer g.worktreeMu.Unlock()
@@ -215,17 +214,7 @@ func (g *Gateway) prepareSessionWorktree(ctx context.Context, sess *clefpb.Sessi
 func (g *Gateway) worktreeReferences() []string {
 	g.stateMu.RLock()
 	defer g.stateMu.RUnlock()
-	var paths []string
-	for _, sess := range g.sessionsMeta {
-		if path := sess.GetWorktreePath(); path != "" {
-			paths = append(paths, path)
-		}
-	}
-	for _, proj := range g.projectsMeta {
-		paths = append(paths, proj.GetDir())
-		paths = append(paths, proj.GetDirs()...)
-	}
-	return paths
+	return orchestration.WorktreeReferences(g.sessionsMeta, g.projectsMeta)
 }
 
 func (g *Gateway) cleanupSessionWorktree(ctx context.Context, sess *clefpb.Session, repoDir string) {

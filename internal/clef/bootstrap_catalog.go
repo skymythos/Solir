@@ -22,11 +22,23 @@ func (g *Gateway) buildBootstrapCLIs(toolList []tools.ToolEntry) []*clefpb.CliRu
 }
 
 func (g *Gateway) bootstrapWithProbe(toolList []tools.ToolEntry, probe catalogProbe) []*clefpb.CliRuntimeInfo {
+	orderedIDs := []string{"claude", "codex", "gemini", "pi", "dsh", "agy", "qwen", "opencode", "grok"}
+	return g.runtimeCatalog(toolList, orderedIDs, probe)
+}
+
+func (g *Gateway) runtimeCLIs(scoped bool) []*clefpb.CliRuntimeInfo {
+	entries, _ := g.snapshotBootstrapTools()
+	if scoped {
+		return g.runtimeCatalog(entries, adapters.PermissionRuntimes(), tools.CatalogForCLIWithBinary)
+	}
+	return g.buildBootstrapCLIs(entries)
+}
+
+func (g *Gateway) runtimeCatalog(toolList []tools.ToolEntry, orderedIDs []string, probe catalogProbe) []*clefpb.CliRuntimeInfo {
 	byID := make(map[string]tools.ToolEntry, len(toolList))
 	for _, t := range toolList {
 		byID[t.ID] = t
 	}
-	orderedIDs := []string{"claude", "codex", "gemini", "pi", "dsh", "agy", "qwen", "opencode", "grok"}
 	g.stateMu.RLock()
 	routed := g.maasRouting["codex"].Mode == "maas"
 	g.stateMu.RUnlock()

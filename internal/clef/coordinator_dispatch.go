@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/mcp"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
@@ -16,25 +16,6 @@ import (
 )
 
 const dispatchFileLimit = 40
-
-type threadCompletionSummary struct {
-	RunID             string `json:"run_id,omitempty"`
-	followUp          *peerConn
-	ThreadID          string   `json:"thread_id"`
-	WaveID            string   `json:"wave_id,omitempty"`
-	Title             string   `json:"title"`
-	CLI               string   `json:"cli,omitempty"`
-	Model             string   `json:"model,omitempty"`
-	Effort            string   `json:"effort,omitempty"`
-	Branch            string   `json:"branch"`
-	Status            string   `json:"status"`
-	ChangedFiles      []string `json:"changed_files,omitempty"`
-	DiffSummary       string   `json:"diff_summary"`
-	ProducedArtifacts []string `json:"produced_artifacts,omitempty"`
-	MemoryUpdated     bool     `json:"memory_updated,omitempty"`
-	OutputTail        string   `json:"output_tail,omitempty"`
-	Error             string   `json:"error,omitempty"`
-}
 
 func (g *Gateway) recordDispatchedUserPrompt(sess *clefpb.Session, runID, cli, prompt string) error {
 	_, _, err := g.recordUserEvent(g.dispatchedPrompt(sess, runID, cli, prompt))
@@ -48,29 +29,31 @@ func (g *Gateway) dispatchedPrompt(sess *clefpb.Session, runID, cli, prompt stri
 	}
 }
 
-func (g *Gateway) prepareThreadDispatch(ctx context.Context, parentSessionID string, rawInput json.RawMessage) (parsedDispatchThread, *clefpb.SubagentActivity, error) {
+func (g *Gateway) prepareThreadDispatch(ctx context.Context, parentSessionID string, rawInput json.RawMessage) (orchestration.Assignment, *clefpb.SubagentActivity, error) {
 	if g.proposing(parentSessionID) {
-		return parsedDispatchThread{}, nil, errors.New("a suggestion cannot start a thread")
+		return orchestration.Assignment{}, nil, errors.New("a suggestion cannot start a thread")
 	}
-	parsed, err := parseDispatchThreadInput(rawInput)
+	parsed, err := orchestration.ParseAssignment(rawInput)
 	if err != nil {
-		return parsedDispatchThread{}, nil, err
+		return orchestration.Assignment{}, nil, err
 	}
-	if wave := g.dispatchRun(parentSessionID); wave != "" {
-		parsed.wait = false
-		parsed.waveID = wave
-		parsed.wakePolicy = wakePolicyAllDone
+	wave := g.dispatchRun(parentSessionID)
+	if wave == "" && strings.HasPrefix(parsed.WaveID, "run-") {
+		return orchestration.Assignment{}, nil, errors.New("explicit wave identifiers cannot name a coordinator execution")
 	}
-	if !parsed.wait {
-		if capErr := g.validateWaveDispatchCapacity(parentSessionID, parsed.waveID, parsed.wakePolicy); capErr != nil {
-			return parsedDispatchThread{}, nil, capErr
-		}
+	if wave != "" {
+		parsed.Wait = false
+		parsed.WaveID, parsed.ParentRunID = wave, wave
+		parsed.WakePolicy = orchestration.WakePolicyAllDone
+	}
+	if err := ctx.Err(); err != nil {
+		return orchestration.Assignment{}, nil, err
 	}
 	approved, _ := ctx.Value(approvedThreadKey{}).(*clefpb.SubagentActivity)
-	if approved != nil && (approved.RunId != parsed.waveID || ctx.Err() != nil) {
-		return parsedDispatchThread{}, nil, errors.New("approved thread is no longer active")
+	if approved != nil && (approved.RunId != parsed.WaveID || ctx.Err() != nil) {
+		return orchestration.Assignment{}, nil, errors.New("approved thread is no longer active")
 	}
-	parsed.approved = approved != nil
+	parsed.Approved = approved != nil
 	return parsed, approved, nil
 }
 
@@ -83,24 +66,43 @@ func (g *Gateway) coordDispatchThread(
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
+	reservation, err := g.reserveThread(projectID, parentSessionID, parsed, approved)
+	if err != nil {
+		return mcp.ToolResult{}, err
+	}
+	bound := false
+	defer func() {
+		if !bound {
+			g.abandonReservation(reservation)
+		}
+	}()
 	child, cli, childModel, childEffort, reused, err := g.resolveOrCreateDispatchThread(ctx, projectID, parentSessionID, parsed)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	runID := fmt.Sprintf("run-%d", time.Now().UTC().UnixNano())
+	runID := g.orch.NextID("run")
 	mode := "read"
-	if parsed.useWorktreeRequested && child.GetWorktreePath() != "" {
+	if parsed.UseWorktree && (child.GetWorktreePath() != "" || child.WorkspaceId != "") {
 		mode = "write"
 	}
 	sendReq := &clefpb.SendPromptRequest{
-		WorkspaceMode: mode, SessionId: child.GetId(), ToolId: cli, Prompt: parsed.prompt, Model: childModel, Effort: childEffort,
+		WorkspaceMode: mode, SessionId: child.GetId(), ToolId: cli, Prompt: parsed.Prompt, Model: childModel, Effort: childEffort,
+	}
+	if err := ctx.Err(); err != nil {
+		return mcp.ToolResult{}, err
+	}
+	if err := g.bindReservation(reservation, child, runID); err != nil {
+		return mcp.ToolResult{}, err
 	}
 	if err := g.recordChildDispatch(child, parentSessionID, runID, parsed, sendReq); err != nil {
 		return mcp.ToolResult{}, err
 	}
-	if !parsed.wait {
-		waveID := g.launchAsyncThreadTurn(projectID, parentSessionID, child, runID, sendReq, parsed.waveID, parsed.wakePolicy)
-		g.linkStartedThread(approved, child.Id, runID)
+	bound = true
+	g.linkStartedThread(approved, child.Id, runID)
+	execution := threadExecution{reservation: reservation, child: child, run: runID, request: sendReq, permission: g.scopedPermission(parentSessionID, reservation.Wave, sendReq), async: !parsed.Wait, reused: reused, approved: approved != nil}
+	if !parsed.Wait {
+		waveID := reservation.Wave
+		g.asyncWG.Go(func() { g.runChild(g.baseCtx, execution) })
 		nextStep := "Dispatch all remaining independent assignments now. Then link each running thread as [title](solir://thread/<thread_id>) and end your turn. Solir will wake you after completion. Do not poll."
 		return jsonCoordinatorResult(map[string]any{
 			"thread_id": child.GetId(), "wave_id": waveID, "title": child.GetTitle(), "cli": cli, "model": childModel, "effort": childEffort,
@@ -109,168 +111,118 @@ func (g *Gateway) coordDispatchThread(
 			"next_step": nextStep,
 		})
 	}
-	g.setSessionRunStatus(child.GetId(), "running")
-	startedAtMs := time.Now().UTC().UnixMilli()
-	permission := g.childPermission(parentSessionID, sendReq)
-	g.recordThreadSubagentStart(parentSessionID, child, cli, parsed.prompt, startedAtMs, runID, permission.mode)
-	g.dispatchHook(ctx, projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START, cli, map[string]any{
-		"childSessionId": child.GetId(),
-		"title":          child.GetTitle(),
-		"cli":            cli,
-		"model":          childModel,
-		"reused":         reused,
-		"async":          false,
-	})
-	execErr := g.cfg.Loop.Submit(ctx, child.GetId(), func(runCtx context.Context) error {
-		return g.executeAgentTurn(context.WithValue(runCtx, agentRunKey{}, permission), permission.peer, runID, sendReq)
-	})
-	summary := g.collectThreadSummary(ctx, child.GetId(), execErr, false)
-	g.recordThreadSubagentCompletion(parentSessionID, child, cli, parsed.prompt, summary, execErr, startedAtMs)
-	g.dispatchHook(context.WithoutCancel(ctx), projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_STOP, cli, map[string]any{
-		"childSessionId": child.GetId(),
-		"title":          summary.Title,
-		"cli":            cli,
-		"status":         summary.Status,
-		"error":          summary.Error,
-		"async":          false,
-	})
-	return jsonCoordinatorResult(summary)
+	return jsonCoordinatorResult(g.runChild(ctx, execution))
 }
 
-func (g *Gateway) collectThreadSummary(ctx context.Context, threadID string, execErr error, expectChanges bool) threadCompletionSummary {
+type threadExecution struct {
+	reservation             orchestration.Reservation
+	child                   *clefpb.Session
+	run                     string
+	request                 *clefpb.SendPromptRequest
+	permission              agentRun
+	async, reused, approved bool
+}
+
+func (g *Gateway) runChild(ctx context.Context, x threadExecution) orchestration.Summary {
+	r, child, req := x.reservation, x.child, x.request
+	cli, prompt := req.ToolId, req.Prompt
+	started := time.Now().UTC().UnixMilli()
+	g.recordThreadSubagentStart(r.Parent, child, cli, prompt, started, x.run, x.permission.mode)
+	g.dispatchHook(ctx, r.Project, r.Parent, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START, cli, map[string]any{
+		"childSessionId": child.Id, "waveId": r.Wave, "title": child.Title, "cli": cli, "model": req.Model, "async": x.async, "reused": x.reused,
+	})
+	guard := func() error { return g.guardDispatch(r, x.run, req, x.permission) }
+	write := req.WorkspaceMode == "write"
+	execErr := g.runCoordinationTask(ctx, child.Id, func(turn context.Context) error {
+		if err := guard(); err != nil {
+			return err
+		}
+		turn = context.WithValue(withLaunchGuard(turn, guard), agentRunKey{}, x.permission)
+		if write && child.WorkspaceId == "" {
+			return g.executeBatchEdit(turn, x.run, req)
+		}
+		return g.executeAgentTurn(turn, x.permission.peer, x.run, req)
+	})
+	if execErr != nil {
+		execErr = g.finishRejectedDispatch(child.Id, x.run, execErr)
+	}
+	summary := g.collectThreadSummary(ctx, child.Id, x.run, execErr, write)
+	summary.WaveID = r.Wave
+	if x.approved && write {
+		peer := x.permission.peer
+		summary.AfterReview = func(result orchestration.Summary) { g.advanceChildQueue(result, peer) }
+	}
+	activity := g.threadCompletionActivity(r.Parent, child, cli, prompt, summary, execErr, started)
+	g.admissions.CompareAndDelete(child.Id, x.run)
+	err := g.completeAsyncThreadInWave(r.Project, r.Parent, r.Wave, summary, activity)
+	if err != nil {
+		slog.Error("record child completion", "run", x.run, "err", err)
+		summary.NeedsInspection = true
+		summary.Status, summary.Error = runUnknown, "Could not record the result. Inspect this thread before continuing."
+		g.upsertAndPublishSubagent(g.threadCompletionActivity(r.Parent, child, cli, prompt, summary, err, started))
+	}
+	g.dispatchHook(context.WithoutCancel(ctx), r.Project, r.Parent, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_STOP, cli, map[string]any{
+		"childSessionId": child.Id, "waveId": r.Wave, "title": summary.Title, "cli": cli, "status": summary.Status, "error": summary.Error, "async": x.async,
+	})
+	if err == nil && x.approved && !write {
+		g.advanceChildQueue(summary, x.permission.peer)
+	}
+	return summary
+}
+
+func (g *Gateway) finishRejectedDispatch(thread, run string, cause error) error {
+	if g.cfg.Sessions == nil {
+		return cause
+	}
+	latest := g.cfg.Sessions.History(thread).Latest
+	if latest.ID != run || latest.Status != sessionlog.RunAccepted {
+		return cause
+	}
+	return errors.Join(cause, g.appendPhase(thread, run, sessionlog.RunFailed))
+}
+
+func (g *Gateway) collectThreadSummary(ctx context.Context, threadID, runID string, execErr error, expectChanges bool) orchestration.Summary {
 	latest := g.sessionSnapshot(threadID)
-	var title, cli, model, effort, branch, diffSummary string
-	var files []projects.DiffFile
+	var title, cli, model, effort, branch string
+	var diff projects.DiffManifest
 	if latest != nil {
 		title = latest.GetTitle()
 		cli = latest.GetToolId()
 		model = latest.GetModel()
 		effort = latest.GetEffort()
 		branch = latest.GetBranch()
+		if latest.WorkspaceId != "" && expectChanges {
+			diff = g.workspaceDelivery(ctx, latest, runID)
+		}
 		if wt := strings.TrimSpace(latest.GetWorktreePath()); wt != "" {
-			diffSummary, files = projects.CollectWorktreeDiff(ctx, wt, latest.GetBaseCommit())
+			diff = projects.ReadWorktreeDiff(ctx, wt, latest.GetBaseCommit())
 		}
 	}
-	errStr := ""
-	if execErr != nil {
-		errStr = execErr.Error()
-		if g.sessionStatus(threadID) != "failed" {
-			g.setSessionRunStatus(threadID, "failed")
-		}
+	current := g.runSnapshot(threadID)
+	if runID == "" || current.GetRunId() != runID {
+		return orchestration.Summary{ThreadID: threadID, RunID: runID, Title: title, Status: runInterrupted, Error: "Execution was replaced or has no binding", ExpectsChanges: expectChanges, NeedsInspection: current == nil}
 	}
-	status := g.sessionStatus(threadID)
-	if expectChanges && status == sessionlog.RunDone && len(files) == 0 && execErr == nil {
-		status = runBlocked
-		errStr = emptyDelivery
-	}
+	files := diff.Files
+	status, errStr, inspect := orchestration.DeliveryStatus(current, execErr, expectChanges, diff.Complete, len(files) > 0)
 	paths := make([]string, 0, min(len(files), dispatchFileLimit))
 	for _, file := range files[:min(len(files), dispatchFileLimit)] {
 		paths = append(paths, g.scrubber.ScrubString(file.Path))
 	}
 	artifacts, memUpdated := g.snapshotSessionKnowledgeActivity(threadID)
-	return threadCompletionSummary{
-		ThreadID: threadID,
-		Title:    title,
-		CLI:      cli,
-		Model:    model,
-		Effort:   effort,
-		Branch:   branch,
-		Status:   status, ChangedFiles: paths,
-		DiffSummary:       diffSummary,
+	return orchestration.Summary{
+		ThreadID: threadID, RunID: runID, ExpectsChanges: expectChanges, NeedsInspection: inspect,
+		Title:  title,
+		CLI:    cli,
+		Model:  model,
+		Effort: effort,
+		Branch: branch,
+		Status: status, ChangedFiles: paths,
+		DiffSummary:       diff.Summary,
 		ProducedArtifacts: artifacts,
 		MemoryUpdated:     memUpdated,
 		OutputTail:        g.lastSessionOutput(threadID),
-		Error:             errStr,
+		Error:             g.scrubber.ScrubString(errStr),
 	}
-}
-
-func (g *Gateway) launchAsyncThreadTurn(
-	projectID, parentSessionID string,
-	child *clefpb.Session,
-	runID string,
-	sendReq *clefpb.SendPromptRequest,
-	requestedWaveID, requestedWakePolicy string,
-) string {
-	cli, prompt := sendReq.GetToolId(), sendReq.GetPrompt()
-	g.setSessionRunStatus(child.GetId(), "running")
-	startedAtMs := time.Now().UTC().UnixMilli()
-	permission := g.childPermission(parentSessionID, sendReq)
-	g.recordThreadSubagentStart(parentSessionID, child, cli, prompt, startedAtMs, runID, permission.mode)
-	expectChanges := sendReq.GetWorkspaceMode() == "write" && g.dispatchRun(parentSessionID) != ""
-	waveID := g.registerAsyncThreadInWave(projectID, parentSessionID, child.GetId(), requestedWaveID, requestedWakePolicy)
-	g.dispatchHook(g.baseCtx, projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START, cli, map[string]any{
-		"childSessionId": child.GetId(),
-		"waveId":         waveID,
-		"title":          child.GetTitle(),
-		"cli":            cli,
-		"model":          child.GetModel(),
-		"async":          true,
-	})
-
-	g.asyncWG.Go(func() {
-		runCtx := g.baseCtx
-		execErr := g.cfg.Loop.Submit(runCtx, child.GetId(), func(turnCtx context.Context) error {
-			turnCtx = context.WithValue(turnCtx, agentRunKey{}, permission)
-			if expectChanges {
-				return g.executeBatchEdit(turnCtx, runID, sendReq)
-			}
-			return g.executeAgentTurn(turnCtx, nil, runID, sendReq)
-		})
-		summary := g.collectThreadSummary(runCtx, child.GetId(), execErr, expectChanges)
-		summary.WaveID = waveID
-		g.recordThreadSubagentCompletion(parentSessionID, child, cli, prompt, summary, execErr, startedAtMs)
-		g.dispatchHook(context.WithoutCancel(runCtx), projectID, parentSessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_STOP, cli, map[string]any{
-			"childSessionId": child.GetId(),
-			"waveId":         waveID,
-			"title":          summary.Title,
-			"cli":            cli,
-			"status":         summary.Status,
-			"error":          summary.Error,
-			"async":          true,
-		})
-		if runCtx.Err() == nil && parentSessionID != "" {
-			g.publishThreadCompletionNotice(parentSessionID, runID, cli, summary)
-		}
-		claimed := g.admissions.CompareAndDelete(child.Id, runID)
-		if claimed {
-			summary.RunID = runID
-			if expectChanges {
-				summary.followUp = permission.peer
-			}
-		}
-		g.completeAsyncThreadInWave(projectID, parentSessionID, waveID, summary)
-		if claimed && !expectChanges {
-			g.advanceChildQueue(summary, permission.peer)
-		}
-	})
-	return waveID
-}
-
-func (g *Gateway) publishThreadCompletionNotice(parentSessionID, runID, cli string, summary threadCompletionSummary) {
-	detail := fallbackStr(summary.Error, fallbackStr(strings.Join(summary.ChangedFiles, ", "), summary.Status))
-	noticeText := fmt.Sprintf("%s · %s · %s", summary.ThreadID, cli, detail)
-	isErr := summary.Status == sessionlog.RunFailed || (summary.Error != "" && summary.Error != emptyDelivery)
-	scrubbed := g.scrubber.ScrubString(noticeText)
-	blockID := "blk-notice-" + runID
-	if g.cfg.Sessions != nil {
-		payload := map[string]string{"role": "system", "content": scrubbed, "threadId": summary.ThreadID}
-		if isErr {
-			payload["isError"] = "true"
-		}
-		if _, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
-			SessionID: parentSessionID, CLI: cli, Type: "thread.notice",
-			BlockID: blockID, BlockKind: sessionlog.BlockNotice,
-			Payload: payload,
-		}); err != nil {
-			slog.Debug("append thread notice failed", "sessionId", parentSessionID, "err", err)
-		}
-	}
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, parentSessionID, &clefpb.StreamBlock{
-		Id: blockID, SessionId: parentSessionID, Role: clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_SYSTEM,
-		Kind: clefpb.StreamBlockKind_STREAM_BLOCK_KIND_NOTICE, ToolId: cli, Content: scrubbed, Streaming: false,
-		Meta:      &clefpb.StreamBlockMeta{IsError: isErr},
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	})
 }
 
 func (g *Gateway) recordThreadSubagentStart(
@@ -298,73 +250,29 @@ func (g *Gateway) recordThreadSubagentStart(
 	})
 }
 
-func (g *Gateway) recordThreadSubagentCompletion(
-	parentSessionID string,
-	child *clefpb.Session,
-	cli, prompt string,
-	summary threadCompletionSummary,
-	execErr error,
-	startedAtMs int64,
-) {
-	if strings.TrimSpace(parentSessionID) == "" || child == nil {
-		return
-	}
-	status := mapThreadSubagentStatus(summary.Status, execErr)
-	durationMs := max(time.Now().UTC().UnixMilli()-startedAtMs, 1)
-	outputText := g.scrubber.ScrubString(fallbackStr(summary.OutputTail, summary.Error))
-	summaryText := fallbackStr(summary.Error, fallbackStr(strings.Join(summary.ChangedFiles, ", "), summarizePromptTitle(summary.OutputTail)))
-	summaryText = g.scrubber.ScrubString(summaryText)
-	g.upsertAndPublishSubagent(&clefpb.SubagentActivity{
-		Id:              child.GetId(),
-		ParentSessionId: parentSessionID,
-		ChildSessionId:  child.GetId(),
-		Role:            fallbackStr(summary.Title, fallbackStr(child.GetTitle(), "thread")),
-		ToolId:          fallbackStr(cli, child.GetToolId()),
-		Model:           fallbackStr(summary.Model, child.GetModel()),
-		Status:          status,
-		Summary:         summaryText, ChangedFiles: summary.ChangedFiles,
-		Prompt:          g.scrubber.ScrubString(prompt),
-		Output:          outputText,
-		StartedAtUnixMs: startedAtMs,
-		DurationMs:      durationMs,
-		UpdatedAt:       time.Now().UTC().Format(time.RFC3339),
-	})
-}
-
-func mapThreadSubagentStatus(rawStatus string, execErr error) clefpb.SubagentStatus {
-	if errors.Is(execErr, context.Canceled) {
-		return clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED
-	}
-	switch strings.ToLower(strings.TrimSpace(rawStatus)) {
-	case "stopped", "interrupted":
-		return clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED
-	case "failed", "error", "blocked":
-		return clefpb.SubagentStatus_SUBAGENT_STATUS_FAILED
-	case "done", "completed":
-		return clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED
-	default:
-		if execErr != nil {
-			return clefpb.SubagentStatus_SUBAGENT_STATUS_FAILED
-		}
-		return clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED
-	}
-}
-
-func (g *Gateway) recordChildDispatch(child *clefpb.Session, parent, run string, parsed parsedDispatchThread, req *clefpb.SendPromptRequest) error {
-	if !parsed.approved {
-		return g.recordDispatchedUserPrompt(child, run, req.ToolId, req.Prompt)
-	}
+func (g *Gateway) recordChildDispatch(child *clefpb.Session, parent, run string, parsed orchestration.Assignment, req *clefpb.SendPromptRequest) error {
 	if _, busy := g.admissions.LoadOrStore(child.Id, run); busy {
 		return errors.New("thread is being prepared")
 	}
-	err := g.acceptApprovedChild(child, parent, run, parsed, req)
+	var err error
+	if parsed.Approved {
+		err = g.acceptApprovedChild(child, parent, run, parsed, req)
+	} else {
+		event := g.dispatchedPrompt(child, run, req.ToolId, req.Prompt)
+		event.Run = g.acceptedFact(run, req)
+		var receipt *clefpb.SendPromptResponse
+		receipt, _, err = g.recordUserEvent(event)
+		if err == nil && child.WorkspaceId != "" && parsed.UseWorktree {
+			g.recordSessionCheckpoint(persistedCheckpoint{SessionID: child.Id, CheckpointID: run, UserEventSeq: receipt.GetUserEventSeq()})
+		}
+	}
 	if err != nil {
 		g.admissions.CompareAndDelete(child.Id, run)
 	}
 	return err
 }
 
-func (g *Gateway) acceptApprovedChild(child *clefpb.Session, parent, run string, parsed parsedDispatchThread, req *clefpb.SendPromptRequest) error {
+func (g *Gateway) acceptApprovedChild(child *clefpb.Session, parent, run string, parsed orchestration.Assignment, req *clefpb.SendPromptRequest) error {
 	current, err := g.requireProjectThread(child.ProjectId, child.Id)
 	if err != nil {
 		return err
@@ -382,4 +290,41 @@ func (g *Gateway) acceptApprovedChild(child *clefpb.Session, parent, run string,
 	}
 	_, _, err = g.recordUserEvent(event)
 	return err
+}
+
+func (g *Gateway) threadCompletionActivity(
+	parentSessionID string,
+	child *clefpb.Session,
+	cli, prompt string,
+	summary orchestration.Summary,
+	execErr error,
+	startedAtMs int64,
+) *clefpb.SubagentActivity {
+	if strings.TrimSpace(parentSessionID) == "" || child == nil {
+		return nil
+	}
+	if summary.RunID != "" && summary.ThreadID != child.Id {
+		return nil
+	}
+	status := orchestration.SubagentStatus(summary.Status, execErr)
+	durationMs := max(time.Now().UTC().UnixMilli()-startedAtMs, 1)
+	outputText := g.scrubber.ScrubString(fallbackStr(summary.OutputTail, summary.Error))
+	summaryText := fallbackStr(summary.Error, fallbackStr(strings.Join(summary.ChangedFiles, ", "), summarizePromptTitle(summary.OutputTail)))
+	summaryText = g.scrubber.ScrubString(summaryText)
+	return &clefpb.SubagentActivity{
+		Id:              child.GetId(),
+		ParentSessionId: parentSessionID,
+		ChildSessionId:  child.GetId(),
+		Role:            fallbackStr(summary.Title, fallbackStr(child.GetTitle(), "thread")),
+		ToolId:          fallbackStr(cli, child.GetToolId()),
+		Model:           fallbackStr(summary.Model, child.GetModel()),
+		Status:          status,
+		RunId:           summary.RunID, ExpectsChanges: summary.ExpectsChanges, NeedsInspection: summary.NeedsInspection, DeliveryError: g.scrubber.ScrubString(summary.Error),
+		Summary: summaryText, ChangedFiles: summary.ChangedFiles, EmptyDelivery: summary.IsEmptyDelivery(),
+		Prompt:          g.scrubber.ScrubString(prompt),
+		Output:          outputText,
+		StartedAtUnixMs: startedAtMs,
+		DurationMs:      durationMs,
+		UpdatedAt:       time.Now().UTC().Format(time.RFC3339),
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/mcp"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
@@ -22,98 +23,8 @@ func isGeneralChatSession(sess *clefpb.Session) bool {
 		strings.TrimSpace(sess.GetParentSessionId()) == ""
 }
 
-func workspaceManagementToolsList() []mcp.ToolDef {
-	return []mcp.ToolDef{
-		{
-			Name:        "solir_list_employees",
-			Label:       "List Solir Employees",
-			Description: "List all configured Solir digital employees (agent profiles) with their roles, default CLI tools, system prompts, and completed task counts.",
-			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
-		},
-		{
-			Name:        "solir_create_employee",
-			Label:       "Create or Update Solir Employee",
-			Description: "Create a new Solir digital employee (agent profile) or update an existing one when id is provided. Immediately persists and syncs to the Employees UI.",
-			Parameters: map[string]any{
-				"type":     "object",
-				"required": []string{"name"},
-				"properties": map[string]any{
-					"id":              map[string]any{"type": "string", "description": "Optional existing profile ID to update"},
-					"name":            map[string]any{"type": "string", "description": "Display name for the employee"},
-					"role":            map[string]any{"type": "string", "description": "Short role specialty label"},
-					"description":     map[string]any{"type": "string", "description": "Concise summary of responsibilities"},
-					"default_tool_id": map[string]any{"type": "string", "description": "Default CLI engine id (claude, codex, gemini, agy, qwen, grok, dsh, opencode, pi, auto)"},
-					"system_prompt":   map[string]any{"type": "string", "description": "Behavioral instructions injected when chatting with this employee"},
-				},
-			},
-		},
-		{
-			Name:        "solir_delete_employee",
-			Label:       "Delete Solir Employee",
-			Description: "Delete an existing Solir digital employee by profile_id.",
-			Parameters: map[string]any{
-				"type":     "object",
-				"required": []string{"profile_id"},
-				"properties": map[string]any{
-					"profile_id": map[string]any{"type": "string", "description": "Target employee profile ID"},
-				},
-			},
-		},
-		{
-			Name:        "solir_list_automations",
-			Label:       "List Solir Automations",
-			Description: "List all configured Solir automations and available non-archived projects so you can pick an accurate project_id.",
-			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
-		},
-		{
-			Name:        "solir_create_automation",
-			Label:       "Create or Update Solir Automation",
-			Description: "Create a new Solir automation trigger or update an existing one when id is provided. Immediately persists and syncs to the Automation UI.",
-			Parameters: map[string]any{
-				"type":     "object",
-				"required": []string{"name", "prompt"},
-				"properties": map[string]any{
-					"id":         map[string]any{"type": "string", "description": "Optional existing automation ID to update"},
-					"name":       map[string]any{"type": "string", "description": "Short descriptive automation name"},
-					"prompt":     map[string]any{"type": "string", "description": "Task prompt executed when the automation runs"},
-					"project_id": map[string]any{"type": "string", "description": "Optional target project ID (defaults to current project when in a project chat; empty for workspace scope)"},
-					"tool_id":    map[string]any{"type": "string", "description": "CLI engine id (claude, codex, gemini, agy, qwen, grok, dsh, opencode, pi, auto)"},
-					"schedule":   map[string]any{"type": "string", "description": "Trigger cadence such as manual, @hourly, @daily, @weekly, or a cron expression"},
-					"enabled":    map[string]any{"type": "boolean", "description": "Whether the automation is enabled (default true)"},
-				},
-			},
-		},
-		{
-			Name:        "solir_run_automation",
-			Label:       "Run Solir Automation",
-			Description: "Trigger an existing Solir automation immediately in a new sandboxed session.",
-			Parameters: map[string]any{
-				"type":     "object",
-				"required": []string{"automation_id"},
-				"properties": map[string]any{
-					"automation_id": map[string]any{"type": "string", "description": "Target automation ID"},
-				},
-			},
-		},
-	}
-}
-
 func generalChatToolsList() []mcp.ToolDef {
-	return append(workspaceManagementToolsList(), a2uiCoordinatorToolDef())
-}
-
-func isWorkspaceManagementTool(name string) bool {
-	switch name {
-	case "solir_list_employees",
-		"solir_create_employee",
-		"solir_delete_employee",
-		"solir_list_automations",
-		"solir_create_automation",
-		"solir_run_automation":
-		return true
-	default:
-		return false
-	}
+	return append(orchestration.WorkspaceTools(), a2uiCoordinatorToolDef())
 }
 
 func (g *Gateway) executeWorkspaceManagementTool(

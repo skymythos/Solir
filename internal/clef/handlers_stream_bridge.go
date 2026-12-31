@@ -10,12 +10,13 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
+	"github.com/SkyMythos-ai/skybot/internal/clef/rejoin"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
 const (
-	maxInlineStreamBytes    = 48 * 1024
+	maxInlineStreamBytes    = rejoin.MaxInlineStreamBytes
 	inlineTruncationNotice  = "\n... [output truncated for inline display]"
 	defaultFinalAnswerPhase = "final_answer"
 )
@@ -52,7 +53,6 @@ type activeToolStream struct {
 }
 
 type structuredStreamBridge struct {
-	agentMode     string
 	workDir       string
 	readOnly      bool
 	eventMu       sync.Mutex
@@ -207,7 +207,7 @@ func (b *structuredStreamBridge) emitCompaction(ev adapters.CanonicalEvent) {
 	b.mu.Lock()
 	seq := b.nextSeqLocked()
 	b.mu.Unlock()
-	id := fmt.Sprintf("blk-compact-%s-%s", b.runID, sanitizeCodexBlockSuffix(ev.BlockID, seq))
+	id := fmt.Sprintf("blk-compact-%s-%s", b.runID, projection.BlockSuffix(ev.BlockID, seq))
 	blk := b.blockSource(id).Compaction(ev)
 	b.gw.publishCompletedItem(blk, sessionlog.BlockNotice, b.toolID, true)
 	b.gw.dispatchHook(context.WithoutCancel(b.ctx), b.projectID, b.sessionID, clefpb.HookEventKind_HOOK_EVENT_KIND_POST_COMPACT, b.toolID, map[string]any{

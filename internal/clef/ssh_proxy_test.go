@@ -93,7 +93,7 @@ func TestSSHProxyProjectSessionAndPTYRoundTrip(t *testing.T) {
 
 	localGW, _ := newSSHTestGatewayWithProjects(t)
 	defer func() { _ = localGW.Close() }()
-	if _, err := localGW.dialSSHClient(t.Context(), "ssh-box-1", remoteSock); err != nil {
+	if _, err := localGW.sshPeers.Dial(t.Context(), "ssh-box-1", remoteSock, localGW.makeSSHSyncDeltaForwarder("ssh-box-1"), localGW.forwardRemoteSSHPtyChunk); err != nil {
 		t.Fatal(err)
 	}
 
@@ -182,12 +182,78 @@ func TestSSHProxyProjectSessionAndPTYRoundTrip(t *testing.T) {
 		t.Fatalf("ssh pty spawn failed: %v", err)
 	}
 	ptyID := spawnMsg.(*clefpb.PtySpawnResponse).GetSession().GetSessionId()
-	if localGW.sshHostForPTY(ptyID) != "ssh-box-1" {
+	if localGW.sshPeers.PTYHost(ptyID) != "ssh-box-1" {
 		t.Fatalf("expected ssh pty host binding for %q", ptyID)
 	}
 	if _, err := invokePeerOp(t, localGW, desktop, clefpb.ClefOp_CLEF_OP_PTY_KILL, &clefpb.PtyKillRequest{
 		SessionId: ptyID,
 	}); err != nil {
 		t.Fatalf("ssh pty kill failed: %v", err)
+	}
+}
+
+func TestSSHPeerPoolLifecycle(t *testing.T) {
+	remote, _ := newSSHTestGatewayWithProjects(t)
+	t.Cleanup(func() {
+		if err := remote.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	socket, stop := startLocalUDSGatewayServer(t, remote)
+	t.Cleanup(stop)
+	local, _ := newSSHTestGatewayWithProjects(t)
+	t.Cleanup(func() {
+		if err := local.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	peers := &local.sshPeers
+	const host = "fixture"
+	dial := func() error {
+		c, err := peers.Dial(t.Context(), host, socket, local.makeSSHSyncDeltaForwarder(host), local.forwardRemoteSSHPtyChunk)
+		if err == nil && c != peers.Client(host) {
+			t.Error("duplicate connection replaced an active client")
+		}
+		return err
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- dial() }()
+	}
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	first := peers.Client(host)
+	if first == nil {
+		t.Fatal("missing live client")
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if peers.Client(host) != nil {
+		t.Fatal("stale connection retained")
+	}
+	if err := dial(); err != nil {
+		t.Fatal(err)
+	}
+	current := peers.Client(host)
+	if current == nil || current == first {
+		t.Fatal("failed to reopen connection")
+	}
+	peers.RegisterPTY("term", host)
+	if !peers.TerminalsBusy() || peers.PTYHost("term") != host {
+		t.Fatal("missing active terminal")
+	}
+	peers.Close()
+	peers.RegisterPTY("late", host)
+	if peers.TerminalsBusy() || peers.Client(host) != nil || dial() == nil {
+		t.Fatal("closed pool admitted a client or terminal")
+	}
+	select {
+	case <-current.Done():
+	default:
+		t.Fatal("live client survived shutdown")
 	}
 }

@@ -17,6 +17,13 @@ const (
 	maxSessionHistoryTotalChars = 8000
 )
 
+func fallbackStr(v, def string) string {
+	if strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
+	}
+	return def
+}
+
 func appendBuiltinA2UISkillPrompt(existing string) string {
 	const marker = "Solir A2UI v1.0 Interactive Surface Output:"
 	if strings.Contains(existing, marker) {

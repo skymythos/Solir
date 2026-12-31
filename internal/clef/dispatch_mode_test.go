@@ -86,12 +86,16 @@ func TestDispatchModeEmptyEditNeedsReview(t *testing.T) {
 	env := newWaveTestEnv(t)
 	g := env.gw
 	g.setSessionRunStatus(env.mainID, "done")
-	edit := g.collectThreadSummary(t.Context(), env.mainID, nil, true)
-	if edit.Status != "blocked" || edit.Error == "" {
+	if unbound := g.collectThreadSummary(t.Context(), env.mainID, "edit-run", nil, false); unbound.Status == "done" || !unbound.NeedsInspection {
+		t.Fatalf("unbound result: %+v", unbound)
+	}
+	fixtureExecution(t, g, g.sessionSnapshot(env.mainID), "edit-run", "write", "done")
+	edit := g.collectThreadSummary(t.Context(), env.mainID, "edit-run", nil, true)
+	if edit.RunID != "edit-run" || !edit.ExpectsChanges || edit.Status != "blocked" || edit.Error == "" || !edit.NeedsInspection || edit.IsEmptyDelivery() || edit.ExecutionUnknown() {
 		t.Fatalf("missing change accepted: %+v", edit)
 	}
-	research := g.collectThreadSummary(t.Context(), env.mainID, nil, false)
-	if research.Status != "done" || research.Error != "" {
+	research := g.collectThreadSummary(t.Context(), env.mainID, "edit-run", nil, false)
+	if research.RunID != "edit-run" || research.ExpectsChanges || research.Status != "done" || research.Error != "" {
 		t.Fatal(research)
 	}
 }

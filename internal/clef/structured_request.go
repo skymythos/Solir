@@ -15,10 +15,6 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/tools"
 )
 
-func scopeClaudeTools(ctx context.Context, req *clefpb.SendPromptRequest, args []string) []string {
-	return projection.ScopeClaudeTools(req.GetToolId(), req.GetWorkspaceMode(), ctx.Value(batchEditKey{}) == true, args)
-}
-
 func (g *Gateway) turnFiles(req *clefpb.SendPromptRequest) (*sandbox.SandboxLayout, stagedAttachments, error) {
 	layout, err := g.cfg.Policy.Layout()
 	if err != nil {
@@ -73,7 +69,6 @@ func (g *Gateway) prepareTurnRequest(
 	if dirErr != nil {
 		return adapters.TurnRequest{}, dirErr
 	}
-	extraArgs = scopeClaudeTools(ctx, sendReq, extraArgs)
 	model, err := applyMagpieBinding(toolID, binding.RuntimeModel(sendReq.GetModel()), envOverlay, &extraArgs)
 	if err != nil {
 		return adapters.TurnRequest{}, err
@@ -83,7 +78,6 @@ func (g *Gateway) prepareTurnRequest(
 	}
 
 	execGrants := append(threadGrants(ephemeralGrantForTool(toolID, prep.RunDir, envOverlay), attachments.paths), mountedGrants...)
-	permMode := g.currentPermissionMode()
 	turn := adapters.TurnRequest{
 		Prediction:         g.predictionForTurn(ctx, sendReq, entry),
 		SessionID:          sessionID,
@@ -94,7 +88,6 @@ func (g *Gateway) prepareTurnRequest(
 		Model:              model,
 		Effort:             sendReq.GetEffort(),
 		CollaborationMode:  sendReq.GetCollaborationMode(),
-		PermissionMode:     structuredPermissionModeName(permMode),
 		SystemPrompt:       systemPrompt,
 		GeneratedImageHome: fallbackStr(envOverlay["CODEX_HOME"], filepath.Join(layout.ProfileHome(profileID), ".codex")),
 		WorkerIsolationKey: computeCodexWorkerIsolationKey(layout.ProfileHome(profileID), coordCfg, codexWorkerHomeScope(envOverlay), extraArgs, execGrants, g.pluginToolsRevision()),
@@ -103,7 +96,6 @@ func (g *Gateway) prepareTurnRequest(
 		Images:             attachments.images,
 		PathOnlyImage:      attachments.unsupportedImage || (attachments.localImage && g.adapters.Capabilities(toolID).LocalImageInput != adapters.Native),
 		MCPServers:         prep.TypedMCPServers,
-		ApprovalPolicy:     turnApprovalPolicy(permMode, sendReq),
 		ReadOnly:           readOnly,
 		Env:                envOverlay,
 		EnvUnset:           envUnset,
@@ -138,8 +130,9 @@ func (g *Gateway) finishTurnRequest(ctx context.Context, sendReq *clefpb.SendPro
 		return adapters.TurnRequest{}, err
 	}
 	turn.MemoryPreferences = memory
-	g.configureAgentTurn(ctx, sendReq, &turn)
+	permission := g.configureAgentTurn(ctx, sendReq, &turn)
 	projection.ScopeAntigravityWorker(&turn, prep.SettingsPath, prep.MCPPath, prep.RunDir, sendReq.GetWorkspaceMode(), snap)
+	permission.ScopeWorker(&turn)
 	g.ensureNativeScope(sendReq, &turn)
 	if sendReq.GetWorkspaceMode() != proposeMode {
 		g.configureContinuation(sendReq, &turn, snap)
@@ -181,13 +174,6 @@ func structuredPermissionModeName(mode clefpb.PermissionMode) string {
 	default:
 		return "standard"
 	}
-}
-
-func codexApprovalPolicyForMode(mode clefpb.PermissionMode) string {
-	if mode == clefpb.PermissionMode_PERMISSION_MODE_STRICT {
-		return "untrusted"
-	}
-	return "on-request"
 }
 
 func ephemeralGrantForTool(toolID, runDir string, envOverlay map[string]string) string {
@@ -236,24 +222,28 @@ func (g *Gateway) turnContext(req *clefpb.SendPromptRequest) (ComputerUseEndpoin
 	if req.GetWorkspaceMode() == "discuss" {
 		return ep, prompt + "\nAnswer only from the conversation. Do not use tools or access files.", nil, nil, coordRunConfig{}, nil, nil
 	}
-	if req.GetWorkspaceMode() != "" {
-		session := g.sessionSnapshot(sid)
-		decisions, err := g.turnDecisions(req, session)
-		if err != nil {
-			return ep, "", nil, nil, coordRunConfig{}, nil, err
-		}
-		prompt = combinePromptSections(decisions, prompt)
-		if req.GetWorkspaceMode() == "coordinate" {
-			cfg, merged, tools, err := g.mergeCoordinatorForRun(sid, req.GetToolId(), prompt, nil)
-			return ep, merged, tools, env, cfg, nil, err
-		}
-		if g.isProjectMainChatSession(session) {
-			prompt = combinePromptSections("You are the read-only project coordinator. Discuss the current work. Do not start tasks or change the project.", prompt)
-		}
-		return ep, prompt, nil, env, coordRunConfig{}, nil, nil
+	if req.GetWorkspaceMode() == "" {
+		cfg, prompt, mcps, err := g.mergeCoordinatorForRun(sid, req.GetToolId(), appendBuiltinA2UISkillPrompt(prompt), mcps)
+		return ep, prompt, mcps, env, cfg, grants, err
 	}
-	cfg, prompt, mcps, err := g.mergeCoordinatorForRun(sid, req.GetToolId(), appendBuiltinA2UISkillPrompt(prompt), mcps)
-	return ep, prompt, mcps, env, cfg, grants, err
+	session := g.sessionSnapshot(sid)
+	decisions, err := g.turnDecisions(req, session)
+	if err != nil {
+		return ep, "", nil, nil, coordRunConfig{}, nil, err
+	}
+	prompt = combinePromptSections(decisions, prompt)
+	if req.GetWorkspaceMode() == workspaceMode && g.manualWorkspace(session) {
+		return ep, combinePromptSections("Work in the selected directory. Automatic task assignment is disabled.", prompt), nil, env, coordRunConfig{}, nil, nil
+	}
+	if dispatchMode(req.GetWorkspaceMode()) {
+		cfg, merged, tools, err := g.mergeCoordinatorForRun(sid, req.GetToolId(), prompt, nil)
+		return ep, merged, tools, env, cfg, nil, err
+	}
+	if g.isProjectMainChatSession(session) {
+		prompt = combinePromptSections("You are the read-only project coordinator. Discuss the current work. Do not start tasks or change the project.", prompt)
+	}
+	return ep, prompt, nil, env, coordRunConfig{}, nil, nil
+
 }
 
 func (g *Gateway) reviewedChild(session *clefpb.Session) bool {
@@ -269,7 +259,8 @@ func (g *Gateway) turnDecisions(req *clefpb.SendPromptRequest, session *clefpb.S
 	if err != nil || memory.Content == "" {
 		return "", err
 	}
-	return "[Project decisions, context only]\n" + g.scrubber.ScrubString(memory.Content), nil
+	memory.Content = g.scrubber.ScrubString(memory.Content)
+	return "[Project decisions, context only]\n" + memory.DecisionContext(), nil
 }
 
 func (g *Gateway) turnEnvironment(req *clefpb.SendPromptRequest, prep map[string]string, ep ComputerUseEndpoint, mounted map[string]string, coord coordRunConfig) map[string]string {

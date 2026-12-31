@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
@@ -48,7 +49,7 @@ func TestProjectProposalToolsScopedToLiveTurn(t *testing.T) {
 	if _, err := callCoordToolDirect(env.client, cfg.SocketPath, cfg.Token, env.project.Id, env.mainID, dispatchThreadTool, input); err == nil {
 		t.Fatal("suggestion credentials dispatched a thread")
 	}
-	for range maxThreadProposals {
+	for range orchestration.DefaultSuggestions {
 		out := postCoordinatorTool(t, env.client, cfg.SocketPath, cfg.Token, env.project.Id, env.mainID, proposalTool, input)
 		if out["status"] != "proposed" || out["proposal_id"] == "" || out["thread_id"] != nil {
 			t.Fatalf("unexpected receipt %v", out)
@@ -57,7 +58,7 @@ func TestProjectProposalToolsScopedToLiveTurn(t *testing.T) {
 	if _, err := callCoordToolDirect(env.client, cfg.SocketPath, cfg.Token, env.project.Id, env.mainID, proposalTool, input); err == nil {
 		t.Fatal("suggestion limit bypassed")
 	}
-	restored := NewOrchestrationStore()
+	restored := orchestration.New()
 	restored.ImportSubagents(g.orch.ExportSubagents())
 	for _, item := range restored.ListAllSubagents() {
 		if item.Status != clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED || item.RunId != "" || item.Proposal.RequestRunId != "run-suggest" {
@@ -73,7 +74,7 @@ func TestProjectProposalToolsScopedToLiveTurn(t *testing.T) {
 	if _, err := callCoordToolDirect(env.client, cfg.SocketPath, cfg.Token, env.project.Id, env.mainID, proposalTool, input); err == nil {
 		t.Fatal("late proposal accepted")
 	}
-	if len(g.sessionsMeta) != 1 || len(g.orch.ListAllSubagents()) != maxThreadProposals || len(g.activeWaves) != 0 {
+	if len(g.sessionsMeta) != 1 || len(g.orch.ListAllSubagents()) != orchestration.DefaultSuggestions || len(g.ledger.ActiveWaves) != 0 {
 		t.Fatal("suggestion started a worker or a wave")
 	}
 }
@@ -100,7 +101,9 @@ func TestProjectProposalReadOnlyContext(t *testing.T) {
 	if ep.SocketPath != "" || len(grants)+len(extra) != 0 || len(tools) != 1 || tools["solir-coordinator"] == nil {
 		t.Fatal("unexpected integration enabled")
 	}
-	if !slices.Equal(scopeClaudeTools(t.Context(), in, nil), []string{"--tools", "Read,Glob,Grep"}) {
+	turn := adapters.TurnRequest{ToolID: in.ToolId}
+	g.configureAgentTurn(t.Context(), in, &turn)
+	if !slices.Equal(turn.ExtraArgs, []string{"--tools", "Read,Glob,Grep"}) {
 		t.Fatal("unexpected built-in tools enabled")
 	}
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://unix/tools", nil)
@@ -173,7 +176,7 @@ func TestProjectProposalReviewedHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.batchReviewRequest(startTestThreads(env, ids[0]), []*clefpb.SubagentActivity{g.orch.proposal(ids[0])}); err == nil {
+	if _, err := g.batchReviewRequest(startTestThreads(env, ids[0]), []*clefpb.SubagentActivity{g.orch.Proposal(ids[0])}); err == nil {
 		t.Fatal("old request crossed a reviewed handoff")
 	}
 	defer g.beginSessionRun(env.mainID, "reviewed")()
@@ -275,11 +278,11 @@ func TestProjectProposalInterruptedRequest(t *testing.T) {
 }
 
 func TestProjectProposalClaimCompetition(t *testing.T) {
-	store := NewOrchestrationStore()
-	first, err := store.addProposal(&clefpb.SubagentActivity{
+	store := orchestration.New()
+	first, err := store.AddProposal(&clefpb.SubagentActivity{
 		Id: "suggestion", ParentSessionId: "parent", RunId: "original", Role: "Title", Prompt: "Assignment",
 		Status: clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING, Proposal: &clefpb.ThreadProposal{RequestRunId: "original"},
-	})
+	}, orchestration.DefaultSuggestions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +292,7 @@ func TestProjectProposalClaimCompetition(t *testing.T) {
 		item := proto.CloneOf(first)
 		go func() {
 			<-ready
-			results <- store.claimProposals(run, []*clefpb.SubagentActivity{item})
+			results <- store.CommitActivities(orchestration.StartProposals(run, []*clefpb.SubagentActivity{item}), store.ExportSubagents(), func() error { return nil })
 		}()
 	}
 	close(ready)

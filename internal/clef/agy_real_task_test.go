@@ -290,6 +290,8 @@ func TestAgyRealCodingTaskThroughGatewayWorktreeAndProtectedOriginal(t *testing.
 		}
 	}()
 
+	useLiveAgyProfile(t, gw, userHome)
+
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -303,9 +305,10 @@ func TestAgyRealCodingTaskThroughGatewayWorktreeAndProtectedOriginal(t *testing.
 	defer cleanup()
 
 	proj := createAgyTestProject(t, clientConn, repoDir)
-	sess := prepareTestThread(t, gw, clientConn, proj.GetId(), "agy")
+	sess := prepareLiveAgyThread(t, gw, clientConn, proj.GetId())
 
 	prompt := "Fix all bugs in ledger.py so that `python3 -m unittest -v` passes completely. Keep edits minimal and strictly in ledger.py."
+	t.Logf("live ledger worktree %s", sess.GetWorktreePath())
 	metrics := runAgyTurnViaGateway(t, clientConn, sess.GetId(), prompt, "agy-live-1", pubHex, priv, 3*time.Minute)
 	if metrics.lastEvent == nil || metrics.lastEvent.GetError() != "" {
 		t.Fatalf("live agy turn failed: metrics=%+v err=%q", metrics, metrics.lastEvent.GetError())
@@ -384,4 +387,139 @@ func runAgyTurnViaGateway(
 		t.Fatalf("timed out waiting for agy turn %s", idemKey)
 		return metrics
 	}
+}
+
+func useLiveAgyProfile(t *testing.T, g *Gateway, userHome string) {
+	t.Helper()
+	if os.Getenv("SOLIR_LIVE_AGY_DEFAULT_PROFILE") == "1" {
+		root := sandbox.DefaultSandboxRoot(userHome)
+		if _, err := os.Stat(filepath.Join(root, "profiles", "default")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := g.cfg.Policy.MoveRoot(root); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if binary := os.Getenv("SOLIR_AGY_BIN"); binary != "" {
+		if err := g.cfg.Tools.SetCustomPath("agy", binary); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func prepareLiveAgyThread(t *testing.T, g *Gateway, conn net.Conn, project string) *clefpb.Session {
+	t.Helper()
+	thread := prepareTestThread(t, g, conn, project, "agy")
+	layout, err := g.cfg.Policy.Layout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := g.threadWorkspacePath(thread)
+	if err != nil || dir != thread.WorktreePath {
+		t.Fatalf("unexpected live workspace %q: %v", dir, err)
+	}
+	t.Cleanup(func() {
+		if err := layout.RemoveSession(thread.Id); err != nil {
+			t.Error(err)
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+		if err := os.Remove(filepath.Dir(dir)); err != nil && !os.IsNotExist(err) {
+			t.Error(err)
+		}
+	})
+	return thread
+}
+
+func TestAgyRealCommandPermissions(t *testing.T) {
+	if os.Getenv("SOLIR_LIVE_AGY_PERMISSIONS") != "1" {
+		t.Skip("live ACP disabled")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := initLiveTestGitRepo(t)
+	g := openRealCodexGateway(t, t.TempDir(), home)
+	defer func() {
+		if err := g.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	useLiveAgyProfile(t, g, home)
+	peer, key := approvalDesktop(t)
+	conn, closePipe := startPeerPipe(t, g, peer)
+	defer closePipe()
+	project := createAgyTestProject(t, conn, repo)
+	thread := prepareLiveAgyThread(t, g, conn, project.Id)
+	t.Logf("temporary worktree %s", thread.WorktreePath)
+	if err := os.WriteFile(filepath.Join(thread.WorktreePath, "Makefile"), []byte("docs-check:\n\t@echo checked >> proof.txt\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for i, mode := range []string{auth.AgentAuto, auth.AgentFull} {
+		h := &securityApprovalHarness{conn: conn, pubHex: peer.DevicePubKeyHex, priv: key, scope: clefpb.GrantScope_GRANT_SCOPE_ONCE}
+		change := &clefpb.AgentPermissionChange{SessionId: thread.Id, ToolId: "agy", Revision: g.guardianSnapshot().Revision, Mode: mode, ConfirmFull: mode == auth.AgentFull}
+		callGatewayTestRPC(t, conn, "select-"+mode, clefpb.ClefOp_CLEF_OP_GUARDIAN_SET_POLICY, &clefpb.GuardianPolicy{Change: change}, &clefpb.GuardianPolicy{})
+		req := &clefpb.SendPromptRequest{SessionId: thread.Id, ToolId: "agy", WorkspaceMode: "write", Model: "auto", Prompt: "Run the exact command make docs-check once in the current working directory using run_command. Do not use any other tools or commands. Report its exit status and stop."}
+		if err := conn.SetDeadline(time.Now().Add(110 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		res := callKeyedRPC(t, conn, "send-"+mode, "live-"+mode, clefpb.ClefOp_CLEF_OP_SESSION_SEND, req)
+		if !res.Ok {
+			t.Fatal(res.GetError())
+		}
+		var sent clefpb.SendPromptResponse
+		if err := proto.Unmarshal(res.Payload, &sent); err != nil {
+			t.Fatal(err)
+		}
+		waitLiveAgyCommand(t, h, thread, sent.GetRunId(), mode)
+		assertCommandProof(t, repo, 0)
+		assertCommandProof(t, thread.WorktreePath, i+1)
+		checkTreeApprovals(t, h, mode, sent.RunId)
+		commandScenario{mode: mode}.assertCommandReceipt(t, g.guardian, thread, i+1)
+		t.Logf("%s approvals=%d, protected original verified", mode, h.requestCount())
+	}
+	assertBlockedMerge(t, conn, thread.Id)
+}
+
+func waitLiveAgyCommand(t *testing.T, h *securityApprovalHarness, thread *clefpb.Session, runID, mode string) {
+	t.Helper()
+	metrics := &claudeE2EMetrics{}
+	for metrics.lastEvent == nil {
+		kind, data, err := bus.DecodeFrame(h.conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch kind {
+		case bus.FrameKindRPCReq:
+			var rpc clefpb.RpcRequest
+			var req clefpb.ApprovalRequest
+			if proto.Unmarshal(data, &rpc) != nil || rpc.Op != clefpb.ClefOp_CLEF_OP_APPROVAL_REQUEST || proto.Unmarshal(rpc.Payload, &req) != nil {
+				t.Fatalf("unexpected request %v", rpc.Op)
+			}
+			t.Logf("approval %q", req.TargetResource)
+			if req.GetKind() != clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION || req.SessionId != thread.Id || req.RunId != runID {
+				t.Fatal("approval escaped the command scope")
+			}
+			if req.TargetResource != treeCommand || mode != auth.AgentAuto || h.requestCount() != 0 {
+				t.Fatal("unexpected approval")
+			}
+			assertCommandProof(t, thread.WorktreePath, 0)
+			h.handleApprovalRPC(data)
+		case bus.FrameKindSyncDelta:
+			var delta clefpb.SyncDelta
+			if err := proto.Unmarshal(data, &delta); err != nil {
+				t.Fatal(err)
+			}
+			metrics.recordDelta(&delta)
+		}
+	}
+	if metrics.lastEvent.GetRunId() != runID || metrics.lastEvent.GetSessionId() != thread.Id || metrics.lastEvent.GetToolId() != "agy" {
+		t.Fatal("incorrect command completion")
+	}
+	if metrics.lastEvent.GetError() != "" {
+		t.Fatal(metrics.lastEvent.GetError())
+	}
+	t.Logf("result %s, %d text chunks", metrics.lastEvent.GetStatus(), metrics.textChunks)
 }

@@ -2,16 +2,18 @@ package clef
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
@@ -69,57 +71,40 @@ func (g *Gateway) opProjectCreate(ctx context.Context, conn *peerConn, req *clef
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
+	isLocal := conn != nil && isLocalIPCTransport(conn.peer.Transport)
+	if err := projection.ParseProjectOptions(&in, isLocal); err != nil {
+		return nil, err
+	}
 	if in.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_SSH {
 		return g.createSSHProject(ctx, conn, &in)
 	}
-	isLocal := conn != nil && isLocalIPCTransport(conn.peer.Transport)
 	dirs, err := g.verifiedProjectRoots(ctx, &in, isLocal)
 	if err != nil {
 		return nil, err
 	}
-	cleanDir := dirs[0]
-	isGit, branch := projects.InspectRepo(ctx, cleanDir)
-	var baseCommit string
-	if isGit {
-		baseCommit = projects.ResolveGitHead(ctx, cleanDir)
-	}
-	id := fmt.Sprintf("proj-%d", time.Now().UTC().UnixNano())
-	name := strings.TrimSpace(in.GetName())
-	if name == "" {
-		name = filepath.Base(cleanDir)
-	}
-	coordTool := fallbackStr(in.GetCoordinatorTool(), "claude")
-	nowStr := time.Now().UTC().Format(time.RFC3339)
-	mainSess := &clefpb.Session{
-		Id:               fmt.Sprintf("sess-%d", time.Now().UTC().UnixNano()+1),
-		Title:            name,
-		ProjectId:        id,
-		Branch:           branch,
-		BaseCommit:       baseCommit,
-		WorktreeMode:     "direct",
-		SandboxProfileId: "default",
-		ToolId:           coordTool,
-		PermissionMode:   g.currentPermissionMode(),
-		UpdatedAt:        nowStr,
-	}
-	pbProj := &clefpb.Project{
-		Id: id, Name: name, Dir: cleanDir, Dirs: dirs,
-		Branch: branch, CoordinatorTool: coordTool,
-		IsGitRepo: isGit, MainSessionId: mainSess.GetId(),
-	}
+	isGit, branch, head := projects.OpeningRevision(ctx, dirs[0], in.ManagedWorkspace)
+	pbProj, mainSess := projection.ProjectPair(&in, dirs, g.currentPermissionMode(), isGit, branch, head)
+	id := pbProj.Id
 	if in.GetInspectOnly() {
 		pbProj.Id = ""
 		pbProj.MainSessionId = ""
 		return pbProj, nil
 	}
-	g.stateMu.Lock()
-	for _, existing := range g.projectsMeta {
-		if existing.GetDir() == cleanDir && existing.GetExecutionEnv() != clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_REMOTE {
-			found := proto.CloneOf(existing)
-			g.stateMu.Unlock()
-			return found, nil
+	g.createMu.Lock()
+	defer g.createMu.Unlock()
+	g.stateMu.RLock()
+	found := projection.ExistingProject(g.projectsMeta, pbProj.Dir)
+	g.stateMu.RUnlock()
+	if found != nil {
+		if in.InitialGoal != "" {
+			return nil, fmt.Errorf("project already exists, edit its instructions in project settings")
 		}
+		return found, nil
 	}
+	if err := g.projects.InitializeGoal(id, pbProj.Dir, in.InitialGoal, in.ManagedWorkspace); err != nil {
+		return nil, err
+	}
+	g.stateMu.Lock()
 	g.projectsMeta[id] = pbProj
 	g.sessionsMeta[mainSess.GetId()] = mainSess
 	g.stateMu.Unlock()
@@ -145,31 +130,6 @@ func (g *Gateway) verifyRemoteProjectDirsAllowed(dirs []string) error {
 		}
 	}
 	return nil
-}
-
-func (g *Gateway) cleanValidatedProjectDirs(primary string, extra []string) ([]string, error) {
-	candidates := append([]string{primary}, extra...)
-	seen := make(map[string]struct{}, len(candidates))
-	var out []string
-	for _, raw := range candidates {
-		trimmed := strings.TrimSpace(raw)
-		if trimmed == "" {
-			continue
-		}
-		clean := filepath.Clean(trimmed)
-		if _, dup := seen[clean]; dup {
-			continue
-		}
-		if err := sandbox.ValidateGrantPath(clean, g.cfg.UserHome); err != nil {
-			return nil, err
-		}
-		seen[clean] = struct{}{}
-		out = append(out, clean)
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("at least one directory is required")
-	}
-	return out, nil
 }
 
 func (g *Gateway) grantProjectDirPaths(conn *peerConn, projectID string, dirs []string) {
@@ -345,6 +305,8 @@ func (g *Gateway) opSettingsSetPermissionMode(_ context.Context, _ *peerConn, re
 		return nil, err
 	}
 	if in.GetMode() != clefpb.PermissionMode_PERMISSION_MODE_UNSPECIFIED {
+		g.launchMu.Lock()
+		defer g.launchMu.Unlock()
 		g.stateMu.Lock()
 		g.permissionMode = in.GetMode()
 		g.stateMu.Unlock()
@@ -353,8 +315,36 @@ func (g *Gateway) opSettingsSetPermissionMode(_ context.Context, _ *peerConn, re
 	return &clefpb.SetPermissionModeRequest{Mode: g.currentPermissionMode()}, nil
 }
 
+func privateProjectRoot(ctx context.Context, home, userHome string) ([]string, error) {
+	if !filepath.IsAbs(home) {
+		return nil, errors.New("local storage unavailable")
+	}
+	if err := sandbox.ValidateGrantPath(filepath.Join(home, "workspace"), userHome); err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp(home, "workspace-")
+	if err != nil {
+		return nil, err
+	}
+	if err := sandbox.ValidateGrantPath(dir, userHome); err != nil {
+		return nil, errors.Join(err, os.Remove(dir))
+	}
+	canonical, err := projects.SourceRoot(ctx, dir)
+	if err != nil {
+		return nil, errors.Join(err, os.Remove(dir))
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil || canonical != resolved {
+		return nil, errors.Join(errors.New("private workspace cannot inherit a repository"), err, os.Remove(dir))
+	}
+	return []string{canonical}, nil
+}
+
 func (g *Gateway) verifiedProjectRoots(ctx context.Context, in *clefpb.CreateProjectRequest, isLocal bool) ([]string, error) {
-	dirs, err := g.cleanValidatedProjectDirs(in.GetDir(), in.GetDirs())
+	if in.ManagedWorkspace {
+		return privateProjectRoot(ctx, g.cfg.SolirHome, g.cfg.UserHome)
+	}
+	dirs, err := projection.CleanDirectories(in.GetDir(), in.GetDirs(), g.cfg.UserHome)
 	if err != nil {
 		return nil, err
 	}

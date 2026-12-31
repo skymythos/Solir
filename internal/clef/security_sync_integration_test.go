@@ -13,6 +13,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/rejoin"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
@@ -135,8 +136,8 @@ func TestRemoteIrohPeerDeniedOnAllMaasOpsAndCannotEscalateProjectGrant(t *testin
 		clefpb.ClefOp_CLEF_OP_MAAS_SET_CLI_ROUTING,
 	}
 	for _, op := range maasOps {
-		tier, ok := opTrustTiers[op]
-		if !ok || tier != TrustLocalHostOnly {
+		tier, ok := rejoin.RequiredTrust(op)
+		if !ok || tier != rejoin.TrustLocalHostOnly {
 			t.Fatalf("expected %s to be TrustLocalHostOnly, got ok=%v tier=%v", op, ok, tier)
 		}
 		res := callPipeRPC(t, remoteConn, "remote-"+op.String(), op, nil)

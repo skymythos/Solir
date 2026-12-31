@@ -16,7 +16,7 @@ func openTestGuardian(t *testing.T) (string, *TrustAuthority, *Guardian) {
 	if err != nil {
 		t.Fatalf("OpenTrustAuthority: %v", err)
 	}
-	guardian, err := OpenGuardian(home, trust)
+	guardian, err := OpenGuardian(home, trust, testRuntimes())
 	if err != nil {
 		t.Fatalf("OpenGuardian: %v", err)
 	}
@@ -349,7 +349,7 @@ func TestGuardianPolicyControlsLowRiskWorkspaceActions(t *testing.T) {
 		t.Fatalf("expected 0600 permissions on guardian_policy.json, got %o", info.Mode().Perm())
 	}
 
-	reopened, err := OpenGuardian(home, trust)
+	reopened, err := OpenGuardian(home, trust, testRuntimes())
 	if err != nil {
 		t.Fatalf("reopen Guardian: %v", err)
 	}
@@ -408,7 +408,7 @@ func TestGuardianReceiptPersistenceVerificationAndTamperDetection(t *testing.T) 
 		t.Fatalf("expected 0600 permissions on audit_receipts.jsonl, got %o", info.Mode().Perm())
 	}
 
-	reopened, err := OpenGuardian(home, trust)
+	reopened, err := OpenGuardian(home, trust, testRuntimes())
 	if err != nil {
 		t.Fatalf("reopen Guardian: %v", err)
 	}
@@ -458,7 +458,7 @@ func TestGuardianReceiptPersistenceVerificationAndTamperDetection(t *testing.T) 
 	if err != nil {
 		t.Fatalf("OpenTrustAuthority other: %v", err)
 	}
-	otherGuardian, err := OpenGuardian(t.TempDir(), otherTrust)
+	otherGuardian, err := OpenGuardian(t.TempDir(), otherTrust, testRuntimes())
 	if err != nil {
 		t.Fatalf("OpenGuardian other: %v", err)
 	}
@@ -490,7 +490,7 @@ func TestGuardianRefusesTamperedReceiptOnReopen(t *testing.T) {
 	if err := os.WriteFile(guardian.receiptsPath, []byte(forged), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := OpenGuardian(home, trust); err == nil || !strings.Contains(err.Error(), "invalid audit receipt signature") {
+	if _, err := OpenGuardian(home, trust, testRuntimes()); err == nil || !strings.Contains(err.Error(), "invalid audit receipt signature") {
 		t.Fatalf("expected the tampered audit record to block loading, got %v", err)
 	}
 }
@@ -533,7 +533,7 @@ func TestGuardianHumanOverrideSingleUseAcrossReopen(t *testing.T) {
 		t.Fatal("expected overriding unknown receipt ID to fail")
 	}
 
-	reopened, err := OpenGuardian(home, trust)
+	reopened, err := OpenGuardian(home, trust, testRuntimes())
 	if err != nil {
 		t.Fatalf("reopen Guardian: %v", err)
 	}
@@ -596,15 +596,15 @@ func TestGuardianRingBufferCapAndConcurrency(t *testing.T) {
 }
 
 func TestDelegatedDispatchRedlines(t *testing.T) {
-	local := GuardianActionInput{Transport: "unix-socket", ActionKind: "execute", DelegatedDispatch: true}
+	local := GuardianActionInput{Transport: "unix-socket", ActionKind: "execute", Runtime: testRuntimeDecision(true)}
 	if _, decision, _, _ := classifyGuardianAction(local, GuardianPolicy{}); decision != GuardianAllowLowRisk {
 		t.Fatal("explicit local dispatch not honored")
 	}
 	for _, in := range []GuardianActionInput{
 		{ActionKind: "execute", Transport: "unix-socket"},
-		{ActionKind: "execute", Transport: "paired_p2p", DelegatedDispatch: true},
-		{ActionKind: "execute", Transport: "unix-socket", DelegatedDispatch: true, Destructive: true},
-		{ActionKind: "network_egress", Transport: "unix-socket", DelegatedDispatch: true},
+		{ActionKind: "execute", Transport: "paired_p2p", Runtime: testRuntimeDecision(true)},
+		{ActionKind: "execute", Transport: "unix-socket", Runtime: testRuntimeDecision(true), Destructive: true},
+		{ActionKind: "network_egress", Transport: "unix-socket", Runtime: testRuntimeDecision(true)},
 	} {
 		if _, decision, _, _ := classifyGuardianAction(in, GuardianPolicy{}); decision != GuardianEscalateHuman {
 			t.Fatal("invalid delegation")

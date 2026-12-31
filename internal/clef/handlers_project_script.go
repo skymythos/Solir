@@ -20,7 +20,7 @@ const (
 	projectScriptMaxOutputBytes = 256 * 1024
 )
 
-func (g *Gateway) opProjectConfigGet(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opProjectConfigGet(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.ProjectConfigGetRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
@@ -46,6 +46,8 @@ func (g *Gateway) opProjectConfigGet(_ context.Context, _ *peerConn, req *clefpb
 	return &clefpb.ProjectConfigResponse{
 		ProjectId:          pid,
 		ConfigPath:         cfg.ConfigPath,
+		VerifiedCommit:     g.currentVerifiedCommit(ctx, conn, pid, dir, in.VerificationRunId),
+		VerificationRunId:  in.VerificationRunId,
 		Found:              true,
 		SetupScripts:       g.projectScriptsToPB(pid, cfg.ConfigPath, cfg.SetupScripts),
 		ArchiveScripts:     g.projectScriptsToPB(pid, cfg.ConfigPath, cfg.ArchiveScripts),

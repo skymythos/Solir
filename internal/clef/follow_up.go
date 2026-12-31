@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
@@ -72,7 +73,7 @@ func (g *Gateway) queueDestination(sess *clefpb.Session, prev sessionlog.RunFact
 		return false
 	}
 	switch prev.Mode {
-	case "coordinate", startThreadsMode:
+	case workspaceMode, "coordinate", startThreadsMode:
 		return false
 	case proposeMode:
 		return g.localCoordinator(sess) && prev.ID == f.RunId && prev.Epoch == sess.Epoch && !prev.Restored && prev.Role == sess.AgentProfileId && prev.Receiver == g.receiver(&clefpb.SendPromptRequest{SessionId: sess.Id, ToolId: f.ToolId})
@@ -146,24 +147,8 @@ func (g *Gateway) sendQueueTurn(ctx context.Context, conn *peerConn, item *clefp
 }
 
 func (g *Gateway) completeQueueItem(item *clefpb.QueuedMessage, after, next string) {
-	s := g.orch
-	s.mu.Lock()
+	snapshot := g.orch.CompleteQueueItem(item, after, next)
 	sid := item.SessionId
-	queue := s.queues[sid]
-	kept := queue[:0]
-	for _, q := range queue {
-		if q.Id == item.Id {
-			continue
-		}
-		if after != "" && q.FollowUp.GetRunId() == after && !q.Uncertain {
-			q.FollowUp.RunId = next
-		}
-		kept = append(kept, q)
-	}
-	reindexQueue(kept)
-	s.queues[sid] = kept
-	snapshot := cloneQueuedList(kept)
-	s.mu.Unlock()
 	g.savePersistedState()
 	g.publishQueue(sid, snapshot)
 }
@@ -223,20 +208,11 @@ func (g *Gateway) canSteerQueued(sess *clefpb.Session, item *clefpb.QueuedMessag
 }
 
 func (g *Gateway) queuedMessage(sid, id, prompt string) *clefpb.QueuedMessage {
-	item := findQueued(g.orch.ListQueue(sid), id)
+	item := orchestration.FindQueued(g.orch.ListQueue(sid), id)
 	if item == nil || item.SessionId != sid || item.Prompt != prompt {
 		return nil
 	}
 	return item
-}
-
-func findQueued(items []*clefpb.QueuedMessage, id string) *clefpb.QueuedMessage {
-	for _, item := range items {
-		if item != nil && item.Id == id {
-			return item
-		}
-	}
-	return nil
 }
 
 func (g *Gateway) deliverSteer(sess *clefpb.Session, item *clefpb.QueuedMessage, in *clefpb.SessionSteerRequest) (*clefpb.SessionSteerResponse, error) {
@@ -320,17 +296,10 @@ func (g *Gateway) submitSteer(sess *clefpb.Session, run *clefpb.TurnEvent, item 
 }
 
 func (g *Gateway) setSteerPending(item *clefpb.QueuedMessage, pending bool) error {
-	s := g.orch
-	s.mu.Lock()
-	queue := s.queues[item.SessionId]
-	claimed := findQueued(queue, item.Id)
-	if claimed == nil {
-		s.mu.Unlock()
-		return errors.New("follow-up no longer available")
+	snapshot, err := g.orch.SetSteerPending(item, pending)
+	if err != nil {
+		return err
 	}
-	claimed.Uncertain = pending
-	snapshot := cloneQueuedList(queue)
-	s.mu.Unlock()
 	if err := g.writePersistedState(); err != nil {
 		g.publishQueue(item.SessionId, snapshot)
 		return err
@@ -342,7 +311,7 @@ func (g *Gateway) setSteerPending(item *clefpb.QueuedMessage, pending bool) erro
 }
 
 func (g *Gateway) legacySteer(sid, prompt string) (*clefpb.SessionSteerResponse, error) {
-	if g.cfg.Sessions != nil && slices.Contains([]string{proposeMode, startThreadsMode, "coordinate"}, g.cfg.Sessions.History(sid).Latest.Mode) {
+	if g.cfg.Sessions != nil && slices.Contains([]string{proposeMode, startThreadsMode, workspaceMode, "coordinate"}, g.cfg.Sessions.History(sid).Latest.Mode) {
 		return nil, errors.New("project follow-ups require a new turn")
 	}
 	if g.adapters != nil {
@@ -361,13 +330,15 @@ func (g *Gateway) legacySteer(sid, prompt string) (*clefpb.SessionSteerResponse,
 	return &clefpb.SessionSteerResponse{QueuedInstead: true, QueueItemId: resp.Items[len(resp.Items)-1].Id}, nil
 }
 
-func (g *Gateway) advanceReviewedThreads(wakeup persistedPendingWakeup) {
+func (g *Gateway) advanceReviewedThreads(wakeup orchestration.Wake) {
 	for _, item := range wakeup.Summaries {
-		g.advanceChildQueue(item, item.followUp)
+		if item.AfterReview != nil {
+			item.AfterReview(item)
+		}
 	}
 }
 
-func (g *Gateway) advanceChildQueue(summary threadCompletionSummary, conn *peerConn) {
+func (g *Gateway) advanceChildQueue(summary orchestration.Summary, conn *peerConn) {
 	if conn == nil || summary.Status != sessionlog.RunDone || g.baseCtx.Err() != nil {
 		return
 	}
@@ -375,4 +346,101 @@ func (g *Gateway) advanceChildQueue(summary threadCompletionSummary, conn *peerC
 	if err := g.advanceQueue(g.baseCtx, conn, summary.ThreadID, summary.RunID); err != nil {
 		slog.Warn("thread follow-up paused", "runId", summary.RunID, "err", err)
 	}
+}
+
+func (g *Gateway) lockQueueTransfer(from, to string) func() {
+	a, b := crc32.ChecksumIEEE([]byte(from))%64, crc32.ChecksumIEEE([]byte(to))%64
+	if a == b {
+		return g.lockQueue(from)
+	}
+	lo, hi := &g.followUps[min(a, b)], &g.followUps[max(a, b)]
+	lo.Lock()
+	hi.Lock()
+	return func() { hi.Unlock(); lo.Unlock() }
+}
+
+func (g *Gateway) sideQueueItem(parent, child *clefpb.Session, in *clefpb.ForkSessionRequest) (*clefpb.QueuedMessage, error) {
+	if !child.SideChat || g.orch == nil || g.cfg.Sessions == nil || !isSingleSafeSegment(in.QueueItemId) {
+		return nil, historyChanged()
+	}
+	item := g.queuedMessage(parent.Id, in.QueueItemId, in.QueuePrompt)
+	if item == nil || item.Uncertain || item.FollowUp.GetRunId() != in.QueueRunId {
+		return nil, historyChanged()
+	}
+	if _, done := g.cfg.Sessions.RecordedEvent(parent.Id, "queue-"+item.Id); done {
+		return nil, historyChanged()
+	}
+	if item.FollowUp != nil && !g.sameDestination(parent, g.cfg.Sessions.History(parent.Id).Latest, item.FollowUp) {
+		return nil, historyChanged()
+	}
+	return g.copyQueuedItem(item, parent, child)
+}
+
+func (g *Gateway) copyQueuedItem(item *clefpb.QueuedMessage, parent, child *clefpb.Session) (*clefpb.QueuedMessage, error) {
+	for i, ref := range item.Attachments {
+		copied, err := g.copyForkAttachment(parent.Id, child.Id, ref)
+		if err != nil {
+			return nil, err
+		}
+		item.Attachments[i] = copied
+	}
+	item.Position = 0
+	item.SessionId = child.Id
+	if item.FollowUp != nil {
+		item.FollowUp.RunId = ""
+		item.FollowUp.WorkspaceMode = sideMode(child)
+	}
+	return item, nil
+}
+
+func sideMode(s *clefpb.Session) string {
+	if s.ProjectId == "" {
+		return "discuss"
+	}
+	return "read"
+}
+
+func (g *Gateway) prepareQueuedBranch(ctx context.Context, parent, child *clefpb.Session, in *clefpb.ForkSessionRequest) error {
+	defer g.lockQueueTransfer(parent.Id, child.Id)()
+	item, err := g.sideQueueItem(parent, child, in)
+	if err != nil {
+		return err
+	}
+	if err := g.prepareBranch(ctx, parent, child, in); err != nil {
+		return err
+	}
+	if err := g.moveToChild(parent.Id, item); err != nil {
+		g.stateMu.Lock()
+		delete(g.sessionsMeta, child.Id)
+		g.stateMu.Unlock()
+		return err
+	}
+	return nil
+}
+
+func (g *Gateway) moveToChild(sid string, item *clefpb.QueuedMessage) error {
+	retained, err := g.orch.TransferQueued(sid, item, g.writePersistedState)
+	if err != nil {
+		return err
+	}
+	g.publishQueue(sid, retained)
+	g.publishQueue(item.SessionId, []*clefpb.QueuedMessage{item})
+	return nil
+}
+
+func (g *Gateway) validQueuedTarget(sess *clefpb.Session, item *clefpb.QueuedMessage) bool {
+	f := item.FollowUp
+	if f == nil {
+		return true
+	}
+	if sess.SideChat && f.RunId == "" {
+		return f.ToolId == sess.ToolId && f.WorkspaceMode == sideMode(sess) && f.GetAgentProfileId() == sess.AgentProfileId
+	}
+	if g.cfg.Sessions == nil {
+		return false
+	}
+	if f.WorkspaceMode == proposeMode && (item.Uncertain || item.Position != 0 || !g.validRuntimeOptions(item.Model, item.Effort)) {
+		return false
+	}
+	return g.queueDestination(sess, g.cfg.Sessions.History(sess.Id).Latest, f)
 }

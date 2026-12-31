@@ -63,27 +63,6 @@ func (d *DomainGates) release(key string, gate *domainGate) {
 	}
 }
 
-func IsCodexBackgroundAssetHost(rawHost string) bool {
-	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(rawHost)), ".")
-	region, ok := strings.CutPrefix(host, "sdmntpr")
-	if !ok {
-		return false
-	}
-	region, ok = strings.CutSuffix(region, ".oaiusercontent.com")
-	if !ok || region == "" || strings.Contains(region, ".") {
-		return false
-	}
-	for i := range len(region) {
-		ch := region[i]
-		isLower := ch >= 'a' && ch <= 'z'
-		isDigit := ch >= '0' && ch <= '9'
-		if !isLower && !isDigit && ch != '-' {
-			return false
-		}
-	}
-	return true
-}
-
 func CheckCodexSandboxAuthReady(profileHome string, envOverlay map[string]string) (string, bool) {
 	if strings.TrimSpace(envOverlay["SOLIR_MAAS_API_KEY"]) != "" {
 		return "", true

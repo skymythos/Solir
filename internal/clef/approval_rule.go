@@ -37,14 +37,14 @@ func (g *Gateway) approvalRule(conn *peerConn, req *clefpb.ApprovalRequest, runt
 
 func (g *Gateway) canRememberAction(req *clefpb.ApprovalRequest, operation string) bool {
 	if req.GetKind() == clefpb.ApprovalKind_APPROVAL_KIND_DOMAIN_ACCESS {
-		return operation == "domain"
+		return operation == "domain" && req.GetProjectId() != ""
 	}
 	if req.GetKind() != clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION || req.GetRiskLevel() != clefpb.RiskLevel_RISK_LEVEL_HIGH || req.GetSessionId() == "" || req.GetProjectId() == "" {
 		return false
 	}
-	kind := mapApprovalPromptToGuardianAction(adapters.ApprovalPrompt{Kind: operation})
 	target := req.GetTargetResource()
-	input := auth.GuardianActionInput{ActionKind: kind, Command: target + " " + req.GetImpactScope(), ProtectedPath: isApprovalTargetProtected(kind, target, g.cfg.UserHome)}
+	action := (adapters.PermissionScope{UserHome: g.cfg.UserHome}).Assess(adapters.ApprovalPrompt{Kind: operation, Target: target, ImpactScope: req.GetImpactScope()})
+	input := auth.GuardianActionInput{ActionKind: action.Kind(), Command: target + " " + req.GetImpactScope(), ProtectedPath: action.ProtectedPath()}
 	if blocked, _ := auth.IsKernelRedline(input); blocked {
 		return false
 	}

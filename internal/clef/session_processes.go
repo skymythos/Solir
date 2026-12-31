@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"google.golang.org/protobuf/proto"
@@ -87,5 +88,5 @@ func matchesProcessBlock(p *clefpb.SessionProcess, b *clefpb.StreamBlock, itemID
 	if itemID == "" || b.GetMeta().GetTurnId() == "" {
 		return false
 	}
-	return b.Id == "blk-tool-"+b.GetMeta().GetTurnId()+"-"+sanitizeCodexBlockSuffix(itemID, 0)
+	return b.Id == "blk-tool-"+b.GetMeta().GetTurnId()+"-"+projection.BlockSuffix(itemID, 0)
 }

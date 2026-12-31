@@ -46,7 +46,7 @@ func TestMissingQueueTargetCannotResumeOrMove(t *testing.T) {
 	if g.followUpRun(sid, "gone") != nil || g.followUpRun(sid, "") != nil || g.turnInProgress(sid) {
 		t.Fatal("missing turn accepted a follow-up")
 	}
-	if g.orch.finishProposal("gone", "run", child.Id, "worker", nil) != nil {
+	if g.orch.FinishProposal("gone", "run", child.Id, "worker", nil) != nil {
 		t.Fatal("missing proposal accepted a late result")
 	}
 }
@@ -56,9 +56,7 @@ func TestQueueTransferRequiresOriginalOwner(t *testing.T) {
 	parent := requireSessionSnapshot(t, g, sid)
 	child := &clefpb.Session{Id: "child", SideChat: true}
 	entry := &clefpb.QueuedMessage{Id: "pending", SessionId: "different", Prompt: "Resume"}
-	g.orch.mu.Lock()
-	g.orch.queues[sid] = []*clefpb.QueuedMessage{entry}
-	g.orch.mu.Unlock()
+	g.orch.RestoreQueue(sid, []*clefpb.QueuedMessage{entry})
 	request := &clefpb.ForkSessionRequest{QueueItemId: entry.Id, QueuePrompt: entry.Prompt}
 	if item, err := g.sideQueueItem(parent, child, request); err == nil || item != nil {
 		t.Fatal("foreign message moved", item, err)

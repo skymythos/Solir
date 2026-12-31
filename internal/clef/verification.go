@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/hooks"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
@@ -19,22 +20,21 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
-const (
-	maxVerificationEvidenceBytes = 64000
-	maxVerificationRound         = 2
-)
+const maxVerificationEvidenceBytes = 64000
 
-const emptyDelivery = "No file changes to review"
+const emptyDelivery = orchestration.EmptyDelivery
 
 var errBranchTests = errors.New("branch tests failed")
 
 type verificationRun struct {
 	gate              bool
+	grant             verificationGrant
+	rememberedGrant   func() bool
 	readOnlyReports   string
 	sourceThread      string
 	workspaceRevision string
 	parent            *clefpb.Session
-	wave              persistedPendingWakeup
+	wave              orchestration.Wake
 	repo              string
 	script            hooks.ProjectScript
 	request           string
@@ -43,13 +43,15 @@ type verificationRun struct {
 }
 
 type reviewBundle struct {
-	owners   map[string]string
-	patches  []projects.ThreadPatch
-	evidence string
+	owners        map[string]string
+	patches       []projects.ThreadPatch
+	sources       []*clefpb.VerificationSource
+	evidence      string
+	checkedCommit string
 }
 
-func (g *Gateway) verificationFor(parent *clefpb.Session, w persistedPendingWakeup) (*verificationRun, error) {
-	if w.Reason != wakePolicyAllDone || !strings.HasPrefix(w.WaveID, "run-") || g.cfg.Sessions == nil {
+func (g *Gateway) verificationFor(parent *clefpb.Session, w orchestration.Wake) (*verificationRun, error) {
+	if !w.CanVerify() || g.cfg.Sessions == nil {
 		return nil, nil
 	}
 	_, repo, err := g.resolveLocalProjectDir(w.ProjectID)
@@ -94,12 +96,12 @@ func (g *Gateway) verificationSubmission(parent *clefpb.Session, run string, eve
 	if err := json.Unmarshal(event.Payload, &submission); err != nil {
 		return verificationRequest{}, err
 	}
-	if submission.ThreadRequest == "" {
-		return submission, nil
-	}
 	history := g.cfg.Sessions.History(parent.Id)
 	receiver := g.receiver(&clefpb.SendPromptRequest{SessionId: parent.Id, ToolId: parent.ToolId})
-	if !reviewedReceiver(history, event, receiver) || event.Run.ID != run || event.Run.Mode != startThreadsMode {
+	if !reviewedReceiver(history, event, receiver) || event.Run.ID != run || event.Epoch != parent.GetEpoch() {
+		return verificationRequest{}, errors.New("approved request changed")
+	}
+	if (submission.ThreadRequest == "" && event.Run.Mode != "coordinate") || (submission.ThreadRequest != "" && event.Run.Mode != startThreadsMode) {
 		return verificationRequest{}, errors.New("approved request changed")
 	}
 	return submission, nil
@@ -109,14 +111,24 @@ func newVerificationBranch() projects.VerificationBranch {
 	return projects.VerificationBranch{Name: fmt.Sprintf("feature/solir-verify-%d", time.Now().UnixNano())}
 }
 
-func (g *Gateway) checkEditRun(s threadCompletionSummary) error {
-	if s.RunID != "" && g.runSnapshot(s.ThreadID).GetRunId() != s.RunID {
+func (g *Gateway) checkEditRun(s orchestration.Summary) error {
+	if s.ThreadID == "" || s.RunID == "" {
+		return errors.New("missing edit execution identity")
+	}
+	run := g.runSnapshot(s.ThreadID)
+	if root := g.sessionSnapshot(s.ThreadID); root.GetWorkspaceId() == s.ThreadID {
+		run = g.reviewRunForRoot(root)
+	}
+	if run.GetRunId() != s.RunID {
 		return errors.New("another run replaced the approved edit")
+	}
+	if run.GetStatus() != sessionlog.RunDone {
+		return errors.New("edit execution has no successful receipt")
 	}
 	return nil
 }
 
-func (g *Gateway) verificationThread(v *verificationRun, s threadCompletionSummary) (*clefpb.Session, error) {
+func (g *Gateway) verificationThread(v *verificationRun, s orchestration.Summary) (*clefpb.Session, error) {
 	if s.Status != sessionlog.RunDone || s.Error != "" {
 		return nil, fmt.Errorf("thread %s not ready: %s", s.Title, s.Error)
 	}
@@ -130,6 +142,9 @@ func (g *Gateway) reviewableThread(v *verificationRun, id, parent string) (*clef
 	child, err := g.activeSession(id)
 	if err != nil {
 		return nil, err
+	}
+	if !g.localProjectThread(child) || child.GetSideChat() || child.GetPendingApproval() || child.GetWorktreeMode() != "worktree" {
+		return nil, errors.New("verification requires an available local worktree")
 	}
 	if child.GetProjectId() != v.wave.ProjectID || child.GetParentSessionId() != parent || child.GetBaselineMode() != "head" || child.GetBaselineRevision() == "" {
 		return nil, errors.New("verification requires independent threads from the same project HEAD")
@@ -149,6 +164,9 @@ func (g *Gateway) threadBusy(id string) bool {
 }
 
 func (v *verificationRun) checkBase(child *clefpb.Session) error {
+	if child.GetOriginHead() == "" || child.GetOriginBranch() == "" {
+		return errors.New("missing thread base")
+	}
 	if v.branch.Head == "" {
 		v.branch.Head = child.GetOriginHead()
 		v.branch.Target = child.GetOriginBranch()
@@ -171,7 +189,7 @@ func (g *Gateway) collectReview(ctx context.Context, v *verificationRun) (review
 		if err != nil {
 			return b, err
 		}
-		patch, err := projects.SnapshotThread(ctx, child.GetWorktreePath(), child.GetBaseCommit())
+		patch, err := projects.ReviewThread(ctx, child.GetWorktreePath(), child.GetBaseCommit())
 		if err != nil {
 			return b, err
 		}
@@ -182,6 +200,7 @@ func (g *Gateway) collectReview(ctx context.Context, v *verificationRun) (review
 			b.owners[p] = s.ThreadID
 		}
 		b.patches = append(b.patches, patch)
+		b.sources = append(b.sources, verificationSource(child, s.RunID, patch))
 		report, err := json.Marshal(s)
 		if err != nil {
 			return b, err
@@ -201,7 +220,7 @@ func (v *verificationRun) emptyThread() string {
 	}
 	var id string
 	for _, s := range v.wave.Summaries {
-		if s.Status == runBlocked && s.Error == emptyDelivery && len(s.ChangedFiles) == 0 {
+		if s.IsEmptyDelivery() {
 			id = s.ThreadID
 			continue
 		}
@@ -220,7 +239,7 @@ func (g *Gateway) retryEmpty(ctx context.Context, v *verificationRun) error {
 			break
 		}
 		seen[id] = true
-		if err := g.returnToThread(ctx, v, id, emptyDelivery); err != nil {
+		if err := g.returnToThread(ctx, v, id, emptyDelivery, nil); err != nil {
 			return err
 		}
 	}
@@ -238,29 +257,45 @@ func (g *Gateway) verifyDispatchedWave(ctx context.Context, v *verificationRun) 
 		return err
 	}
 	if len(targets) != 0 {
-		if _, _, err := g.proposalReports(v.wave, targets); err != nil {
+		if _, _, err := g.partitionWaveReports(v.wave, targets); err != nil {
 			return err
 		}
+	}
+	if err := g.checkVerificationOrigin(v.parent, v.wave.WaveID, false); err != nil {
+		return err
 	}
 	return g.verifyWave(ctx, v)
 }
 
-func (g *Gateway) verifyWave(ctx context.Context, v *verificationRun) error {
-	g.clearVerifiedChange(v.parent.GetId())
-	if err := g.retryEmpty(ctx, v); err != nil {
-		return err
-	}
-	for round := 0; round <= maxVerificationRound; round++ {
+func (g *Gateway) firstReview(ctx context.Context, v *verificationRun) (reviewBundle, error) {
+	if v.emptyThread() == "" {
 		b, err := g.collectReview(ctx, v)
 		if err != nil {
-			return err
+			return reviewBundle{}, err
 		}
-		if round == 0 {
-			if err = g.authorizeVerification(ctx, v); err != nil {
-				return err
-			}
-		}
-		owner, feedback, err := g.verifyRound(ctx, v, b)
+		return b, g.authorizeVerification(ctx, v)
+	}
+	if v.wave.RepairsUsed >= v.wave.RepairLimit {
+		return reviewBundle{}, fmt.Errorf("%s. %w", emptyDelivery, orchestration.ErrRepairAllowance)
+	}
+	if err := g.authorizeVerification(ctx, v); err != nil {
+		return reviewBundle{}, err
+	}
+	if err := g.retryEmpty(ctx, v); err != nil {
+		return reviewBundle{}, err
+	}
+	return g.collectReview(ctx, v)
+}
+
+func (g *Gateway) verifyWave(ctx context.Context, v *verificationRun) error {
+	g.clearVerifiedChange(v.parent.GetId())
+	v.wave.RepairLimit = g.repairLimit(v.wave)
+	b, err := g.firstReview(ctx, v)
+	if err != nil {
+		return err
+	}
+	for remaining := max(0, v.wave.RepairLimit-v.wave.RepairsUsed); ; remaining-- {
+		owner, feedback, err := g.verifyRound(ctx, v, &b)
 		if err != nil {
 			return err
 		}
@@ -270,18 +305,26 @@ func (g *Gateway) verifyWave(ctx context.Context, v *verificationRun) error {
 		if owner == "" {
 			return g.offerVerifiedMerge(ctx, v, b)
 		}
-		if round == maxVerificationRound {
-			return errors.New("verification still failing after two repairs")
+		if remaining == 0 {
+			return orchestration.ErrRepairAllowance
 		}
-		if err = g.returnToThread(ctx, v, owner, feedback); err != nil {
+		if err = g.returnToThread(ctx, v, owner, feedback, b.sourceFor(owner)); err != nil {
+			return err
+		}
+		b, err = g.collectReview(ctx, v)
+		if err != nil {
 			return err
 		}
 	}
-	return errors.New("verification incomplete")
 }
 
-func (g *Gateway) verifyRound(ctx context.Context, v *verificationRun, b reviewBundle) (string, string, error) {
-	owner, review, err := g.reviewBundle(ctx, v, b, "")
+func (v *verificationRun) noticeKey(stage string) string {
+	return fmt.Sprintf("%s-%s-%d-%s", stage, v.wave.WaveID, v.wave.RepairsUsed, v.branch.Commit)
+}
+
+func (g *Gateway) verifyRound(ctx context.Context, v *verificationRun, b *reviewBundle) (string, string, error) {
+	ctx = withLaunchGuard(ctx, func() error { return g.checkVerificationGrant(v) })
+	owner, review, err := g.reviewBundle(ctx, v, *b, "")
 	if err != nil || owner != "" {
 		return owner, review, err
 	}
@@ -289,31 +332,36 @@ func (g *Gateway) verifyRound(ctx context.Context, v *verificationRun, b reviewB
 	if err != nil {
 		return "", "", err
 	}
+	if r == nil || r.GetBlockedUntrusted() {
+		return "", "", errors.New("missing verification receipt")
+	}
 	if r.GetExitCode() == 0 {
+		b.checkedCommit = v.branch.Commit
 		return "", "", nil
 	}
 	output := truncateOutputTail(r.GetStdout()+"\n"+r.GetStderr(), 3000)
-	g.publishSystemNotice(v.parent.GetId(), "fail-"+v.branch.Commit, fmt.Sprintf("verify · exit %d\n%s", r.GetExitCode(), output), true)
+	g.publishSystemNotice(v.parent.GetId(), v.noticeKey("fail"), fmt.Sprintf("verify · exit %d\n%s", r.GetExitCode(), output), true)
 	if v.manualVerification() {
 		return "", "", errBranchTests
 	}
 	if r.GetExitCode() < 0 || output == "" {
 		return "", "", errors.New("verification unavailable")
 	}
-	if id := failureOwner(b.owners, output); id != "" {
+	if id := orchestration.FailureOwner(b.owners, output); id != "" {
 		return id, output, nil
 	}
-	owner, review, err = g.reviewBundle(ctx, v, b, output)
+	owner, review, err = g.reviewBundle(ctx, v, *b, output)
 	return owner, review + "\n" + output, err
 }
 
 func (g *Gateway) offerVerifiedMerge(ctx context.Context, v *verificationRun, b reviewBundle) error {
-	current, err := g.collectReview(ctx, v)
+	release, err := g.holdVerificationSources(b.sources)
 	if err != nil {
 		return err
 	}
-	if !slices.EqualFunc(b.patches, current.patches, func(a, c projects.ThreadPatch) bool { return a.Diff == c.Diff }) {
-		return errors.New("thread edits changed during verification")
+	defer release()
+	if err := g.validateVerifiedBundle(ctx, v, b); err != nil {
+		return err
 	}
 	var files []string
 	for _, patch := range b.patches {
@@ -324,14 +372,23 @@ func (g *Gateway) offerVerifiedMerge(ctx context.Context, v *verificationRun, b 
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	if err = checkVerifiedWorkspace(ctx, v.repo, v.checkLabel(), v.workspaceRevision); err != nil {
+	if err = g.checkVerificationGrant(v); err != nil {
+		return err
+	}
+	if err = g.checkVerificationOrigin(v.parent, v.wave.WaveID, v.manualVerification()); err != nil {
+		return err
+	}
+	if err = checkVerifiedWorkspace(ctx, v.repo, v.checkLabel(), v.script.ContentSHA256, v.workspaceRevision); err != nil {
 		return err
 	}
 	if err = v.branch.CheckRevision(ctx, v.repo); err != nil {
 		return err
 	}
-	g.updateVerifiedChange(v.parent.GetId(), &clefpb.VerifiedChange{Branch: v.branch.Name, Commit: v.branch.Commit, TargetHead: v.branch.Head, TargetBranch: v.branch.Target, Files: files, Check: v.checkLabel(), WorkspaceRevision: v.workspaceRevision})
-	return nil
+	return g.updateVerifiedChange(v.parent.GetId(), &clefpb.VerifiedChange{
+		Branch: v.branch.Name, Commit: b.checkedCommit, TargetHead: v.branch.Head, TargetBranch: v.branch.Target,
+		Files: files, Check: v.checkLabel(), WorkspaceRevision: v.workspaceRevision, Sources: b.sources,
+		VerificationRunId: v.wave.WaveID, VerifyScriptSha256: v.script.ContentSHA256, ManualBranch: v.manualVerification(),
+	})
 }
 
 func (g *Gateway) runVerificationScript(ctx context.Context, v *verificationRun, patches []projects.ThreadPatch) (*clefpb.ProjectConfigRunScriptResponse, error) {
@@ -344,7 +401,7 @@ func (g *Gateway) runVerificationScript(ctx context.Context, v *verificationRun,
 			slog.Warn("remove verification scratch directory", "err", e)
 		}
 	}()
-	if err = checkVerificationCommand(v.repo, v.checkLabel()); err != nil {
+	if err = g.checkVerificationGrant(v); err != nil {
 		return nil, err
 	}
 	layout, err := sandbox.NewLayout(filepath.Join(dir, "sandbox"))
@@ -358,7 +415,10 @@ func (g *Gateway) runVerificationScript(ctx context.Context, v *verificationRun,
 	if err = v.checkout(ctx, checkout, patches); err != nil {
 		return nil, err
 	}
-	g.publishSystemNotice(v.parent.GetId(), "test-"+v.branch.Commit, fmt.Sprintf("%s · %s · %s", v.branch.Name, v.branch.Commit[:10], v.script.Name), false)
+	if err = g.checkVerificationGrant(v); err != nil {
+		return nil, err
+	}
+	g.publishSystemNotice(v.parent.GetId(), v.noticeKey("test"), fmt.Sprintf("%s · %s · %s", v.branch.Name, v.branch.Commit[:10], v.script.Name), false)
 	return g.executeTrustedProjectScript(ctx, v.wave.ProjectID, v.wave.WaveID, checkout, v.script, layout, true)
 }
 
@@ -367,12 +427,29 @@ func (g *Gateway) runBatchChecks(ctx context.Context, v *verificationRun, patche
 	if err != nil {
 		return nil, err
 	}
-	if r.GetBlockedUntrusted() {
+	if r == nil || r.GetBlockedUntrusted() {
 		return nil, errors.New("verification script not trusted")
 	}
 	if r.GetExitCode() != 0 || !v.gate {
 		return r, nil
 	}
-	g.publishSystemNotice(v.parent.GetId(), "quality-"+v.branch.Commit, "Quality gate · "+v.branch.Commit[:10], false)
+	if err = g.checkVerificationGrant(v); err != nil {
+		return nil, err
+	}
+	g.publishSystemNotice(v.parent.GetId(), v.noticeKey("quality"), "Quality gate · "+v.branch.Commit[:10], false)
 	return g.runQualityGate(ctx, v)
+}
+
+func (g *Gateway) validateVerifiedBundle(ctx context.Context, v *verificationRun, b reviewBundle) error {
+	current, err := g.collectReview(ctx, v)
+	if err != nil {
+		return err
+	}
+	if !slices.EqualFunc(b.patches, current.patches, func(a, c projects.ThreadPatch) bool { return a.Diff == c.Diff }) || !sameVerificationSources(b.sources, current.sources) {
+		return errors.New("thread edits changed during verification")
+	}
+	if b.checkedCommit == "" || b.checkedCommit != v.branch.Commit || len(b.patches) == 0 {
+		return errors.New("no checks passed for this commit")
+	}
+	return nil
 }

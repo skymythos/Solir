@@ -37,13 +37,13 @@ func TestWave2PermissionModeReplacesKeywordMatching(t *testing.T) {
 	}
 	gw.stateMu.Unlock()
 
-	if gw.sessionNeedsApproval("", "sess-std") {
+	if gw.strictRun("sess-std") {
 		t.Fatal("standard mode should not trigger turn-start approval")
 	}
-	if gw.sessionNeedsApproval("", "sess-auto") {
+	if gw.strictRun("sess-auto") {
 		t.Fatal("auto mode should not trigger turn-start approval")
 	}
-	if !gw.sessionNeedsApproval("", "sess-strict") {
+	if !gw.strictRun("sess-strict") {
 		t.Fatal("strict mode must trigger turn-start approval")
 	}
 }
@@ -70,30 +70,32 @@ func TestWave2GuardianEvaluationEnforcesAllowDenyAndEscalation(t *testing.T) {
 		toolID:    "codex",
 	}
 
-	readDecision, readHandled := bridge.evaluateCodexGuardian(adapters.ApprovalPrompt{
+	bridge.workDir = t.TempDir()
+	bridge.ctx = context.WithValue(bridge.ctx, agentRunKey{}, agentRun{mode: auth.AgentAuto})
+	readDecision, readHandled := evaluateFixtureAction(bridge, adapters.ApprovalPrompt{
 		RequestID: "req-read",
 		Kind:      "read",
-		Target:    filepath.Join(userHome, "workspace", "README.md"),
-	}, false)
+		Target:    filepath.Join(bridge.workDir, "README.md"), VerifiedPath: filepath.Join(bridge.workDir, "README.md"),
+	})
 	if !readHandled || readDecision != "accept" {
 		t.Fatalf("expected low-risk read auto-accept, got handled=%v decision=%q", readHandled, readDecision)
 	}
 
 	protectedPath := filepath.Join(userHome, ".ssh", "id_ed25519")
-	protDecision, protHandled := bridge.evaluateCodexGuardian(adapters.ApprovalPrompt{
+	protDecision, protHandled := evaluateFixtureAction(bridge, adapters.ApprovalPrompt{
 		RequestID: "req-prot",
 		Kind:      "read",
 		Target:    protectedPath,
-	}, false)
+	})
 	if protHandled && protDecision == "accept" {
 		t.Fatalf("protected path must never auto-accept, got handled=%v decision=%q", protHandled, protDecision)
 	}
 
-	destroyDecision, destroyHandled := bridge.evaluateCodexGuardian(adapters.ApprovalPrompt{
+	destroyDecision, destroyHandled := evaluateFixtureAction(bridge, adapters.ApprovalPrompt{
 		RequestID: "req-destroy",
 		Kind:      "command",
 		Target:    "rm -rf /",
-	}, true)
+	})
 	if destroyHandled && destroyDecision == "accept" {
 		t.Fatalf("destructive command must never auto-accept, got handled=%v decision=%q", destroyHandled, destroyDecision)
 	}

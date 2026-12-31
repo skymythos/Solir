@@ -3,6 +3,8 @@ package clef
 import (
 	"slices"
 	"testing"
+
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 )
 
 func TestDispatchToolsAllowlist(t *testing.T) {
@@ -12,9 +14,9 @@ func TestDispatchToolsAllowlist(t *testing.T) {
 		"project_list_threads",
 		"project_stop_thread",
 	}
-	tools := dispatchTools()
+	tools := orchestration.DispatchTools()
 	if len(tools) != len(want) {
-		t.Errorf("dispatchTools() returned %d tools, want %d", len(tools), len(want))
+		t.Errorf("orchestration.DispatchTools() returned %d tools, want %d", len(tools), len(want))
 	}
 
 	names := make([]string, 0, len(tools))
@@ -23,6 +25,6 @@ func TestDispatchToolsAllowlist(t *testing.T) {
 	}
 	slices.Sort(names)
 	if !slices.Equal(names, want) {
-		t.Errorf("dispatchTools() names = %q, want %q", names, want)
+		t.Errorf("orchestration.DispatchTools() names = %q, want %q", names, want)
 	}
 }

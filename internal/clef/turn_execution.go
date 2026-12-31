@@ -4,14 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/SkyMythos-ai/skybot/internal/clef/a2ui"
-	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/sandbox"
-	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"maps"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/clef/a2ui"
+	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
+	"github.com/SkyMythos-ai/skybot/internal/sandbox"
+	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
 func (g *Gateway) authorizeAgentTurn(
@@ -21,7 +23,11 @@ func (g *Gateway) authorizeAgentTurn(
 	skipApproval bool,
 ) error {
 	sessionID, prompt := req.GetSessionId(), req.GetPrompt()
-	if skipApproval || !g.sessionNeedsApproval(prompt, sessionID) {
+	if skipApproval {
+		return nil
+	}
+	risk := adapters.AssessTurn(prompt)
+	if !g.strictRun(sessionID) && !risk.RequiresApproval {
 		return nil
 	}
 	toolID := req.GetToolId()
@@ -34,7 +40,7 @@ func (g *Gateway) authorizeAgentTurn(
 		SessionId:      sessionID,
 		ProjectId:      projectID,
 		Kind:           clefpb.ApprovalKind_APPROVAL_KIND_RUN_ACTION,
-		RiskLevel:      riskLevelForPrompt(prompt),
+		RiskLevel:      approvalRiskLevel(risk.Critical),
 		TargetResource: prompt,
 		ImpactScope:    "Execute high-impact agent action in workspace",
 	}, toolID, "prompt", req.GetWorkspaceMode(), req.GetAgentProfileId())
@@ -71,7 +77,7 @@ func (g *Gateway) performAgentTurn(ctx context.Context, conn *peerConn, runID st
 	defer release()
 	projectID := g.sessionSnapshot(sessionID).GetProjectId()
 	defer g.revokeSessionRelayGrants(sessionID)
-	if sendReq.GetWorkspaceMode() == "coordinate" {
+	if dispatchMode(sendReq.GetWorkspaceMode()) {
 		defer g.finishDispatch(sessionID, runID)
 	}
 	if err := g.authorizeAgentTurn(ctx, conn, projectID, runID, sendReq, skipApproval); err != nil {
@@ -83,7 +89,20 @@ func (g *Gateway) performAgentTurn(ctx context.Context, conn *peerConn, runID st
 	if err := ctx.Err(); err != nil {
 		return parsedCLIOutput{}, err
 	}
-	if err := g.markDispatch(sessionID, runID); err != nil {
+	return g.performAuthorizedTurn(ctx, conn, runID, sendReq)
+}
+
+func (g *Gateway) performAuthorizedTurn(ctx context.Context, conn *peerConn, runID string, sendReq *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+	sessionID, toolID, prompt := sendReq.SessionId, sendReq.ToolId, sendReq.Prompt
+	unlock, err := g.workspaceWriters.Acquire(ctx, sendReq, g.sessionSnapshot, g.workspaceRootDir)
+	if err != nil {
+		return parsedCLIOutput{}, err
+	}
+	if unlock != nil {
+		defer unlock()
+		defer g.finishTurnSnapshot(sessionID, runID)
+	}
+	if err := g.markAuthorizedDispatch(ctx, sessionID, runID); err != nil {
 		return parsedCLIOutput{}, err
 	}
 	g.applyTurnScope(sendReq)
@@ -94,7 +113,7 @@ func (g *Gateway) performAgentTurn(ctx context.Context, conn *peerConn, runID st
 	if !g.shouldUseStructuredAdapter(toolID) {
 		g.emitFallbackTurnStartedBlock(sessionID, runID, blockID, toolID)
 	}
-	g.refreshTurnGitCheckpoint(ctx, sessionID, runID, prompt)
+	g.refreshTurnGitCheckpoint(ctx, sessionID, runID, prompt, sendReq.WorkspaceMode)
 	goal := turnGoal(ctx)
 	out, streamed, err := g.dispatchAgentTurnBackend(ctx, conn, runID, blockID, goal.modelRequest(sendReq))
 	if ctx.Err() != nil {

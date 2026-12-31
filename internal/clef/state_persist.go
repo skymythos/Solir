@@ -12,12 +12,12 @@ import (
 	"sort"
 	"strings"
 
-	"google.golang.org/protobuf/proto"
-
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/statefile"
+	"google.golang.org/protobuf/proto"
 )
 
 type legacyIMChannelRecord struct {
@@ -78,8 +78,9 @@ type persistedGatewayState struct {
 	Automations              statefile.Messages[*clefpb.Automation]                  `json:"automations,omitempty"`
 	MaasProviders            []*maas.MaasProvider                                    `json:"maasProviders,omitempty"`
 	MaasRouting              map[string]maas.CLIRoutingConfig                        `json:"maasRouting,omitempty"`
-	CoordinationWaves        []persistedCoordinationWave                             `json:"coordinationWaves,omitempty"`
-	PendingWakeups           []persistedPendingWakeup                                `json:"pendingWakeups,omitempty"`
+	CoordinationPolicies     map[string]orchestration.Override                       `json:"coordinationPolicies,omitempty"`
+	CoordinationWaves        []orchestration.Wave                                    `json:"coordinationWaves,omitempty"`
+	PendingWakeups           []orchestration.Wake                                    `json:"pendingWakeups,omitempty"`
 	WaveDepthByParent        map[string]int                                          `json:"waveDepthByParent,omitempty"`
 	ProjectDAGs              statefile.Messages[*clefpb.DagSnapshot]                 `json:"projectDags,omitempty"`
 	SessionQueues            map[string]statefile.Messages[*clefpb.QueuedMessage]    `json:"sessionQueues,omitempty"`
@@ -123,7 +124,6 @@ func (g *Gateway) loadPersistedState() error {
 			return fmt.Errorf("restore gateway state: %w", err)
 		}
 	}
-	g.reconcilePersistedWavesOnStartup()
 	if g.cfg.Bus != nil {
 		g.cfg.Bus.EnsureEpochAfter(state.LastDaemonEpoch)
 	}
@@ -154,14 +154,13 @@ func (g *Gateway) applyLoadedGatewayState(st *persistedGatewayState) error {
 		sess.PendingApproval = g.hasPendingApprovalForSessionLocked(sess.GetId())
 		stopGoal(sess, "restart")
 	}
-	for _, prov := range st.MaasProviders {
-		if prov != nil && prov.ID != "" {
-			prov.MaskedAPIKey = ""
-			g.maasProviders[prov.ID] = prov
-		}
+	g.restoreProvidersLocked(st)
+	if err := g.restoreCoordinationPolicies(st.CoordinationPolicies); err != nil {
+		return err
 	}
-	maps.Copy(g.maasRouting, st.MaasRouting)
-	g.restoreAsyncCoordinationState(st.CoordinationWaves, st.PendingWakeups, st.WaveDepthByParent)
+	if err := g.restoreAsyncCoordinationState(st.CoordinationWaves, st.PendingWakeups, st.WaveDepthByParent); err != nil {
+		return err
+	}
 	g.restoreSessionCheckpointsLocked(st.SessionCheckpoints)
 	g.orch.ImportDAGSnapshots(st.ProjectDAGs)
 	g.orch.ImportSessionQueues(st.SessionQueues)
@@ -185,19 +184,34 @@ func (g *Gateway) savePersistedState() {
 func (g *Gateway) writePersistedState() error {
 	g.persistMu.Lock()
 	defer g.persistMu.Unlock()
+	return g.writePersistedStateLocked()
+}
+
+func (g *Gateway) writePersistedStateLocked() error {
+	if g.stateMetaPath() == "" {
+		return nil
+	}
+	return g.writePersistedPayloadLocked(g.snapshotPersistPayload())
+}
+
+func (g *Gateway) writePersistedPayloadLocked(payload persistedGatewayState) error {
 	path := g.stateMetaPath()
 	if path == "" {
 		return nil
 	}
-	return statefile.WriteJSON(path, g.snapshotPersistPayload())
+	return statefile.WriteJSON(path, payload)
 }
 
 func (g *Gateway) snapshotPersistPayload() persistedGatewayState {
+	return g.snapshotWithCoordination(g.coordinationSnapshot())
+}
+
+func (g *Gateway) snapshotWithCoordination(coordination orchestration.Ledger) persistedGatewayState {
 	var epoch int64
 	if g.cfg.Bus != nil {
 		epoch = g.cfg.Bus.PublicationEpoch()
 	}
-	waves, wakeups, waveDepths := g.snapshotAsyncCoordinationState()
+	waves, wakeups, waveDepths := coordination.Persisted()
 	projectDAGs := g.orch.ExportDAGSnapshots()
 	sessionQueues := g.orch.ExportSessionQueues()
 	subagents := g.orch.ExportSubagents()
@@ -242,6 +256,7 @@ func (g *Gateway) snapshotPersistPayload() persistedGatewayState {
 		Automations:              automations,
 		MaasProviders:            provs,
 		MaasRouting:              routing,
+		CoordinationPolicies:     coordination.Policies,
 		CoordinationWaves:        waves,
 		PendingWakeups:           wakeups,
 		WaveDepthByParent:        waveDepths,
@@ -307,4 +322,15 @@ func (g *Gateway) snapshotSessionCheckpointsLocked() map[string][]persistedCheck
 		return nil
 	}
 	return out
+}
+
+func (g *Gateway) restoreProvidersLocked(st *persistedGatewayState) {
+	for _, prov := range st.MaasProviders {
+		if prov != nil && prov.ID != "" {
+			prov.MaskedAPIKey = ""
+			g.maasProviders[prov.ID] = prov
+		}
+	}
+	maps.Copy(g.maasRouting, st.MaasRouting)
+
 }

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
@@ -23,7 +24,7 @@ func (b *structuredStreamBridge) emitToolStarted(ev adapters.CanonicalEvent) {
 		b.mu.Unlock()
 		return
 	}
-	blockID := fmt.Sprintf("blk-tool-%s-%s", b.runID, sanitizeCodexBlockSuffix(ev.BlockID, seq))
+	blockID := fmt.Sprintf("blk-tool-%s-%s", b.runID, projection.BlockSuffix(ev.BlockID, seq))
 	initialContent := clampInlineStreamText(ev.Text)
 	entry := &activeToolStream{
 		blockID:   blockID,
@@ -96,7 +97,7 @@ func (b *structuredStreamBridge) emitToolCompleted(ev adapters.CanonicalEvent) {
 		fallbackDuration = max(time.Since(entry.startedAt).Milliseconds(), 1)
 	} else {
 		seq := b.nextSeqLocked()
-		blockID = fmt.Sprintf("blk-tool-%s-%s", b.runID, sanitizeCodexBlockSuffix(ev.BlockID, seq))
+		blockID = fmt.Sprintf("blk-tool-%s-%s", b.runID, projection.BlockSuffix(ev.BlockID, seq))
 	}
 	b.mu.Unlock()
 

@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 )
@@ -30,44 +30,24 @@ func (g *Gateway) resolveWritableSessionDir(projectID, sessionID string) (string
 }
 
 func (g *Gateway) validateWorkspaceLocation(sess *clefpb.Session) error {
-	dir := sess.GetWorktreePath()
-	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() {
-		return fmt.Errorf("worktree unavailable for session %q", sess.GetId())
-	}
-	resolved, err := filepath.EvalSymlinks(dir)
-	if err != nil || (sess.GetBaselineRevision() != "" && resolved != dir) {
-		return errors.New("isolated workspace path has changed")
-	}
-	root, err := filepath.EvalSymlinks(g.ProjectDir(sess.GetProjectId()))
-	if err != nil || workspaceRootsOverlap(resolved, root) {
-		return errors.New("workspace overlaps the project root")
+	if err := orchestration.CheckWorkspaceLocation(g.ProjectDir(sess.GetProjectId()), sess); err != nil {
+		return err
 	}
 	if sess.GetBaselineRevision() == "" {
 		return nil
 	}
-	return g.verifyThreadWorkspace(sess)
-}
-
-func workspaceRootsOverlap(a, b string) bool {
-	return a == b || strings.HasPrefix(a, b+string(filepath.Separator)) || strings.HasPrefix(b, a+string(filepath.Separator))
-}
-
-func (g *Gateway) verifyThreadWorkspace(sess *clefpb.Session) error {
-	dir := sess.GetWorktreePath()
 	expected, err := g.threadWorkspacePath(sess)
 	if err != nil {
 		return err
 	}
-	if dir != expected {
-		return errors.New("workspace belongs to another thread")
-	}
-	gitDir, err := os.Lstat(filepath.Join(dir, ".git"))
-	if err != nil || !gitDir.IsDir() {
-		return errors.New("isolated repository unavailable")
+	dir := sess.GetWorktreePath()
+	if err := orchestration.CheckWorkspaceRepository(dir, expected); err != nil {
+		return err
 	}
 	return projects.VerifyBaseline(dir, sess.GetBaselineRevision(), sess.GetBranch(), sess.GetBaseCommit())
 }
+
+func workspaceRootsOverlap(a, b string) bool { return orchestration.WorkspaceRootsOverlap(a, b) }
 
 func (g *Gateway) threadWorkspacePath(sess *clefpb.Session) (string, error) {
 	mgr, err := g.worktreeManager()
@@ -134,6 +114,9 @@ func (g *Gateway) stageThreadWorkspace(ctx context.Context, current *clefpb.Sess
 }
 
 func (g *Gateway) linkedWorkspace(sess *clefpb.Session) (string, error) {
+	if sess.WorkspaceId != "" {
+		return g.workspaceRootDir(sess)
+	}
 	seen := map[string]bool{sess.Id: true}
 	for id := sess.ParentSessionId; id != "" && !seen[id]; {
 		seen[id] = true
@@ -172,6 +155,9 @@ func (g *Gateway) stageWorkspaceFrom(ctx context.Context, current *clefpb.Sessio
 		return &RemoteRPCError{Code: clefpb.StatusCode_STATUS_CODE_FAILED_PRECONDITION, Reason: "WORKTREE_CREATE", I18NKey: "err.worktree_create", Detail: fmt.Sprintf("prepare isolated workspace: %v", err)}
 	}
 	branch := "feature/solir-" + strings.TrimPrefix(current.GetId(), "sess-")
+	if current.WorkspaceId == current.Id && current.Branch != "" {
+		branch = current.Branch
+	}
 	base, err := b.Materialize(ctx, repo, path, req.GetBaselineMode(), branch, req.GetBaselineUntracked())
 	if err != nil {
 		return errors.Join(err, os.RemoveAll(path))
@@ -186,23 +172,154 @@ func (g *Gateway) stageWorkspaceFrom(ctx context.Context, current *clefpb.Sessio
 	current.BaselineMode = req.GetBaselineMode()
 	return nil
 }
+
 func (g *Gateway) bindThreadWorkspace(prepared *clefpb.Session) (*clefpb.Session, error) {
 	sid := prepared.GetId()
 	g.stateMu.Lock()
 	defer g.stateMu.Unlock()
 	sess := g.sessionsMeta[sid]
-	if sess == nil || sess.GetArchived() || sess.GetWorktreePath() != "" || g.projectsMeta[sess.GetProjectId()] == nil || g.projectsMeta[sess.GetProjectId()].GetArchived() {
-		return nil, errors.New("thread changed during preparation")
+	updated, err := orchestration.BindThreadWorkspace(sess, prepared, g.projectsMeta[sess.GetProjectId()])
+	if err != nil {
+		return nil, err
 	}
-	updated := proto.CloneOf(sess)
-	updated.WorktreeMode = prepared.GetWorktreeMode()
-	updated.WorktreePath = prepared.GetWorktreePath()
-	updated.Branch = prepared.GetBranch()
-	updated.BaseCommit = prepared.GetBaseCommit()
-	updated.OriginBranch = prepared.GetOriginBranch()
-	updated.OriginHead = prepared.GetOriginHead()
-	updated.BaselineRevision = prepared.GetBaselineRevision()
-	updated.BaselineMode = prepared.GetBaselineMode()
 	g.sessionsMeta[sid] = updated
 	return proto.CloneOf(updated), nil
 }
+
+func (g *Gateway) createWorkspaceSession(ctx context.Context, conn *peerConn, in *clefpb.CreateSessionRequest, key string) (*clefpb.Session, error) {
+	if conn == nil || !localReviewPeer(conn.peer) {
+		return nil, nativeHostRequired("creating a workspace requires the local host")
+	}
+	if err := orchestration.CheckWorkspaceCreation(in, g.projectSnapshot(in.ProjectId)); err != nil {
+		return nil, err
+	}
+	sess, err := g.createLocalThread(ctx, in, key)
+	if err != nil {
+		return nil, err
+	}
+	if err := orchestration.CheckWorkspaceReceipt(in, sess); err != nil {
+		return nil, err
+	}
+	if _, err := g.workspaceRootDir(sess); err != nil {
+		return nil, err
+	}
+	return sess, nil
+}
+
+func localWorkspaceProject(p *clefpb.Project) bool {
+	return orchestration.LocalWorkspaceProject(p)
+}
+
+func (g *Gateway) registerWorkspaceSession(ctx context.Context, sess *clefpb.Session) error {
+	g.worktreeMu.Lock()
+	defer g.worktreeMu.Unlock()
+	project := g.projectSnapshot(sess.ProjectId)
+	if err := orchestration.PrepareWorkspace(ctx, projects.RunGit, project, sess); err != nil {
+		return err
+	}
+	if sess.WorkspaceId != "" {
+		if _, err := g.workspaceRootDir(sess); err != nil {
+			return err
+		}
+		return g.commitWorkspaceSession(ctx, sess, project)
+	}
+	g.stateMu.RLock()
+	err := g.checkWorkspaceNameLocked(sess)
+	g.stateMu.RUnlock()
+	if err != nil {
+		return err
+	}
+	sess.WorkspaceId = sess.Id
+	if err := g.stageWorkspaceFrom(ctx, sess, &clefpb.SendPromptRequest{BaselineMode: "head"}, project.Dir); err != nil {
+		return err
+	}
+	if err := g.commitWorkspaceSession(ctx, sess, project); err != nil {
+		return errors.Join(err, os.RemoveAll(sess.WorktreePath))
+	}
+	return nil
+}
+
+func (g *Gateway) commitWorkspaceSession(ctx context.Context, sess *clefpb.Session, project *clefpb.Project) error {
+	g.stateMu.Lock()
+	defer g.stateMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if g.projectsMeta[sess.ProjectId] != project || !localWorkspaceProject(project) || g.sessionsMeta[sess.Id] != nil {
+		return errors.New("project or session changed during workspace creation")
+	}
+	if err := orchestration.CheckWorkspaceRoot(g.sessionsMeta, sess, project); err != nil {
+		return err
+	}
+	g.sessionsMeta[sess.Id] = sess
+	return nil
+}
+
+func (g *Gateway) checkWorkspaceNameLocked(sess *clefpb.Session) error {
+	return orchestration.CheckWorkspaceName(g.sessionsMeta, sess)
+}
+
+const workspaceMode = "workspace"
+
+func (g *Gateway) workspaceCoordinator(s *clefpb.Session) bool {
+	return g.localProjectThread(s) && s.ProjectId != "" && s.ParentSessionId == "" && !s.SideChat && (g.isProjectMainChatSession(s) || s.WorkspaceId != "")
+}
+
+func (g *Gateway) workspaceRootDir(s *clefpb.Session) (string, error) {
+	if !g.localProjectThread(s) || s.SideChat || s.Id == "" || s.ClusterId != "" {
+		return "", errors.New("an active local workspace is required")
+	}
+	project := g.projectSnapshot(s.ProjectId)
+	if !localWorkspaceProject(project) {
+		return "", errors.New("workspace project unavailable")
+	}
+	root, err := g.activeSession(workspaceOwnerID(s))
+	if err != nil {
+		return "", err
+	}
+	if root.ProjectId != project.Id || !g.workspaceCoordinator(root) || root.ClusterId != "" {
+		return "", errors.New("invalid workspace owner")
+	}
+	return orchestration.ResolveWorkspaceRoot(project, root, s, g.resolveWritableSessionDir)
+}
+
+func dispatchMode(mode string) bool { return mode == "coordinate" || mode == workspaceMode }
+
+const workspaceConversationPrompt = "Work directly in the selected directory. For independent tasks use project_dispatch_thread with wait=false. All assignments share this directory and the conversation permission policy. Set use_worktree=true for edits or commands requiring write access, false for read-only work. Writers run in sequence. Dispatch independent assignments together, then end this turn without polling. Solir will resume the conversation when all tasks finish. Do not start another checkout or merge changes unless explicitly requested."
+
+func (g *Gateway) activeWorkspaceCoordinator(s *clefpb.Session) bool {
+	mode, _ := g.turnModes.Load(s.GetId())
+	return mode == workspaceMode && g.workspaceCoordinator(s)
+}
+
+func (g *Gateway) manualWorkspace(s *clefpb.Session) bool {
+	g.asyncMu.Lock()
+	defer g.asyncMu.Unlock()
+	return g.ledger.Manual(s.GetProjectId())
+}
+
+func (g *Gateway) dispatchCoordinator(s *clefpb.Session) bool {
+	return g.orch != nil && g.cfg.Sessions != nil && g.workspaceCoordinator(s)
+}
+
+func (g *Gateway) checkWorkspaceAssignment(parentID, childID string) error {
+	parent, child := g.sessionSnapshot(parentID), g.sessionSnapshot(childID)
+	active := g.activeWorkspaceCoordinator(parent)
+	if !active && child.GetWorkspaceId() == "" {
+		return nil
+	}
+	if !active || child.GetParentSessionId() != parentID || child.GetWorkspaceId() != workspaceOwnerID(parent) || child.GetWorktreeMode() != "linked" {
+		return errors.New("workspace assignment changed")
+	}
+	_, err := g.workspaceRootDir(child)
+	return err
+}
+
+func (g *Gateway) reviewRunForRoot(root *clefpb.Session) *clefpb.TurnEvent {
+	if root.WorkspaceId != root.Id {
+		return root.GetLatestRun()
+	}
+	return g.workspaceWriters.ReviewRun(root, g.coordinatorThreads(root.ProjectId, ""), g.threadBusy, g.runSnapshot)
+}
+
+func workspaceOwnerID(s *clefpb.Session) string { return orchestration.WorkspaceOwnerID(s) }

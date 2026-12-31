@@ -14,16 +14,21 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/bus"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/rejoin"
 )
 
 type opHandler func(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error)
 
+type PeerContext = rejoin.PeerContext
+type approvalRoute = rejoin.Route[peerConn]
+
 type peerConn struct {
-	peer             PeerContext
+	peer         PeerContext
+	disconnected chan struct{}
+
 	writer           io.Writer
 	writeMu          sync.Mutex
-	pendingMu        sync.Mutex
-	pendingRPC       map[string]chan *clefpb.RpcResponse
+	replies          rejoin.Replies
 	viewerReceipts   map[string]viewerReceipt
 	cancelledQueries []string
 }
@@ -50,16 +55,22 @@ func (g *Gateway) ServeStream(ctx context.Context, rw io.ReadWriter, peer PeerCo
 		}
 	}
 	conn := &peerConn{
-		peer:       peer,
-		writer:     rw,
-		pendingRPC: make(map[string]chan *clefpb.RpcResponse),
+		peer:   peer,
+		writer: rw,
 	}
-	g.addPeer(conn)
-	defer g.removePeer(conn)
+	conn.disconnected = make(chan struct{})
+	g.peers.Add(conn)
 
 	subCtx, cancelSub := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	defer func() {
+		g.peers.Remove(conn)
+		if conn.replies.Pending() {
+			slog.Debug("clef peer detached with pending reverse RPC")
+		}
+		close(conn.disconnected)
+	}()
 	defer cancelSub()
 
 	wg.Go(func() {
@@ -100,34 +111,31 @@ func (g *Gateway) dispatchInboundFrame(
 		if err := proto.Unmarshal(payload, &req); err != nil {
 			return
 		}
-		g.spawnBounded(ctx, wg, sem, func() { g.handleClientRPC(ctx, conn, &req) })
+		if !g.asyncWG.SpawnBounded(ctx, wg, sem, func() { g.handleClientRPC(ctx, conn, &req) }) {
+			g.sendRPCError(conn, req.GetReqId(), newRpcError(clefpb.StatusCode_STATUS_CODE_UNAVAILABLE, "RUNTIME_DRAINING", "err.unavailable", errRuntimeDraining.Error(), opMetadata(req.GetOp())))
+		}
 	case bus.FrameKindRPCRes:
 		var res clefpb.RpcResponse
 		if err := proto.Unmarshal(payload, &res); err != nil {
 			return
 		}
-		g.deliverReverseRPCResponse(conn, &res)
+		conn.replies.Deliver(conn.disconnected, &res)
 	case bus.FrameKindSyncHello:
 		var hello clefpb.SyncHello
 		if err := proto.Unmarshal(payload, &hello); err != nil {
 			return
 		}
-		g.spawnBounded(ctx, wg, sem, func() { g.handleSyncHello(conn, &hello) })
+		g.asyncWG.SpawnBounded(ctx, wg, sem, func() {
+			g.handleSyncHello(conn, &hello)
+			g.peers.Ready(conn, conn.peer, &hello)
+		})
 	case bus.FrameKindPTYChunk:
+		if !g.asyncWG.Begin() {
+			return
+		}
+		defer g.asyncWG.End()
 		g.handleInboundPTYChunk(conn, payload)
 	}
-}
-
-func (g *Gateway) spawnBounded(ctx context.Context, wg *sync.WaitGroup, sem chan struct{}, fn func()) {
-	select {
-	case sem <- struct{}{}:
-	case <-ctx.Done():
-		return
-	}
-	wg.Go(func() {
-		defer func() { <-sem }()
-		fn()
-	})
 }
 
 func (g *Gateway) trySendFrame(conn *peerConn, kind bus.FrameKind, payload []byte) {
@@ -237,71 +245,21 @@ func (g *Gateway) RequestUserInput(
 }
 
 func (g *Gateway) callClient(ctx context.Context, conn *peerConn, op clefpb.ClefOp, reqMsg proto.Message) ([]byte, error) {
-	payload, err := proto.Marshal(reqMsg)
+	var lost <-chan struct{}
+	if op == clefpb.ClefOp_CLEF_OP_APPROVAL_REQUEST && conn.peer.IsDesktop() {
+		lost = conn.disconnected
+	}
+	res, err := conn.replies.Call(ctx, lost, &g.reqSeq, op, reqMsg, func(req *clefpb.RpcRequest) error { return conn.sendProto(bus.FrameKindRPCReq, req) })
 	if err != nil {
 		return nil, err
 	}
-	reqID := fmt.Sprintf("kreq-%d", g.reqSeq.Add(1))
-	ch := make(chan *clefpb.RpcResponse, 1)
-	conn.pendingMu.Lock()
-	conn.pendingRPC[reqID] = ch
-	conn.pendingMu.Unlock()
-	defer func() {
-		conn.pendingMu.Lock()
-		delete(conn.pendingRPC, reqID)
-		conn.pendingMu.Unlock()
-	}()
-
-	if err := conn.sendProto(bus.FrameKindRPCReq, &clefpb.RpcRequest{
-		ReqId:   reqID,
-		Op:      op,
-		Payload: payload,
-	}); err != nil {
-		return nil, err
+	if !res.GetOk() {
+		return nil, newRemoteRPCError(res.GetError())
 	}
-	select {
-	case res := <-ch:
-		if !res.GetOk() {
-			return nil, newRemoteRPCError(res.GetError())
-		}
-		return res.GetPayload(), nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	return res.GetPayload(), nil
 }
 
-func (g *Gateway) deliverReverseRPCResponse(conn *peerConn, res *clefpb.RpcResponse) {
-	conn.pendingMu.Lock()
-	ch, ok := conn.pendingRPC[res.GetReqId()]
-	conn.pendingMu.Unlock()
-	if ok {
-		select {
-		case ch <- res:
-		default:
-		}
-	}
-}
-
-func (g *Gateway) addPeer(c *peerConn) {
-	g.peersMu.Lock()
-	g.peers[c] = struct{}{}
-	g.peersMu.Unlock()
-}
-
-func (g *Gateway) removePeer(c *peerConn) {
-	g.peersMu.Lock()
-	delete(g.peers, c)
-	g.peersMu.Unlock()
-}
-
-func (g *Gateway) anyActivePeer() *peerConn {
-	g.peersMu.RLock()
-	defer g.peersMu.RUnlock()
-	for p := range g.peers {
-		return p
-	}
-	return nil
-}
+func (g *Gateway) anyActivePeer() *peerConn { return g.peers.Any() }
 
 func rpcErrResp(reqID string, rpcErr *clefpb.RpcError) *clefpb.RpcResponse {
 	return &clefpb.RpcResponse{
@@ -309,4 +267,32 @@ func rpcErrResp(reqID string, rpcErr *clefpb.RpcError) *clefpb.RpcResponse {
 		Ok:    false,
 		Error: rpcErr,
 	}
+}
+
+func AuthorizeOp(peer PeerContext, op clefpb.ClefOp) (code clefpb.StatusCode, reason, i18nKey string, allowed bool) {
+	tier, ok := rejoin.RequiredTrust(op)
+	if !ok {
+		return clefpb.StatusCode_STATUS_CODE_UNIMPLEMENTED, "UNSUPPORTED_OP", "err.unsupported_op", false
+	}
+	switch tier {
+	case rejoin.TrustPairedDevice:
+		if isLocalIPCTransport(peer.Transport) {
+			return clefpb.StatusCode_STATUS_CODE_OK, "", "", true
+		}
+		if peer.Transport == "iroh-p2p" && peer.DevicePubKeyHex != "" {
+			return clefpb.StatusCode_STATUS_CODE_OK, "", "", true
+		}
+		return clefpb.StatusCode_STATUS_CODE_UNAUTHENTICATED, "ERR_PAIRED_DEVICE_REQUIRED", "err.paired_device_required", false
+	case rejoin.TrustLocalHostOnly:
+		if isLocalIPCTransport(peer.Transport) {
+			return clefpb.StatusCode_STATUS_CODE_OK, "", "", true
+		}
+		return clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED, "ERR_NATIVE_HOST_REQUIRED", "err.native_host_required", false
+	default:
+		return clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED, "ERR_NATIVE_HOST_REQUIRED", "err.native_host_required", false
+	}
+}
+
+func isLocalIPCTransport(transport string) bool {
+	return transport == "unix-socket" || transport == "named-pipe"
 }

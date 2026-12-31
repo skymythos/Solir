@@ -67,7 +67,7 @@ func (g *Gateway) goalProfileScope(id string) string {
 
 func (g *Gateway) goalScope(conn *peerConn, s *clefpb.Session, r *clefpb.SendPromptRequest) [32]byte {
 	key := fmt.Appendf(nil, "%q/%d/%d/%d", []string{s.Id, s.ProjectId, s.WorktreePath, s.Branch, s.WorktreeMode, g.goalProfileScope(r.GetAgentProfileId()),
-		r.ToolId, r.Model, r.Effort, r.GetAgentProfileId(), r.WorkspaceMode, g.receiver(r), g.permissionFor(conn, r).mode}, g.currentPermissionMode(), g.effectivePermissionMode(s.Id), g.guardianSnapshot().GetRevision())
+		r.ToolId, r.Model, r.Effort, r.GetAgentProfileId(), r.WorkspaceMode, g.receiver(r), g.permissionFor(conn, r).mode}, g.currentPermissionMode(), g.effectivePermissionMode(s.Id), g.guardian.SecurityRevision())
 	if g.cfg.Policy != nil {
 		policy := g.cfg.Policy.Snapshot()
 		key = fmt.Appendf(key, "/%#v/%#v/%t", policy.PathGrants, policy.DomainRules, policy.SandboxAutoAllow)
@@ -104,7 +104,7 @@ func (g *Gateway) permitGoal(conn *peerConn, s *clefpb.Session, in *clefpb.SendP
 	if target.WorkspaceMode == "" {
 		target.WorkspaceMode = sideMode(s)
 	}
-	if target.WorkspaceMode == "coordinate" || target.ToolId == "" {
+	if dispatchMode(target.WorkspaceMode) || target.ToolId == "" {
 		return nil, errors.New("select a local agent to pursue a goal")
 	}
 	if target.WorkspaceMode == "write" {
@@ -229,6 +229,19 @@ func (g *Gateway) editGoal(s *clefpb.Session, in *clefpb.SessionGoalRequest) err
 }
 
 func (g *Gateway) storeGoal(s *clefpb.Session, permit *goalPermit) error {
+	if err := g.commitGoal(s, permit); err != nil {
+		return err
+	}
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, s.Id, g.sessionSnapshot(s.Id))
+	return nil
+}
+
+func (g *Gateway) commitGoal(s *clefpb.Session, permit *goalPermit) error {
+	g.persistMu.Lock()
+	defer g.persistMu.Unlock()
+	if permit != nil && g.coordinationBusy(s.Id) {
+		return errors.New("finish or inspect coordinated work before starting a goal")
+	}
 	g.stateMu.Lock()
 	current := g.sessionsMeta[s.Id]
 	if current == nil || current.Archived || current.GoalVersion != s.GoalVersion {
@@ -241,7 +254,7 @@ func (g *Gateway) storeGoal(s *clefpb.Session, permit *goalPermit) error {
 	next.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	g.sessionsMeta[s.Id] = next
 	g.stateMu.Unlock()
-	err := g.writePersistedState()
+	err := g.writePersistedStateLocked()
 	if err != nil {
 		g.stateMu.Lock()
 		stopGoal(g.sessionsMeta[s.Id], "storage")
@@ -253,6 +266,5 @@ func (g *Gateway) storeGoal(s *clefpb.Session, permit *goalPermit) error {
 	activity.goal = permit
 	g.sessionActivity[s.Id] = activity
 	g.runStateMu.Unlock()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, s.Id, g.sessionSnapshot(s.Id))
 	return err
 }

@@ -34,7 +34,7 @@ func (b *structuredStreamBridge) emitDiff(ev adapters.CanonicalEvent) {
 	if blockID == "" {
 		if ev.BlockID != "" {
 			seq := b.nextSeqLocked()
-			blockID = fmt.Sprintf("blk-diff-%s-%s", b.runID, sanitizeCodexBlockSuffix(ev.BlockID, seq))
+			blockID = fmt.Sprintf("blk-diff-%s-%s", b.runID, projection.BlockSuffix(ev.BlockID, seq))
 		} else {
 			blockID = "blk-diff-" + b.runID
 		}
@@ -66,7 +66,7 @@ func (b *structuredStreamBridge) emitProposedPlan(ev adapters.CanonicalEvent) {
 	b.mu.Lock()
 	seq := b.nextSeqLocked()
 	b.mu.Unlock()
-	id := fmt.Sprintf("blk-plan-%s-%s", b.runID, sanitizeCodexBlockSuffix(ev.BlockID, seq))
+	id := fmt.Sprintf("blk-plan-%s-%s", b.runID, projection.BlockSuffix(ev.BlockID, seq))
 	blk := b.blockSource(id).ProposedPlan(ev.Title, clampInlineStreamText(text), fallbackStr(ev.Model, b.fallbackModel))
 	b.gw.publishCompletedItem(blk, sessionlog.BlockText, b.toolID, true)
 }

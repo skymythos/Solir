@@ -515,11 +515,7 @@ func TestSubagentDrilldownIncrementalMergeCoordinatorSyncAndRestartPersistence(t
 		t.Fatalf("create child1: %v", err)
 	}
 	child1 := child1Msg.(*clefpb.Session)
-	gw1.launchAsyncThreadTurn(proj.GetId(), mainID, child1, "run-child-1", &clefpb.SendPromptRequest{
-		SessionId: child1.GetId(),
-		ToolId:    "claude",
-		Prompt:    "Analyze checkpoint storage",
-	}, "", "on_all_completed")
+	dispatchFixtureThread(t, gw1, proj.Id, mainID, child1.Id, "Analyze checkpoint storage")
 
 	waitSubagentStatus(t, busCh, child1.GetId(), clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED, 5*time.Second)
 
@@ -533,11 +529,7 @@ func TestSubagentDrilldownIncrementalMergeCoordinatorSyncAndRestartPersistence(t
 		t.Fatalf("create child2: %v", err)
 	}
 	child2 := child2Msg.(*clefpb.Session)
-	gw1.launchAsyncThreadTurn(proj.GetId(), mainID, child2, "run-child-2", &clefpb.SendPromptRequest{
-		SessionId: child2.GetId(),
-		ToolId:    "claude",
-		Prompt:    "block-until-stopped task",
-	}, "", "on_all_completed")
+	dispatchFixtureThread(t, gw1, proj.Id, mainID, child2.Id, "block-until-stopped task")
 
 	select {
 	case <-stopStarted:

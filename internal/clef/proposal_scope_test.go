@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"google.golang.org/protobuf/proto"
@@ -59,7 +60,7 @@ func TestProjectProposalChildAfterHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
-	child := g.orch.proposal(ids[0]).ChildSessionId
+	child := g.orch.Proposal(ids[0]).ChildSessionId
 	if child == "" || strings.Contains(first, previous) {
 		t.Fatal("project decisions reached the new worker")
 	}
@@ -78,7 +79,7 @@ func TestProjectProposalChildAfterHandoff(t *testing.T) {
 	}
 }
 
-func completedProposalWave(t *testing.T, env *waveTestEnv, write bool) persistedPendingWakeup {
+func completedProposalWave(t *testing.T, env *waveTestEnv, write bool) orchestration.Wake {
 	t.Helper()
 	g := env.gw
 	ids := suggestTestThreads(t, env, "suggest", map[string]any{"prompt": "Private assignment", "use_worktree": write})
@@ -88,13 +89,13 @@ func completedProposalWave(t *testing.T, env *waveTestEnv, write bool) persisted
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
-	child := g.orch.proposal(ids[0]).ChildSessionId
+	child := g.orch.Proposal(ids[0]).ChildSessionId
 	if child == "" {
 		t.Fatal("missing approved child")
 	}
-	return persistedPendingWakeup{
-		ProjectID: env.project.Id, ParentSessionID: env.mainID, WaveID: receipt.RunId, Reason: wakePolicyAllDone,
-		Summaries: []threadCompletionSummary{{ThreadID: child, RunID: g.runSnapshot(child).GetRunId(), Status: sessionlog.RunDone, OutputTail: "Private result"}},
+	return orchestration.Wake{
+		ProjectID: env.project.Id, ParentSessionID: env.mainID, WaveID: receipt.RunId, Reason: orchestration.WakePolicyAllDone,
+		Summaries: []orchestration.Summary{{ThreadID: child, RunID: g.runSnapshot(child).GetRunId(), ExpectsChanges: write, Status: sessionlog.RunDone, OutputTail: "Private result"}},
 	}
 }
 
@@ -245,7 +246,7 @@ func TestProjectProposalReadReuseRequiresCleanWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read := parsedDispatchThread{threadID: child.Id}
+	read := orchestration.Assignment{ThreadID: child.Id}
 	if _, err = env.gw.proposedTarget(env.project.Id, env.mainID, read); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +257,7 @@ func TestProjectProposalReadReuseRequiresCleanWorktree(t *testing.T) {
 		t.Fatal("read-only work inherited existing edits")
 	}
 	write := read
-	write.useWorktreeRequested = true
+	write.UseWorktree = true
 	if _, err = env.gw.proposedTarget(env.project.Id, env.mainID, write); err != nil {
 		t.Fatal(err)
 	}
@@ -281,12 +282,12 @@ func TestProjectProposalReadEvidenceIsCaptured(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
-	if g.orch.proposal(ids[0]).ChildSessionId != child.Id {
+	if g.orch.Proposal(ids[0]).ChildSessionId != child.Id {
 		t.Fatal("the read did not reuse the clean checkout")
 	}
-	wave := persistedPendingWakeup{
-		ProjectID: env.project.Id, ParentSessionID: env.mainID, WaveID: receipt.RunId, Reason: wakePolicyAllDone,
-		Summaries: []threadCompletionSummary{{ThreadID: child.Id, RunID: g.runSnapshot(child.Id).GetRunId(), Status: sessionlog.RunDone}},
+	wave := orchestration.Wake{
+		ProjectID: env.project.Id, ParentSessionID: env.mainID, WaveID: receipt.RunId, Reason: orchestration.WakePolicyAllDone,
+		Summaries: []orchestration.Summary{{ThreadID: child.Id, RunID: g.runSnapshot(child.Id).GetRunId(), Status: sessionlog.RunDone}},
 	}
 	if err = os.WriteFile(filepath.Join(child.WorktreePath, "later.txt"), []byte("Later private changes"), 0600); err != nil {
 		t.Fatal(err)

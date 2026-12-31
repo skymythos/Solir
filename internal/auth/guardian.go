@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,33 +34,38 @@ type GuardianPolicy struct {
 	AllowLowRiskWorkspaceWrites bool `json:"allowLowRiskWorkspaceWrites"`
 }
 
+type RuntimeDecision interface {
+	Allows(kind, target string) bool
+}
+
 type GuardianActionInput struct {
-	AgentMode         string `json:"-"`
-	WorkspaceBound    bool   `json:"-"`
-	DelegatedDispatch bool   `json:"-"`
-	SessionID         string `json:"sessionId"`
-	ProjectID         string `json:"projectId"`
-	ActionKind        string `json:"actionKind"`
-	TargetResource    string `json:"targetResource"`
-	Command           string `json:"command"`
-	Transport         string `json:"transport"`
-	ProtectedPath     bool   `json:"protectedPath"`
-	Destructive       bool   `json:"destructive"`
+	Runtime        RuntimeDecision `json:"-"`
+	SessionID      string          `json:"sessionId"`
+	ProjectID      string          `json:"projectId"`
+	ActionKind     string          `json:"actionKind"`
+	TargetResource string          `json:"targetResource"`
+	Command        string          `json:"command"`
+	Transport      string          `json:"transport"`
+	ProtectedPath  bool            `json:"protectedPath"`
+	Destructive    bool            `json:"destructive"`
 }
 
 type Guardian struct {
-	mu            sync.RWMutex
-	trust         *TrustAuthority
-	receiptsPath  string
-	policyPath    string
-	policy        GuardianPolicy
-	agents        AgentPreferences
-	receipts      []AuditReceipt
-	receiptsByID  map[string]AuditReceipt
-	overriddenIDs map[string]bool
+	runtimes         []string
+	mu               sync.RWMutex
+	trust            *TrustAuthority
+	receiptsPath     string
+	policyPath       string
+	policy           GuardianPolicy
+	agents           AgentPreferences
+	securityRevision uint32
+	conversations    map[string]ConversationAccess
+	receipts         []AuditReceipt
+	receiptsByID     map[string]AuditReceipt
+	overriddenIDs    map[string]bool
 }
 
-func OpenGuardian(solirHome string, trust *TrustAuthority) (*Guardian, error) {
+func OpenGuardian(solirHome string, trust *TrustAuthority, runtimes []string) (*Guardian, error) {
 	home := strings.TrimSpace(solirHome)
 	if home == "" {
 		return nil, errors.New("solir home directory is required")
@@ -72,6 +78,7 @@ func OpenGuardian(solirHome string, trust *TrustAuthority) (*Guardian, error) {
 		return nil, fmt.Errorf("create guardian meta dir: %w", err)
 	}
 	g := &Guardian{
+		runtimes:      slices.Clone(runtimes),
 		trust:         trust,
 		receiptsPath:  filepath.Join(metaDir, "audit_receipts.jsonl"),
 		policyPath:    filepath.Join(metaDir, "guardian_policy.json"),
@@ -174,14 +181,14 @@ func (g *Guardian) SetPolicy(p GuardianPolicy) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	settings := legacyPreferences(p)
+	settings := g.legacyPreferences(p)
 	settings.Revision = g.agents.Revision
 	for key, value := range g.agents.Modes {
 		if strings.Contains(key, ":") {
 			settings.Modes[key] = value
 		}
 	}
-	return g.savePreferencesLocked(p, settings)
+	return g.replaceSecurityPolicyLocked(p, settings)
 
 }
 
@@ -199,8 +206,9 @@ func (g *Guardian) loadPolicy() error {
 	}
 	g.policy = policy.GuardianPolicy
 	g.agents = policy.AgentPreferences
+	g.securityRevision = g.agents.Revision
 	if g.agents.Revision == 0 {
-		g.agents = legacyPreferences(g.policy)
+		g.agents = g.legacyPreferences(g.policy)
 	}
 	return nil
 }

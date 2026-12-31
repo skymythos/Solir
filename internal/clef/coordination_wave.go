@@ -4,71 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
-	"time"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
-
-const waveIDAttempts = 1000
-
-const (
-	defaultMaxAutonomousWaves  = 5
-	defaultMaxThreadsPerWave   = 6
-	wakePolicyAllDone          = "all_done"
-	wakePolicyFailureOrAllDone = "failure_or_all_done"
-	wakePolicyEachDone         = "each_done"
-)
-
-type persistedCoordinationWave struct {
-	dispatchClosed   bool
-	WaveID           string                    `json:"waveId"`
-	ProjectID        string                    `json:"projectId"`
-	ParentSessionID  string                    `json:"parentSessionId"`
-	WakePolicy       string                    `json:"wakePolicy"`
-	WaveDepth        int                       `json:"waveDepth"`
-	PendingThreadIDs []string                  `json:"pendingThreadIds"`
-	Completed        []threadCompletionSummary `json:"completed,omitempty"`
-	UpdatedAt        string                    `json:"updatedAt"`
-}
-
-type persistedPendingWakeup struct {
-	ParentSessionID string                    `json:"parentSessionId"`
-	ProjectID       string                    `json:"projectId"`
-	WaveID          string                    `json:"waveId"`
-	WaveDepth       int                       `json:"waveDepth"`
-	Reason          string                    `json:"reason"`
-	Summaries       []threadCompletionSummary `json:"summaries"`
-	CreatedAt       string                    `json:"createdAt"`
-}
-
-func normalizeWakePolicy(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case wakePolicyEachDone:
-		return wakePolicyEachDone
-	case wakePolicyFailureOrAllDone:
-		return wakePolicyFailureOrAllDone
-	default:
-		return wakePolicyAllDone
-	}
-}
-
-func (g *Gateway) coordWaveLimit() int {
-	if g.maxCoordWaves > 0 {
-		return g.maxCoordWaves
-	}
-	return defaultMaxAutonomousWaves
-}
-
-func (g *Gateway) coordWaveThreadLimit() int {
-	if g.maxThreadsPerWave > 0 {
-		return g.maxThreadsPerWave
-	}
-	return defaultMaxThreadsPerWave
-}
 
 func (g *Gateway) recordSessionArtifact(sessionID, relPath string) {
 	sid := strings.TrimSpace(sessionID)
@@ -111,141 +55,8 @@ func (g *Gateway) snapshotSessionKnowledgeActivity(sessionID string) ([]string, 
 	return arts, memUpdated
 }
 
-func (g *Gateway) countActivePendingThreadsLocked(parentSessionID string) int {
-	total := 0
-	for _, w := range g.activeWaves {
-		if w != nil && w.ParentSessionID == parentSessionID {
-			total += len(w.PendingThreadIDs)
-		}
-	}
-	return total
-}
-
-func (g *Gateway) findCompatibleActiveWaveLocked(parentSessionID, explicitPolicy string) *persistedCoordinationWave {
-	var best *persistedCoordinationWave
-	for _, w := range g.activeWaves {
-		if w == nil || w.ParentSessionID != parentSessionID {
-			continue
-		}
-		if explicitPolicy != "" && normalizeWakePolicy(explicitPolicy) != w.WakePolicy {
-			continue
-		}
-		if best == nil || w.UpdatedAt > best.UpdatedAt || (w.UpdatedAt == best.UpdatedAt && w.WaveID > best.WaveID) {
-			best = w
-		}
-	}
-	return best
-}
-
-func (g *Gateway) nextUniqueWaveIDLocked() string {
-	base := time.Now().UTC().UnixNano()
-	for offset := range waveIDAttempts {
-		candidate := fmt.Sprintf("wave-%d", base+int64(offset))
-		if _, exists := g.activeWaves[candidate]; !exists {
-			return candidate
-		}
-	}
-	return fmt.Sprintf("wave-%d-x", base)
-}
-
-func (g *Gateway) validateWaveDispatchCapacity(parentSessionID, requestedWaveID, requestedPolicy string) error {
-	limit := g.coordWaveThreadLimit()
-	wid := strings.TrimSpace(requestedWaveID)
-	explicitPolicy := strings.TrimSpace(requestedPolicy)
-
-	g.asyncMu.Lock()
-	defer g.asyncMu.Unlock()
-
-	if g.countActivePendingThreadsLocked(parentSessionID) >= limit {
-		return fmt.Errorf("coordination wave concurrency limit (%d active threads) reached; wait for running threads to finish or stop existing threads", limit)
-	}
-	if wid == "" {
-		return nil
-	}
-	wave := g.activeWaves[wid]
-	if wave == nil {
-		return nil
-	}
-	if wave.ParentSessionID != parentSessionID {
-		return fmt.Errorf("wave %q belongs to another session", wid)
-	}
-	if explicitPolicy != "" && normalizeWakePolicy(explicitPolicy) != wave.WakePolicy {
-		return fmt.Errorf("wave %q wake_policy is locked to %q", wid, wave.WakePolicy)
-	}
-	return nil
-}
-
-func (g *Gateway) registerAsyncThreadInWave(projectID, parentSessionID, threadID, requestedWaveID, requestedPolicy string) string {
-	now := time.Now().UTC().Format(time.RFC3339)
-	explicitPolicy := strings.TrimSpace(requestedPolicy)
-	wid := strings.TrimSpace(requestedWaveID)
-
-	g.asyncMu.Lock()
-	var wave *persistedCoordinationWave
-	if wid != "" {
-		wave = g.activeWaves[wid]
-	} else {
-		wave = g.findCompatibleActiveWaveLocked(parentSessionID, explicitPolicy)
-	}
-	if wave == nil {
-		if wid == "" {
-			wid = g.nextUniqueWaveIDLocked()
-		}
-		wave = &persistedCoordinationWave{
-			WaveID:           wid,
-			ProjectID:        projectID,
-			ParentSessionID:  parentSessionID,
-			WakePolicy:       normalizeWakePolicy(explicitPolicy),
-			WaveDepth:        g.waveDepthByParent[parentSessionID] + 1,
-			PendingThreadIDs: []string{},
-			Completed:        []threadCompletionSummary{},
-			UpdatedAt:        now,
-		}
-		g.activeWaves[wid] = wave
-	}
-	if !slices.Contains(wave.PendingThreadIDs, threadID) {
-		wave.PendingThreadIDs = append(wave.PendingThreadIDs, threadID)
-	}
-	wave.UpdatedAt = now
-	waveID := wave.WaveID
-	g.asyncMu.Unlock()
-
-	g.savePersistedState()
-	return waveID
-}
-
-func removeThreadID(ids []string, target string) []string {
-	out := make([]string, 0, len(ids))
-	for _, id := range ids {
-		if id != target {
-			out = append(out, id)
-		}
-	}
-	return out
-}
-
-func decideWaveDrainReason(wave *persistedCoordinationWave, latest threadCompletionSummary) string {
-	switch wave.WakePolicy {
-	case wakePolicyEachDone:
-		return wakePolicyEachDone
-	case wakePolicyFailureOrAllDone:
-		if latest.Status == sessionlog.RunFailed || latest.Error != "" {
-			return "failure"
-		}
-		if len(wave.PendingThreadIDs) == 0 && len(wave.Completed) > 0 {
-			return wakePolicyAllDone
-		}
-		return ""
-	default:
-		if len(wave.PendingThreadIDs) == 0 && len(wave.Completed) > 0 {
-			return wakePolicyAllDone
-		}
-		return ""
-	}
-}
-
 func (g *Gateway) dispatchRun(parent string) string {
-	if mode, _ := g.turnModes.Load(parent); mode != "coordinate" && mode != proposeMode {
+	if mode, _ := g.turnModes.Load(parent); mode != "coordinate" && mode != workspaceMode && mode != proposeMode {
 		return ""
 	}
 	g.runStateMu.RLock()
@@ -253,86 +64,32 @@ func (g *Gateway) dispatchRun(parent string) string {
 	return g.sessionActivity[parent].runID
 }
 
-func (g *Gateway) finishDispatch(parent, run string) {
-	g.asyncMu.Lock()
-	w := g.activeWaves[run]
-	if w == nil || w.ParentSessionID != parent {
-		g.asyncMu.Unlock()
-		return
+func (g *Gateway) selectedWorkspaceWave(parent *clefpb.Session, w orchestration.Wake) bool {
+	if !g.workspaceCoordinator(parent) || w.ParentRunID == "" || w.ParentSessionID != parent.Id {
+		return false
 	}
-	w.dispatchClosed = true
-	if len(w.PendingThreadIDs) != 0 || len(w.Completed) == 0 {
-		g.asyncMu.Unlock()
-		return
+	for _, summary := range w.Summaries {
+		child := g.sessionSnapshot(summary.ThreadID)
+		if child.GetWorkspaceId() != workspaceOwnerID(parent) || child.GetParentSessionId() != parent.Id {
+			return false
+		}
 	}
-	delete(g.activeWaves, run)
-	g.asyncMu.Unlock()
-	g.enqueueOrSubmitCoordinatorWakeup(w.ProjectID, parent, run, w.Completed, wakePolicyAllDone)
+	return len(w.Summaries) > 0
 }
 
-func (g *Gateway) completeAsyncThreadInWave(projectID, parentSessionID, waveID string, summary threadCompletionSummary) {
-	var drained []threadCompletionSummary
-	var reason string
-
-	g.asyncMu.Lock()
-	wave := g.activeWaves[waveID]
-	if wave == nil || wave.ParentSessionID != parentSessionID || wave.ProjectID != projectID || !slices.Contains(wave.PendingThreadIDs, summary.ThreadID) {
-		g.asyncMu.Unlock()
-		return
-	}
-	summary.WaveID = wave.WaveID
-	wave.PendingThreadIDs = removeThreadID(wave.PendingThreadIDs, summary.ThreadID)
-	wave.Completed = append(wave.Completed, summary)
-	wave.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-
-	if wave.dispatchClosed || g.dispatchRun(parentSessionID) != waveID {
-		reason = decideWaveDrainReason(wave, summary)
-	}
-	if reason != "" {
-		drained = append([]threadCompletionSummary(nil), wave.Completed...)
-		wave.Completed = nil
-	}
-	if len(wave.PendingThreadIDs)+len(wave.Completed) == 0 {
-		delete(g.activeWaves, waveID)
-	}
-	g.asyncMu.Unlock()
-
-	g.savePersistedState()
-	if len(drained) > 0 && parentSessionID != "" && g.baseCtx.Err() == nil {
-		g.enqueueOrSubmitCoordinatorWakeup(projectID, parentSessionID, waveID, drained, reason)
-	}
-}
-
-func (g *Gateway) startVerification(parent *clefpb.Session, wakeup persistedPendingWakeup) bool {
-	parentSessionID, waveID := parent.GetId(), wakeup.WaveID
-	v, err := g.waveVerification(parent, wakeup)
-	if err == nil && v != nil {
-		err = g.cfg.Loop.Submit(g.baseCtx, parentSessionID, func(ctx context.Context) error { return g.verifyDispatchedWave(ctx, v) })
-	}
-	if err != nil {
-		g.publishSystemNotice(parentSessionID, "verify-"+waveID, "Verification stopped: "+err.Error(), true)
-		return true
-	}
-	if v != nil {
-		g.advanceReviewedThreads(wakeup)
-	}
-	return v != nil
-}
-
-func (w persistedPendingWakeup) approvedLaunch() bool {
-	return slices.ContainsFunc(w.Summaries, func(s threadCompletionSummary) bool { return s.RunID != "" })
-}
-
-func (g *Gateway) reviewedWaveTargets(parent *clefpb.Session, w persistedPendingWakeup) (map[string]bool, error) {
-	targets, err := g.orch.proposalTargets(parent.Id, w.WaveID)
+func (g *Gateway) reviewedWaveTargets(parent *clefpb.Session, w orchestration.Wake) (map[string]bool, error) {
+	targets, err := g.orch.ProposalTargets(parent.Id, w.WaveID)
 	if err != nil {
 		return nil, err
 	}
-	if len(targets) == 0 && !w.approvedLaunch() {
-		return nil, nil
+	if len(targets) == 0 && !w.Approved {
+		if g.selectedWorkspaceWave(parent, w) {
+			return nil, nil
+		}
+		return w.DirectReviewTargets(), nil
 	}
 	current := g.sessionSnapshot(w.ParentSessionID)
-	if len(targets) == 0 || current == nil || current.Id != parent.Id || !g.localCoordinator(current) || current.ProjectId != w.ProjectID || current.ToolId != parent.ToolId {
+	if len(targets) == 0 || !g.localCoordinator(current) || current.Id != parent.Id || current.ProjectId != w.ProjectID || current.ToolId != parent.ToolId {
 		return nil, errors.New("approved thread destination changed")
 	}
 	event, err := g.reviewedRunEvent(current.Id, w.WaveID, startThreadsMode, current.ToolId)
@@ -342,18 +99,18 @@ func (g *Gateway) reviewedWaveTargets(parent *clefpb.Session, w persistedPending
 	return targets, nil
 }
 
-func (g *Gateway) waveVerification(parent *clefpb.Session, w persistedPendingWakeup) (*verificationRun, error) {
+func (g *Gateway) waveVerification(parent *clefpb.Session, w orchestration.Wake) (*verificationRun, error) {
 	targets, err := g.reviewedWaveTargets(parent, w)
 	if err != nil {
 		return nil, err
 	}
 	if len(targets) == 0 {
-		return g.verificationFor(parent, w)
+		return nil, nil
 	}
 	if len(targets) != len(w.Summaries) {
-		return nil, errors.New("incomplete results from approved threads")
+		return nil, errors.New("incomplete thread results")
 	}
-	edits, reports, err := g.proposalReports(w, targets)
+	edits, reports, err := g.partitionWaveReports(w, targets)
 	if err != nil || len(edits) == 0 {
 		return nil, err
 	}
@@ -370,23 +127,19 @@ func (g *Gateway) waveVerification(parent *clefpb.Session, w persistedPendingWak
 	return v, nil
 }
 
-func (g *Gateway) validateWaveEditor(child *clefpb.Session, parent string, summary threadCompletionSummary) error {
+func (g *Gateway) validateWaveEditor(child *clefpb.Session, parent string, summary orchestration.Summary) error {
 	if err := g.checkEditRun(summary); err != nil {
 		return err
 	}
-	return g.validateProposalChild(child, parent, parsedDispatchThread{useWorktreeRequested: true})
+	return g.validateProposalChild(child, parent, orchestration.Assignment{UseWorktree: true})
 }
 
-func (r threadCompletionSummary) invalidReadOnlyReport() bool {
-	return r.Status != sessionlog.RunDone || r.Error != "" || len(r.ChangedFiles) != 0
-}
-
-func (g *Gateway) proposalReports(w persistedPendingWakeup, targets map[string]bool) (edits, reports []threadCompletionSummary, err error) {
+func (g *Gateway) partitionWaveReports(w orchestration.Wake, targets map[string]bool) (edits, reports []orchestration.Summary, err error) {
 	for _, summary := range w.Summaries {
 		write, ok := targets[summary.ThreadID]
 		child := g.sessionSnapshot(summary.ThreadID)
-		if !ok || child == nil || child.ProjectId != w.ProjectID {
-			return nil, nil, errors.New("approved thread no longer available")
+		if !ok || write != summary.ExpectsChanges || child == nil || child.ProjectId != w.ProjectID {
+			return nil, nil, errors.New("thread or workspace mode changed")
 		}
 		delete(targets, summary.ThreadID)
 		if write {
@@ -396,13 +149,158 @@ func (g *Gateway) proposalReports(w persistedPendingWakeup, targets map[string]b
 			edits = append(edits, summary)
 			continue
 		}
-		if !g.visibleProposalChild(child, w.ParentSessionID) {
+		if !g.readOnlyReceipt(child, w.ParentSessionID, summary) {
 			return nil, nil, errors.New("read-only thread unavailable")
 		}
 		reports = append(reports, summary)
 	}
-	if len(edits) != 0 && slices.ContainsFunc(reports, threadCompletionSummary.invalidReadOnlyReport) {
+	if len(edits) != 0 && slices.ContainsFunc(reports, orchestration.Summary.InvalidReadOnlyReport) {
 		return nil, nil, errors.New("a read-only assignment failed or has unexpected edits")
 	}
 	return edits, reports, nil
+}
+
+func (g *Gateway) readOnlyReceipt(child *clefpb.Session, parent string, summary orchestration.Summary) bool {
+	if !g.visibleProposalChild(child, parent) || summary.RunID == "" {
+		return false
+	}
+	return summary.Status != sessionlog.RunDone || g.executionReceipt(child.Id, summary.RunID) == sessionlog.RunDone
+}
+
+func (g *Gateway) coordinationSnapshot() orchestration.Ledger {
+	g.asyncMu.Lock()
+	defer g.asyncMu.Unlock()
+	return g.ledger.Clone()
+}
+
+func (g *Gateway) commitCoordination(change func(*orchestration.Ledger) error) error {
+	return g.commitCoordinationBatch(nil, change)
+}
+
+func (g *Gateway) commitCoordinationBatch(changes *orchestration.ActivityChanges, change func(*orchestration.Ledger) error) error {
+	if err := g.writeCoordination(changes, change); err != nil {
+		if errors.Is(err, orchestration.ErrUnchanged) {
+			return nil
+		}
+		return err
+	}
+	if changes != nil {
+		changes.Publish(g.publishSuggestion)
+	}
+	return nil
+}
+
+func (g *Gateway) writeCoordination(changes *orchestration.ActivityChanges, change func(*orchestration.Ledger) error) error {
+	g.persistMu.Lock()
+	defer g.persistMu.Unlock()
+	next := g.coordinationSnapshot()
+	if err := change(&next); err != nil {
+		return err
+	}
+	payload := g.snapshotWithCoordination(next)
+	save := func() error {
+		if err := g.writePersistedPayloadLocked(payload); err != nil {
+			return err
+		}
+		g.asyncMu.Lock()
+		g.ledger = next
+		g.asyncMu.Unlock()
+		return nil
+	}
+	return g.orch.CommitActivities(changes, payload.Subagents, save)
+}
+
+func (g *Gateway) runCoordinationTask(ctx context.Context, session string, task func(context.Context) error) error {
+	done, err := g.cfg.Loop.Enqueue(ctx, session, task)
+	if err != nil {
+		return err
+	}
+	return <-done
+}
+
+func (g *Gateway) scheduleWake(parent, key string) {
+	if key == "" || g.baseCtx.Err() != nil {
+		return
+	}
+	g.asyncWG.Go(func() {
+		if err := g.submitCoordinatorWakeupTurn(parent, key); err != nil {
+			slog.Error("coordination pending receipt", "wake", key, "err", err)
+		}
+	})
+}
+
+func (g *Gateway) abandonReservation(r orchestration.Reservation) {
+	var key string
+	err := g.commitCoordination(func(s *orchestration.Ledger) error {
+		var err error
+		key, err = g.orch.Abandon(s, r, g.dispatchRun(r.Parent), g.limitsFor(s, r.Project).Waves)
+		return err
+	})
+	if err != nil {
+		slog.Error("release unstarted reservation", "slot", r.Key, "err", err)
+		return
+	}
+	g.scheduleWake(r.Parent, key)
+}
+
+func (g *Gateway) finishDispatch(parent, run string) {
+	var key string
+	err := g.commitCoordination(func(s *orchestration.Ledger) error {
+		w := s.ActiveWaves[run]
+		if w == nil {
+			return orchestration.ErrUnchanged
+		}
+		var err error
+		key, err = g.orch.CloseWave(s, parent, run, g.limitsFor(s, w.ProjectID).Waves)
+		return err
+	})
+	if err != nil {
+		slog.Error("close coordination batch", "wave", run, "err", err)
+		return
+	}
+	g.scheduleWake(parent, key)
+}
+
+func (g *Gateway) completeAsyncThreadInWave(project, parent, id string, summary orchestration.Summary, activity *clefpb.SubagentActivity) error {
+	var key string
+	notify := false
+	changes := &orchestration.ActivityChanges{}
+	err := g.commitCoordinationBatch(changes, func(s *orchestration.Ledger) error {
+		var err error
+		key, notify, err = g.orch.Complete(s, project, parent, id, g.dispatchRun(parent), summary, g.limitsFor(s, project).Waves)
+		if err != nil {
+			return err
+		}
+		return g.orch.StageCompletion(changes, parent, summary, activity)
+	})
+	if err != nil {
+		return err
+	}
+	if notify && g.baseCtx.Err() == nil {
+		if err := g.publishThreadCompletionNotice(parent, summary); err != nil {
+			slog.Warn("queue thread report for reconciliation", "run", summary.RunID, "err", err)
+		}
+	}
+	g.scheduleWake(parent, key)
+	return nil
+}
+
+func (g *Gateway) claimWake(parent, key string) (orchestration.Wake, error) {
+	var result orchestration.Wake
+	err := g.commitCoordination(func(s *orchestration.Ledger) error {
+		var err error
+		result, err = s.Claim(parent, key)
+		return err
+	})
+	return result, err
+}
+
+func (g *Gateway) settleWake(w orchestration.Wake) error {
+	err := g.commitCoordination(func(s *orchestration.Ledger) error {
+		return s.Settle(w)
+	})
+	if err == nil {
+		g.releaseDispatchGrant(w.ParentSessionID, w.ParentRunID)
+	}
+	return err
 }

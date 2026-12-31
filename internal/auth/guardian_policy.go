@@ -41,10 +41,6 @@ func IsKernelRedline(in GuardianActionInput) (bool, string) {
 	return matchesDestructiveCommand(in.Command)
 }
 
-func (in GuardianActionInput) localDispatch() bool {
-	return in.DelegatedDispatch && in.ActionKind == "execute" && (in.Transport == "unix-socket" || in.Transport == "named-pipe")
-}
-
 func classifyGuardianAction(
 	in GuardianActionInput,
 	policy GuardianPolicy,
@@ -53,14 +49,11 @@ func classifyGuardianAction(
 		return "critical", GuardianEscalateHuman, "kernel_redline", reason
 	}
 	actionKind := strings.ToLower(strings.TrimSpace(in.ActionKind))
-	if in.AgentMode == AgentAsk {
-		return scopedDecision(in)
-	}
-	if in.localDispatch() {
-		return "low", GuardianAllowLowRisk, "guardian", "local coordinator dispatch authorized for this run"
-	}
-	if in.AgentMode != "" {
-		return scopedDecision(in)
+	if in.Runtime != nil {
+		if (in.Transport == "unix-socket" || in.Transport == "named-pipe") && in.Runtime.Allows(actionKind, in.TargetResource) {
+			return "low", GuardianAllowLowRisk, "guardian", "runtime permits this scoped operation"
+		}
+		return "high", GuardianEscalateHuman, "guardian", "runtime requires approval for this operation"
 	}
 	return legacyDecision(actionKind, policy)
 }

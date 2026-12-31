@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
@@ -14,16 +15,20 @@ import (
 type approvedThreadKey struct{}
 
 func (g *Gateway) proposalForStart(parent *clefpb.Session, start *clefpb.ThreadStart) (*clefpb.SubagentActivity, error) {
-	item := g.orch.proposal(start.ProposalId)
+	item := g.orch.Proposal(start.ProposalId)
 	p := item.GetProposal()
-	if p == nil || item.ParentSessionId != parent.Id || p.Epoch != parent.Epoch || item.RunId != p.RequestRunId || item.Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING {
+	if p == nil || p.RequestRunId == "" || item.ParentSessionId != parent.Id || p.Epoch != parent.Epoch || item.RunId != p.RequestRunId || item.Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING {
 		return nil, errors.New("suggestion expired or already started")
 	}
-	target := parsedDispatchThread{threadID: p.TargetSessionId, cli: item.ToolId, useWorktreeRequested: p.UseWorktree}
-	if _, err := g.proposedTarget(parent.ProjectId, parent.Id, target); err != nil {
+	target := orchestration.Assignment{ParentRunID: p.RequestRunId, ThreadID: p.TargetSessionId, CLI: item.ToolId, UseWorktree: p.UseWorktree}
+	child, err := g.proposedTarget(parent.ProjectId, parent.Id, target)
+	if err != nil {
 		return nil, err
 	}
-	if err := g.validateRequestedDispatchCLI(g.runtimeCLIs(), item.ToolId); err != nil {
+	if g.proposalRevision(child) != p.TargetRevision {
+		return nil, errors.New("suggested thread changed. Request a new suggestion")
+	}
+	if err := g.validateDispatchCLI(g.runtimeCLIs(true), item.ToolId, target); err != nil {
 		return nil, err
 	}
 	if pinned := magpieModel(item.ToolId); pinned != "" && pinned != fallbackStr(start.Model, item.Model) {
@@ -33,12 +38,6 @@ func (g *Gateway) proposalForStart(parent *clefpb.Session, start *clefpb.ThreadS
 }
 
 func (g *Gateway) prepareThreadBatch(parent *clefpb.Session, req *clefpb.SendPromptRequest) ([]*clefpb.SubagentActivity, error) {
-	g.asyncMu.Lock()
-	active := g.countActivePendingThreadsLocked(parent.Id)
-	g.asyncMu.Unlock()
-	if active+len(req.ThreadStarts) > g.coordWaveThreadLimit() {
-		return nil, errors.New("coordination wave concurrency limit reached")
-	}
 	items := make([]*clefpb.SubagentActivity, 0, len(req.ThreadStarts))
 	targets := make(map[string]bool)
 	for _, start := range req.ThreadStarts {
@@ -122,15 +121,8 @@ func (g *Gateway) claimThreadBatch(parent *clefpb.Session, req *clefpb.SendPromp
 	if err != nil {
 		return "", err
 	}
-	if err = g.orch.claimProposals(run, items); err != nil {
-		return "", err
-	}
-	if err = g.writePersistedState(); err != nil {
-		g.finishThreadBatch(req, run, err)
-		return "", fmt.Errorf("save thread start: %w", err)
-	}
-	for _, item := range items {
-		g.publishSuggestion(item)
+	if err = g.reserveThreadBatch(parent, req, run, items); err != nil {
+		return "", fmt.Errorf("reserve thread start: %w", err)
 	}
 	return request, nil
 }
@@ -138,7 +130,7 @@ func (g *Gateway) claimThreadBatch(parent *clefpb.Session, req *clefpb.SendPromp
 func (g *Gateway) finishThreadBatch(req *clefpb.SendPromptRequest, run string, err error) {
 	if req.WorkspaceMode == proposeMode {
 		confirmed := err == nil && g.cfg.Sessions.History(req.SessionId).Successful.ID == run
-		items := g.orch.finishSuggestions(req.SessionId, run, confirmed)
+		items := g.orch.FinishSuggestions(req.SessionId, run, confirmed)
 		if len(items) == 0 {
 			return
 		}
@@ -151,9 +143,10 @@ func (g *Gateway) finishThreadBatch(req *clefpb.SendPromptRequest, run string, e
 	if err == nil || req.WorkspaceMode != startThreadsMode {
 		return
 	}
+	g.finishDispatch(req.SessionId, run)
 	cause := errors.New(g.scrubber.ScrubString(err.Error()))
 	for _, start := range req.ThreadStarts {
-		if result := g.orch.finishProposal(start.ProposalId, run, "", "", cause); result != nil {
+		if result := g.orch.FinishProposal(start.ProposalId, run, "", "", cause); result != nil {
 			g.savePersistedState()
 			g.publishSuggestion(result)
 		}
@@ -164,7 +157,7 @@ func (g *Gateway) dispatchApprovedThread(ctx context.Context, parent *clefpb.Ses
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	item := g.orch.proposal(start.ProposalId)
+	item := g.orch.Proposal(start.ProposalId)
 	p := item.GetProposal()
 	if p == nil || item.RunId != run || item.ParentSessionId != parent.Id || item.Status != clefpb.SubagentStatus_SUBAGENT_STATUS_RUNNING || p.Epoch != parent.Epoch {
 		return errors.New("thread start changed")
@@ -174,7 +167,7 @@ func (g *Gateway) dispatchApprovedThread(ctx context.Context, parent *clefpb.Ses
 	if start.Model == "" && effort == "" {
 		effort = p.Effort
 	}
-	raw, err := json.Marshal(dispatchThreadInput{
+	raw, err := json.Marshal(orchestration.AssignmentInput{
 		ThreadID: p.TargetSessionId, Title: item.Role, CLI: item.ToolId, Model: model, Effort: effort,
 		Prompt: assignmentPrompt(item, start), UseWorktree: &p.UseWorktree,
 	})

@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"net"
 	"net/http"
 	"os"
@@ -20,11 +19,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"google.golang.org/protobuf/proto"
-
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
+	"google.golang.org/protobuf/proto"
 )
 
 type waveTestEnv struct {
@@ -228,7 +228,7 @@ func TestCoordinationWaveKnowledgeArtifactsAndMemoryTracking(t *testing.T) {
 
 	env.gw.asyncWG.Wait()
 	env.gw.asyncMu.Lock()
-	remainingWaves := len(env.gw.activeWaves)
+	remainingWaves := len(env.gw.ledger.ActiveWaves)
 	env.gw.asyncMu.Unlock()
 	if remainingWaves != 0 {
 		t.Fatalf("expected activeWaves cleared after completion, got %d", remainingWaves)
@@ -324,16 +324,16 @@ func TestCoordinationWaveBudgetGuardAndExplicitPrompt(t *testing.T) {
 
 	for _, wid := range []string{"wave-b1", "wave-b2"} {
 		tid := "th-" + wid
-		env.gw.registerAsyncThreadInWave(env.project.GetId(), env.mainID, tid, wid, "all_done")
-		env.gw.completeAsyncThreadInWave(env.project.GetId(), env.mainID, wid, threadCompletionSummary{
-			ThreadID: tid, Title: tid, Status: "done",
+		registerFixtureSlot(t, env.gw, env.project.GetId(), env.mainID, tid, wid, "all_done")
+		completeFixtureSlot(t, env.gw, env.project.GetId(), env.mainID, wid, orchestration.Summary{
+			ThreadID: tid, RunID: "run-" + tid, Title: tid, Status: "done",
 		})
 		waitPromptChannel(t, promptCh, "autonomous "+wid)
 	}
 
-	env.gw.registerAsyncThreadInWave(env.project.GetId(), env.mainID, "th-wave-b3", "wave-b3", "all_done")
-	env.gw.completeAsyncThreadInWave(env.project.GetId(), env.mainID, "wave-b3", threadCompletionSummary{
-		ThreadID: "th-wave-b3", Title: "th-wave-b3", Status: "done",
+	registerFixtureSlot(t, env.gw, env.project.GetId(), env.mainID, "th-wave-b3", "wave-b3", "all_done")
+	completeFixtureSlot(t, env.gw, env.project.GetId(), env.mainID, "wave-b3", orchestration.Summary{
+		ThreadID: "th-wave-b3", RunID: "run-th-wave-b3", Title: "th-wave-b3", Status: "done",
 	})
 	env.gw.asyncWG.Wait()
 
@@ -360,13 +360,13 @@ func TestCoordinationWaveBudgetGuardAndExplicitPrompt(t *testing.T) {
 	}
 
 	env.gw.asyncMu.Lock()
-	env.gw.pendingWakeups[env.mainID] = append(env.gw.pendingWakeups[env.mainID], persistedPendingWakeup{
+	env.gw.ledger.Pending[env.mainID] = append(env.gw.ledger.Pending[env.mainID], orchestration.Wake{
 		ParentSessionID: env.mainID,
 		ProjectID:       env.project.GetId(),
 		WaveID:          "wave-queued",
 		WaveDepth:       2,
 		Reason:          "recovered",
-		Summaries: []threadCompletionSummary{{
+		Summaries: []orchestration.Summary{{
 			ThreadID: "th-queued-9", Title: "QueuedWorker", Status: "interrupted",
 		}},
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
@@ -382,7 +382,7 @@ func TestCoordinationWaveBudgetGuardAndExplicitPrompt(t *testing.T) {
 	}
 	env.gw.asyncMu.Lock()
 	defer env.gw.asyncMu.Unlock()
-	if len(env.gw.pendingWakeups[env.mainID]) != 1 {
+	if len(env.gw.ledger.Pending[env.mainID]) != 1 {
 		t.Fatal("pending summaries consumed without permission")
 	}
 
@@ -414,7 +414,7 @@ func TestCoordinationWaveRestartRecovery(t *testing.T) {
 	}, &child)
 
 	gw1.setSessionRunStatus(child.GetId(), "running")
-	gw1.registerAsyncThreadInWave(proj.GetId(), mainID, child.GetId(), "wave-crash-1", "all_done")
+	registerFixtureSlot(t, gw1, proj.GetId(), mainID, child.GetId(), "wave-crash-1", "all_done")
 
 	rawState, err := os.ReadFile(filepath.Join(solirHome, "meta", "gateway_state.json"))
 	if err != nil {
@@ -430,8 +430,8 @@ func TestCoordinationWaveRestartRecovery(t *testing.T) {
 
 	gw2 := openTestProjectGateway(t, solirHome, userHome)
 	gw2.asyncMu.Lock()
-	activeAfterRestart := len(gw2.activeWaves)
-	wakeups := append([]persistedPendingWakeup(nil), gw2.pendingWakeups[mainID]...)
+	activeAfterRestart := len(gw2.ledger.ActiveWaves)
+	wakeups := append([]orchestration.Wake(nil), gw2.ledger.Pending[mainID]...)
 	gw2.asyncMu.Unlock()
 	if activeAfterRestart != 0 {
 		t.Fatalf("expected activeWaves reconciled empty on restart, got %d", activeAfterRestart)
@@ -463,7 +463,7 @@ func TestCoordinationWaveRestartRecovery(t *testing.T) {
 	gw3 := openTestProjectGateway(t, solirHome, userHome)
 	defer func() { _ = gw3.Close() }()
 	gw3.asyncMu.Lock()
-	wakeupsThird := len(gw3.pendingWakeups[mainID])
+	wakeupsThird := len(gw3.ledger.Pending[mainID])
 	gw3.asyncMu.Unlock()
 	if wakeupsThird != 1 {
 		t.Fatalf("expected recovery to remain idempotent on second restart, got %d queued wakeups", wakeupsThird)
@@ -750,7 +750,7 @@ func TestCoordinationWaveConcurrencyLimitAndMultiWaveIsolation(t *testing.T) {
 	}
 
 	env.gw.asyncMu.Lock()
-	waveA := env.gw.activeWaves["wave-a"]
+	waveA := env.gw.ledger.ActiveWaves["wave-a"]
 	waveAPolicy := ""
 	if waveA != nil {
 		waveAPolicy = waveA.WakePolicy
@@ -783,7 +783,7 @@ func TestCoordinationWaveConcurrencyLimitAndMultiWaveIsolation(t *testing.T) {
 
 	env.gw.asyncWG.Wait()
 	env.gw.asyncMu.Lock()
-	remaining := len(env.gw.activeWaves)
+	remaining := len(env.gw.ledger.ActiveWaves)
 	env.gw.asyncMu.Unlock()
 	if remaining != 0 {
 		t.Fatalf("expected activeWaves empty after both waves finish, got %d", remaining)
@@ -815,13 +815,13 @@ func TestCoordinateDrainsOnceAfterFastWorker(t *testing.T) {
 		return parsedCLIOutput{Text: "reviewed"}, nil
 	}
 	for _, id := range []string{"first", "second"} {
-		g.registerAsyncThreadInWave(project, parent, id, run, wakePolicyAllDone)
-		report := threadCompletionSummary{ThreadID: id, Status: "done"}
-		g.completeAsyncThreadInWave(project, parent, run, report)
-		g.completeAsyncThreadInWave(project, parent, run, report)
+		registerFixtureSlot(t, g, project, parent, id, run, orchestration.WakePolicyAllDone)
+		report := orchestration.Summary{ThreadID: id, RunID: "run-" + id, Status: "done"}
+		completeFixtureSlot(t, g, project, parent, run, report)
+		completeFixtureSlot(t, g, project, parent, run, report)
 	}
-	waves, _, _ := g.snapshotAsyncCoordinationState()
-	if len(waves) != 1 || len(waves[0].Completed) != 2 || len(waves[0].PendingThreadIDs) != 0 {
+	waves, _, _ := g.coordinationSnapshot().Persisted()
+	if len(waves) != 1 || len(waves[0].Completed) != 2 || len(waves[0].Slots) != 0 {
 		t.Fatalf("unexpected batch: %+v", waves)
 	}
 	end()
@@ -844,15 +844,15 @@ func TestVerificationLocalSubmissionStartsNewWaveBudget(t *testing.T) {
 	env := newWaveTestEnv(t)
 	g := env.gw
 	g.asyncMu.Lock()
-	g.waveDepthByParent[env.mainID] = g.coordWaveLimit()
-	g.waveDepthByParent["other"] = 1
+	g.ledger.Depths[env.mainID] = g.limitsFor(&g.ledger, env.project.Id).Waves
+	g.ledger.Depths["other"] = 1
 	g.asyncMu.Unlock()
 	var res clefpb.SendPromptResponse
 	callGatewayTestRPC(t, env.clientPipe, "new-budget", clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{SessionId: env.mainID, WorkspaceMode: "coordinate", ToolId: "claude", Prompt: "Review source"}, &res)
 	g.asyncWG.Wait()
 	g.asyncMu.Lock()
 	defer g.asyncMu.Unlock()
-	if g.waveDepthByParent[env.mainID] != 0 || g.waveDepthByParent["other"] != 1 {
+	if g.ledger.Depths[env.mainID] != 0 || g.ledger.Depths["other"] != 1 {
 		t.Fatal("new submission did not reset only its own budget")
 	}
 }

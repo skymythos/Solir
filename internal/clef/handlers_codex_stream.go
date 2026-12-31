@@ -10,12 +10,10 @@ import (
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
-	"github.com/SkyMythos-ai/skybot/internal/identifier"
+
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 )
-
-const maxBlockSuffixBytes = 32
 
 const maxRateLimitFailoverRetries = 3
 
@@ -81,10 +79,8 @@ func (g *Gateway) executeStructuredAttempt(
 		mainBlockID,
 	)
 
-	authority, _ := ctx.Value(agentRunKey{}).(agentRun)
-	bridge.agentMode = authority.mode
 	bridge.workDir = turnReq.WorkDir
-	bridge.readOnly = turnReq.ReadOnly || sendReq.GetWorkspaceMode() != "write"
+	bridge.readOnly = turnReq.ReadOnly || !adapters.WritableWorkspaceMode(sendReq.GetWorkspaceMode())
 	res, runErr := g.adapters.RunTurn(ctx, turnReq, bridge.handleEvent)
 	if runErr == nil && res.Thread != nil {
 		g.recordNativeThread(sessionID, runID, res.Thread)
@@ -192,15 +188,4 @@ func resolveRateLimitResetUnix(nowUnix int64, rl *adapters.RateLimitError, defau
 		cooldown = sandbox.DefaultProfileCooldownSeconds
 	}
 	return nowUnix + int64(cooldown)
-}
-
-func sanitizeCodexBlockSuffix(raw string, seq int) string {
-	cleaned := identifier.Segment(strings.TrimSpace(raw), '_')
-	if cleaned == "" {
-		return fmt.Sprintf("%d", seq)
-	}
-	if len(cleaned) > maxBlockSuffixBytes {
-		return cleaned[:maxBlockSuffixBytes]
-	}
-	return cleaned
 }

@@ -73,7 +73,7 @@ func (g *Gateway) opPtySpawn(ctx context.Context, conn *peerConn, req *clefpb.Rp
 			return nil, err
 		}
 		if resp.GetSession() != nil {
-			g.registerSSHPtyHost(resp.GetSession().GetSessionId(), hostID)
+			g.sshPeers.RegisterPTY(resp.GetSession().GetSessionId(), hostID)
 		}
 		return &resp, nil
 	}
@@ -111,7 +111,7 @@ func (g *Gateway) opPtyResize(ctx context.Context, conn *peerConn, req *clefpb.R
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	if hostID := g.sshHostForPTY(in.GetSessionId()); hostID != "" {
+	if hostID := g.sshPeers.PTYHost(in.GetSessionId()); hostID != "" {
 		var resp clefpb.PtyResizeResponse
 		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_PTY_RESIZE, &in, &resp); err != nil {
 			return nil, err
@@ -140,12 +140,12 @@ func (g *Gateway) opPtyKill(ctx context.Context, conn *peerConn, req *clefpb.Rpc
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
-	if hostID := g.sshHostForPTY(in.GetSessionId()); hostID != "" {
+	if hostID := g.sshPeers.PTYHost(in.GetSessionId()); hostID != "" {
 		var resp clefpb.PtyKillResponse
 		if err := g.proxySSHOp(ctx, hostID, clefpb.ClefOp_CLEF_OP_PTY_KILL, &in, &resp); err != nil {
 			return nil, err
 		}
-		g.deleteSSHPtyHost(in.GetSessionId())
+		g.sshPeers.DeletePTY(in.GetSessionId())
 		return &resp, nil
 	}
 	if g.pty == nil {
@@ -218,13 +218,7 @@ func peerCanReceivePTYOutput(peer PeerContext, profile sandbox.PtyProfile) bool 
 }
 
 func (g *Gateway) snapshotPeers() []*peerConn {
-	g.peersMu.RLock()
-	defer g.peersMu.RUnlock()
-	out := make([]*peerConn, 0, len(g.peers))
-	for p := range g.peers {
-		out = append(out, p)
-	}
-	return out
+	return g.peers.Snapshot()
 }
 
 func requirePTYUser(conn *peerConn, detail string) error {

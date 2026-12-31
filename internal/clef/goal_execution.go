@@ -42,7 +42,7 @@ func (g *Gateway) runIdleGoal(ctx context.Context, conn *peerConn, sid, after st
 		return nil
 	}
 	s := g.sessionSnapshot(sid)
-	if s == nil || s.Archived || s.Goal == nil || s.Goal.Status != goalActive || s.Goal.RunId != "" {
+	if s == nil || s.Archived || s.GetGoal().GetStatus() != goalActive || s.Goal.RunId != "" {
 		return nil
 	}
 	if len(g.orch.ListQueue(sid)) > 0 {
@@ -52,7 +52,7 @@ func (g *Gateway) runIdleGoal(ctx context.Context, conn *peerConn, sid, after st
 		return g.suspendGoal(s, "busy")
 	}
 	defer g.admissions.Delete(sid)
-	if !g.goalAuthorized(conn, s, permit) || g.runSnapshot(sid).GetRunId() != after || g.turnInProgress(sid) {
+	if g.coordinationBusy(sid) || !g.goalAuthorized(conn, s, permit) || g.runSnapshot(sid).GetRunId() != after || g.turnInProgress(sid) {
 		return g.suspendGoal(s, "changed")
 	}
 	return g.startGoalTurn(ctx, conn, s, permit)

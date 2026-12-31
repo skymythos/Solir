@@ -98,9 +98,12 @@ func (g *Gateway) maybeAutoNameSession(sid, prompt string) {
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, cleanSID, updated)
 }
 
-func (g *Gateway) captureInitialTurnCheckpoint(ctx context.Context, sid, runID string) (string, string, bool) {
+func (g *Gateway) captureInitialTurnCheckpoint(ctx context.Context, sid, runID, mode string) (string, string, bool) {
 	session := g.sessionSnapshot(sid)
-	workDir, err := g.resolveWritableSessionDir(session.GetProjectId(), sid)
+	if mode != workspaceMode && mode != "write" && (session.GetWorkspaceId() != "" || g.isProjectMainChatSession(session)) {
+		return "", "", false
+	}
+	workDir, err := g.turnSnapshotDir(ctx, session)
 	if err != nil {
 		return "", "", false
 	}
@@ -158,13 +161,13 @@ func mergePersistedCheckpoint(prev, next persistedCheckpoint) persistedCheckpoin
 	return out
 }
 
-func (g *Gateway) refreshTurnGitCheckpoint(ctx context.Context, sid, runID, prompt string) {
+func (g *Gateway) refreshTurnGitCheckpoint(ctx context.Context, sid, runID, prompt, mode string) {
 	cleanSID := strings.TrimSpace(sid)
 	cleanRunID := strings.TrimSpace(runID)
 	if cleanSID == "" || cleanRunID == "" {
 		return
 	}
-	treeSHA, workDir, ok := g.captureInitialTurnCheckpoint(ctx, cleanSID, cleanRunID)
+	treeSHA, workDir, ok := g.captureInitialTurnCheckpoint(ctx, cleanSID, cleanRunID, mode)
 	if !ok && !g.hasSessionCheckpoint(cleanSID, cleanRunID) {
 		g.recordSessionCheckpoint(persistedCheckpoint{
 			CheckpointID: cleanRunID,

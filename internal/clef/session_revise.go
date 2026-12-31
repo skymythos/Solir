@@ -56,7 +56,7 @@ func (g *Gateway) canRevise(sess *clefpb.Session, in *clefpb.SendPromptRequest) 
 	if current := g.sessionSnapshot(sess.Id); current == nil || current.Goal.GetStatus() == goalActive || current.Revision != in.ExpectedRevision {
 		return historyChanged()
 	}
-	if in.WorkspaceMode == "" || in.WorkspaceMode == "coordinate" || in.HandoffConfirmed {
+	if in.WorkspaceMode == "" || dispatchMode(in.WorkspaceMode) || in.HandoffConfirmed {
 		return errors.New("choose a local conversation mode before editing history")
 	}
 	if in.WorkspaceMode == "write" && sess.WorktreeMode != "worktree" {

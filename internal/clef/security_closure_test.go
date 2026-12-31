@@ -307,9 +307,9 @@ func TestSecurityClosureGuardianNormalizationTransportAndDomainElevation(t *test
 		"tool_execution":    "tool_execution",
 	}
 	for rawKind, want := range actionCases {
-		got := mapApprovalPromptToGuardianAction(adapters.ApprovalPrompt{Kind: rawKind})
+		got := (adapters.ApprovalPrompt{Kind: rawKind}).ActionKind()
 		if got != want {
-			t.Fatalf("mapApprovalPromptToGuardianAction(%q) = %q, want %q", rawKind, got, want)
+			t.Fatalf("ActionKind(%q) = %q, want %q", rawKind, got, want)
 		}
 	}
 
@@ -328,21 +328,23 @@ func TestSecurityClosureGuardianNormalizationTransportAndDomainElevation(t *test
 	}
 
 	localBridge := newStructuredStreamBridge(gw, context.Background(), localConn, "sess-g1", "proj-g1", "run-1", "claude", "", "blk-1")
-	if dec, ok := localBridge.evaluateCodexGuardian(adapters.ApprovalPrompt{Kind: "read", Target: "internal/clef/gateway.go"}, false); !ok || dec != "accept" {
+	localBridge.ctx = context.WithValue(localBridge.ctx, agentRunKey{}, agentRun{mode: auth.AgentAuto})
+	localBridge.workDir = t.TempDir()
+	if dec, ok := evaluateFixtureAction(localBridge, adapters.ApprovalPrompt{Kind: "read", Target: "gateway.go", VerifiedPath: "gateway.go"}); !ok || dec != "accept" {
 		t.Fatalf("expected workspace_read auto-allow over local IPC, got dec=%q ok=%v", dec, ok)
 	}
-	if dec, ok := localBridge.evaluateCodexGuardian(adapters.ApprovalPrompt{Kind: "file_change", Target: "README.md"}, false); !ok || dec != "accept" {
+	if dec, ok := evaluateFixtureAction(localBridge, adapters.ApprovalPrompt{Kind: "file_change", Target: "README.md", VerifiedPath: "README.md"}); !ok || dec != "accept" {
 		t.Fatalf("expected workspace_write auto-allow over local IPC, got dec=%q ok=%v", dec, ok)
 	}
-	if dec, ok := localBridge.evaluateCodexGuardian(adapters.ApprovalPrompt{Kind: "command_execution", Target: "go test ./..."}, false); ok || dec != "" {
+	if dec, ok := evaluateFixtureAction(localBridge, adapters.ApprovalPrompt{Kind: "command_execution", Target: "go test ./..."}); ok || dec != "" {
 		t.Fatalf("expected command_execution to escalate to human, got dec=%q ok=%v", dec, ok)
 	}
-	if dec, ok := localBridge.evaluateCodexGuardian(adapters.ApprovalPrompt{Kind: "read", Target: filepath.Join(userHome, ".ssh", "id_ed25519")}, false); ok || dec != "" {
+	if dec, ok := evaluateFixtureAction(localBridge, adapters.ApprovalPrompt{Kind: "read", Target: filepath.Join(userHome, ".ssh", "id_ed25519")}); ok || dec != "" {
 		t.Fatalf("expected protected path read to escalate to human, got dec=%q ok=%v", dec, ok)
 	}
 
 	pairedBridge := newStructuredStreamBridge(gw, context.Background(), pairedConn, "sess-g2", "proj-g1", "run-2", "claude", "", "blk-2")
-	if dec, ok := pairedBridge.evaluateCodexGuardian(adapters.ApprovalPrompt{Kind: "workspace_read", Target: "README.md"}, false); ok || dec != "" {
+	if dec, ok := evaluateFixtureAction(pairedBridge, adapters.ApprovalPrompt{Kind: "workspace_read", Target: "README.md"}); ok || dec != "" {
 		t.Fatalf("expected non-local paired-p2p transport to trigger Guardian redline escalation, got dec=%q ok=%v", dec, ok)
 	}
 	pairedReceipts := gw.guardian.ListReceipts(1, "sess-g2")
@@ -354,7 +356,7 @@ func TestSecurityClosureGuardianNormalizationTransportAndDomainElevation(t *test
 	}
 
 	nilBridge := newStructuredStreamBridge(gw, context.Background(), nil, "sess-g3", "proj-g1", "run-3", "claude", "", "blk-3")
-	if dec, ok := nilBridge.evaluateCodexGuardian(adapters.ApprovalPrompt{Kind: "workspace_write", Target: "README.md"}, false); ok || dec != "" {
+	if dec, ok := evaluateFixtureAction(nilBridge, adapters.ApprovalPrompt{Kind: "workspace_write", Target: "README.md"}); ok || dec != "" {
 		t.Fatalf("expected nil conn unpaired transport to escalate, got dec=%q ok=%v", dec, ok)
 	}
 
@@ -715,6 +717,9 @@ func TestOptionalProfileImageDoesNotInterruptAntigravity(t *testing.T) {
 	if !g.activeRuntime("agy", "") || !g.activeRuntime("agy", "local") || g.activeRuntime("agy", "unrelated") {
 		t.Fatal("incorrect runtime scope")
 	}
+	if !g.shouldSuppressOptionalDomainPrompt("lh3.googleusercontent.com", "local") || g.shouldSuppressOptionalDomainPrompt("files.openai.com", "local") {
+		t.Fatal("a background domain must match the runtime of the active project")
+	}
 	finish()
 	if g.activeRuntime("agy", "") {
 		t.Fatal("stale runtime matched")
@@ -730,28 +735,73 @@ func (r *residentCodexTestAdapter) HasResidentWorker(toolID string) bool {
 	return r.resident && strings.EqualFold(strings.TrimSpace(toolID), "codex")
 }
 
-func TestCodexBackgroundAssetDomainDoesNotInterruptActiveOrResidentCodex(t *testing.T) {
-	for _, validHost := range []string{
-		"sdmntpreastus3.oaiusercontent.com",
-		"sdmntprwestus2.oaiusercontent.com",
-		"SDMNTPREASTUS3.OAIUSERCONTENT.COM.",
-	} {
-		if !isCodexBackgroundAssetHost(validHost) {
-			t.Fatalf("expected %q recognized as Codex background asset host", validHost)
+func TestCodexFileServiceUsesNetworkApproval(t *testing.T) {
+	gw := openStageATestGateway(t, t.TempDir(), t.TempDir())
+	defer func() {
+		if err := gw.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	worker := &residentCodexTestAdapter{stubCodexStreamAdapter: newStubCodexStreamAdapter()}
+	installTestAdapter(t, gw, worker)
+	const project = "files-project"
+	gw.stateMu.Lock()
+	gw.sessionsMeta["files"] = &clefpb.Session{Id: "files", ToolId: "codex", ProjectId: project}
+	gw.stateMu.Unlock()
+	h := startSecurityApprovalHarness(t, gw, clefpb.GrantScope_GRANT_SCOPE_DENY)
+	defer h.close()
+	check := func(host, projectID string, want sandbox.GrantScope, count int) {
+		t.Helper()
+		got, err := gw.handleDomainElevation(t.Context(), host, projectID)
+		if err != nil || got != want || h.requestCount() != count {
+			t.Fatalf("%s: scope %v, approval count %d, error %v", host, got, h.requestCount(), err)
 		}
 	}
-	for _, otherHost := range []string{
-		"oaiusercontent.com",
-		"sdmntpr.oaiusercontent.com",
-		"files.oaiusercontent.com",
-		"sub.sdmntpreastus3.oaiusercontent.com",
-		"sdmntpreastus3.oaiusercontent.com.evil.test",
-	} {
-		if isCodexBackgroundAssetHost(otherHost) {
-			t.Fatalf("expected %q rejected by isCodexBackgroundAssetHost", otherHost)
-		}
-	}
+	finish := gw.beginSessionRun("files", "active")
+	check("FILES.OPENAI.COM.", project, sandbox.ScopeDeny, 1)
+	finish()
+	worker.resident = true
+	h.setScope(clefpb.GrantScope_GRANT_SCOPE_ONCE)
+	check("files.openai.com", project, sandbox.ScopeOnce, 2)
+	h.setScope(clefpb.GrantScope_GRANT_SCOPE_PROJECT)
+	check("files.openai.com", project, sandbox.ScopeOnce, 3)
+	h.setScope(clefpb.GrantScope_GRANT_SCOPE_DENY)
+	check("files.openai.com", project, sandbox.ScopeOnce, 3)
+	check("files.openai.com", "other", sandbox.ScopeDeny, 4)
+	check("files.openai.com.example.org", project, sandbox.ScopeDeny, 5)
+	check("sdmntprwestus2.oaiusercontent.com", project, sandbox.ScopeDeny, 5)
+}
 
+func TestUnboundFileServiceApprovalIsOnceOnly(t *testing.T) {
+	gw := openStageATestGateway(t, t.TempDir(), t.TempDir())
+	defer func() {
+		if err := gw.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	h := startSecurityApprovalHarness(t, gw, clefpb.GrantScope_GRANT_SCOPE_ONCE)
+	defer h.close()
+	for range 2 {
+		scope, err := gw.handleDomainElevation(t.Context(), "files.openai.com", "")
+		if err != nil || scope != sandbox.ScopeOnce {
+			t.Fatalf("scope %v error %v", scope, err)
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.requests) != 2 || h.requests[0].AllowRememberForProject || h.requests[1].AllowRememberForProject {
+		t.Fatal("a shared proxy without a project offered persistent access")
+	}
+}
+
+func TestCodexBackgroundAssetDomainDoesNotInterruptActiveOrResidentCodex(t *testing.T) {
+	for _, host := range []string{"sdmntpreastus3.oaiusercontent.com", "SDMNTPRWESTUS2.OAIUSERCONTENT.COM."} {
+		t.Run(host, func(t *testing.T) { checkCodexAssetApproval(t, host) })
+	}
+}
+
+func checkCodexAssetApproval(t *testing.T, host string) {
+	t.Helper()
 	gw := openStageATestGateway(t, t.TempDir(), t.TempDir())
 	defer func() {
 		if err := gw.Close(); err != nil {
@@ -764,8 +814,7 @@ func TestCodexBackgroundAssetDomainDoesNotInterruptActiveOrResidentCodex(t *test
 	harness := startSecurityApprovalHarness(t, gw, clefpb.GrantScope_GRANT_SCOPE_ONCE)
 	defer harness.close()
 
-	const sedimentHost = "sdmntpreastus3.oaiusercontent.com"
-	scopeIdle, err := gw.handleDomainElevation(t.Context(), sedimentHost, "")
+	scopeIdle, err := gw.handleDomainElevation(t.Context(), host, "proj-codex")
 	if err != nil || scopeIdle != sandbox.ScopeOnce || harness.requestCount() != 1 {
 		t.Fatalf("expected escalation when Codex is neither active nor resident: scope=%v err=%v count=%d", scopeIdle, err, harness.requestCount())
 	}
@@ -775,14 +824,14 @@ func TestCodexBackgroundAssetDomainDoesNotInterruptActiveOrResidentCodex(t *test
 	gw.stateMu.Unlock()
 
 	finishActive := gw.beginSessionRun("sess-codex", "run-codex-1")
-	scopeActive, err := gw.handleDomainElevation(t.Context(), sedimentHost, "")
+	scopeActive, err := gw.handleDomainElevation(t.Context(), host, "proj-codex")
 	finishActive()
 	if err != nil || scopeActive != sandbox.ScopeDeny || harness.requestCount() != 1 {
 		t.Fatalf("expected silent deny during active Codex turn: scope=%v err=%v count=%d", scopeActive, err, harness.requestCount())
 	}
 
 	residentStub.resident = true
-	scopeResident, err := gw.handleDomainElevation(t.Context(), sedimentHost, "")
+	scopeResident, err := gw.handleDomainElevation(t.Context(), host, "proj-codex")
 	if err != nil || scopeResident != sandbox.ScopeDeny || harness.requestCount() != 1 {
 		t.Fatalf("expected silent deny while idle resident Codex worker lives: scope=%v err=%v count=%d", scopeResident, err, harness.requestCount())
 	}
@@ -790,14 +839,17 @@ func TestCodexBackgroundAssetDomainDoesNotInterruptActiveOrResidentCodex(t *test
 		t.Fatalf("expected suppressed background checks not to spam audit receipts, got %d", gotReceipts)
 	}
 
+	if gw.shouldSuppressOptionalDomainPrompt("files.openai.com.example.org", "") || gw.shouldSuppressOptionalDomainPrompt("lh3.googleusercontent.com", "") {
+		t.Fatal("resident Codex cannot suppress other network approval requests")
+	}
 	residentStub.resident = false
 	harness.setScope(clefpb.GrantScope_GRANT_SCOPE_PROJECT)
-	scopeRemember, err := gw.handleDomainElevation(t.Context(), sedimentHost, "")
+	scopeRemember, err := gw.handleDomainElevation(t.Context(), host, "proj-codex")
 	if err != nil || scopeRemember != sandbox.ScopeOnce || harness.requestCount() != 2 {
 		t.Fatalf("expected explicit project remember to succeed: scope=%v err=%v count=%d", scopeRemember, err, harness.requestCount())
 	}
 	residentStub.resident = true
-	scopeTrusted, err := gw.handleDomainElevation(t.Context(), sedimentHost, "")
+	scopeTrusted, err := gw.handleDomainElevation(t.Context(), host, "proj-codex")
 	if err != nil || scopeTrusted != sandbox.ScopeOnce || harness.requestCount() != 2 {
 		t.Fatalf("expected explicitly remembered domain to remain allowed without re-prompting: scope=%v err=%v count=%d", scopeTrusted, err, harness.requestCount())
 	}
@@ -832,4 +884,8 @@ func TestConcurrentDomainElevationSerializesAndReusesRememberedGrant(t *testing.
 	if got := harness.requestCount(); got != 1 {
 		t.Fatalf("expected 1 serialized human prompt across %d concurrent requests, got %d", workers, got)
 	}
+}
+
+func evaluateFixtureAction(b *structuredStreamBridge, p adapters.ApprovalPrompt) (string, bool) {
+	return b.evaluateRuntimeAction(p, b.assessApproval(p))
 }

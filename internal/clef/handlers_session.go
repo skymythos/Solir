@@ -63,6 +63,9 @@ func (g *Gateway) opSessionCreate(ctx context.Context, conn *peerConn, req *clef
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
+	if in.WorkspaceBranch != "" || in.WorkspaceId != "" {
+		return g.createWorkspaceSession(ctx, conn, &in, req.GetIdempotencyKey())
+	}
 	if in.GetUseWorktree() {
 		return nil, errors.New("choose a baseline at the first edit")
 	}
@@ -101,18 +104,23 @@ func (g *Gateway) createSessionWithID(ctx context.Context, in *clefpb.CreateSess
 		return nil, err
 	}
 	if g.isRemoteCreateRequest(in, projectID) {
+		if in.WorkspaceBranch != "" || in.WorkspaceId != "" {
+			return nil, errors.New("workspaces require a local project")
+		}
 		return g.createRemoteSessionMeta(in)
 	}
 	title := fallbackStr(in.GetTitle(), "New Session")
 	toolID := g.resolveProfileDefaultTool(in.GetAgentProfileId(), in.GetToolId())
 	parentID := strings.TrimSpace(in.GetParentSessionId())
-	if projectID != "" && parentID == "" && in.GetUseWorktree() {
-		parentID = g.projectMainSessionID(projectID)
-	}
-
 	mode := "current"
-	if in.GetUseWorktree() {
+	switch {
+	case in.WorkspaceBranch != "" || in.WorkspaceId != "":
+		mode = workspaceMode
+	case in.GetUseWorktree():
 		mode = "new_worktree"
+		if projectID != "" && parentID == "" {
+			parentID = g.projectMainSessionID(projectID)
+		}
 	}
 	sess := &clefpb.Session{
 		Id:               id,
@@ -121,6 +129,8 @@ func (g *Gateway) createSessionWithID(ctx context.Context, in *clefpb.CreateSess
 		AgentProfileId:   in.GetAgentProfileId(),
 		SandboxProfileId: fallbackStr(in.GetSandboxProfileId(), g.activeSandboxProfileID()),
 		ParentSessionId:  parentID,
+		WorkspaceId:      in.WorkspaceId,
+		Branch:           in.WorkspaceBranch,
 		ToolId:           toolID,
 		Model:            strings.TrimSpace(in.GetModel()),
 		Effort:           strings.TrimSpace(in.GetEffort()),
@@ -316,6 +326,19 @@ func (g *Gateway) updateSessionSetting(req *clefpb.RpcRequest, in sessionRequest
 	return g.saveSessionUpdate(sid, sess), nil
 }
 
+func (g *Gateway) checkSessionArchiveLocked(sid string, sess *clefpb.Session, archived bool) error {
+	if archived && g.turnInProgress(sid) {
+		return errors.New("stop the active turn before archiving")
+	}
+	if archived && g.projectsMeta[sess.GetProjectId()].GetMainSessionId() == sid {
+		return errors.New("archive the project to archive its main session")
+	}
+	if !archived && sess.Archived && sess.WorkspaceId == sid {
+		return g.checkWorkspaceNameLocked(sess)
+	}
+	return nil
+}
+
 func (g *Gateway) opSessionSetArchived(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.SetSessionArchivedRequest
 	sid, err := parseSessionRequest(req, &in)
@@ -323,11 +346,8 @@ func (g *Gateway) opSessionSetArchived(_ context.Context, _ *peerConn, req *clef
 		return nil, err
 	}
 	sess, err := g.editSessionMetadata(sid, func(sess *clefpb.Session) error {
-		if in.GetArchived() && g.turnInProgress(sid) {
-			return errors.New("stop the active turn before archiving")
-		}
-		if in.GetArchived() && g.projectsMeta[sess.GetProjectId()].GetMainSessionId() == sid {
-			return errors.New("archive the project to archive its main session")
+		if err := g.checkSessionArchiveLocked(sid, sess, in.GetArchived()); err != nil {
+			return err
 		}
 		sess.Archived = in.GetArchived()
 		if sess.Archived {

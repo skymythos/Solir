@@ -203,7 +203,7 @@ func TestStageADAGTrustLedgerGuardianAndRemoteDenial(t *testing.T) {
 	localConn, stopLocal := startPeerPipe(t, gw, localPeer)
 	defer stopLocal()
 
-	if _, _, err := gw.orch.RegisterGate("proj-1", "gate-1", "Approve Deploy", "Confirm rollout"); err != nil {
+	if _, _, err := gw.orch.RegisterGate(gateQuestion("proj-1", "gate-1", "Approve Deploy", "Confirm rollout"), nil); err != nil {
 		t.Fatal(err)
 	}
 

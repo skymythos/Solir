@@ -3,6 +3,7 @@ package clef
 import (
 	"testing"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
@@ -28,7 +29,7 @@ func TestApprovedChildChangedReceiver(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := &clefpb.SendPromptRequest{SessionId: child.Id, ToolId: "codex", WorkspaceMode: "read", Prompt: "Inspect current changes"}
-	dispatch := parsedDispatchThread{approved: true, threadID: child.Id, cli: "codex"}
+	dispatch := orchestration.Assignment{Approved: true, ThreadID: child.Id, CLI: "codex"}
 	err = g.recordChildDispatch(child, env.mainID, "next", dispatch, req)
 	if err == nil || err.Error() != requiredHandoff().Error() {
 		t.Fatalf("changed destination accepted: %v", err)
@@ -39,7 +40,7 @@ func TestApprovedChildChangedReceiver(t *testing.T) {
 }
 
 func TestApprovedChildRecovery(t *testing.T) {
-	store := NewOrchestrationStore()
+	store := orchestration.New()
 	running := clefpb.SubagentStatus_SUBAGENT_STATUS_RUNNING
 	completed := clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED
 	for _, activity := range []*clefpb.SubagentActivity{
@@ -50,7 +51,7 @@ func TestApprovedChildRecovery(t *testing.T) {
 		activity.ParentSessionId = "main"
 		store.UpsertSubagent(activity)
 	}
-	recovered := NewOrchestrationStore()
+	recovered := orchestration.New()
 	recovered.ImportSubagents(store.ExportSubagents())
 	if len(recovered.ListAllSubagents()) != 3 {
 		t.Fatal("activities not recovered")

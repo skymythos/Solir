@@ -16,10 +16,6 @@ import (
 type DomainGates = turnkey.DomainGates
 type IsolationSpec = turnkey.IsolationSpec
 
-func IsCodexBackgroundAssetHost(rawHost string) bool {
-	return turnkey.IsCodexBackgroundAssetHost(rawHost)
-}
-
 func CheckCodexSandboxAuthReady(profileHome string, envOverlay map[string]string) (string, bool) {
 	return turnkey.CheckCodexSandboxAuthReady(profileHome, envOverlay)
 }
@@ -34,23 +30,6 @@ func WorkerHomeScope(envOverlay map[string]string) string {
 
 func ComputeCodexIsolationKey(spec IsolationSpec) string {
 	return turnkey.ComputeCodexIsolationKey(spec)
-}
-
-func ScopeClaudeTools(toolID, workspaceMode string, batchEdit bool, args []string) []string {
-	if toolID != "claude" {
-		return args
-	}
-	switch workspaceMode {
-	case "propose":
-		return append(args, "--tools", "Read,Glob,Grep")
-	case "discuss":
-		return append(args, "--tools", "")
-	case "write":
-		if batchEdit {
-			return append(args, "--tools", "Read,Glob,Grep,Edit,Write")
-		}
-	}
-	return args
 }
 
 func ScopeAntigravityWorker(turn *adapters.TurnRequest, settingsPath, mcpPath, runDir, mode string, snap sandbox.PersistedPolicy) {

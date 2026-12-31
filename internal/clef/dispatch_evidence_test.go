@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 )
 
@@ -41,14 +42,20 @@ func TestDispatchEvidenceIncludesChildWorktreeNewFile(t *testing.T) {
 		t.Fatalf("expected file to be absent from the project checkout, got %v", err)
 	}
 
-	wakeup := persistedPendingWakeup{
+	fixtureExecution(t, env.gw, child, "edit-evidence", "write", "done")
+	wakeup := orchestration.Wake{
 		ProjectID:       env.project.GetId(),
 		ParentSessionID: env.mainID,
-		Summaries: []threadCompletionSummary{{
+		Summaries: []orchestration.Summary{{
 			ThreadID: child.GetId(),
 			Status:   "done",
 		}},
 	}
+	if strings.Contains(env.gw.reviewEvidence(wakeup), content) {
+		t.Fatal("unbound edit exposed files")
+	}
+	wakeup.Summaries[0].RunID = "edit-evidence"
+	wakeup.Summaries[0].ExpectsChanges = true
 	evidence := env.gw.reviewEvidence(wakeup)
 	if !strings.Contains(evidence, "[Worktree evidence "+child.GetId()+"]") {
 		t.Fatalf("expected evidence for child %s, got %q", child.GetId(), evidence)

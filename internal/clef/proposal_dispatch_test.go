@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"google.golang.org/protobuf/proto"
 )
@@ -61,7 +62,7 @@ func TestProjectProposalStartOnce(t *testing.T) {
 		t.Fatal("child created before acceptance")
 	}
 	g.orch.ImportSubagents(g.orch.ExportSubagents())
-	pending := g.orch.proposal(ids[0])
+	pending := g.orch.Proposal(ids[0])
 	if pending.RunId == "" || pending.RunId != pending.Proposal.RequestRunId || pending.Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING {
 		t.Fatalf("lost completed suggestion on restart: %v", pending)
 	}
@@ -96,11 +97,11 @@ func TestProjectProposalStartOnce(t *testing.T) {
 	if child.WorkspaceMode != "read" || child.Model != "future-model" || child.Effort != "high" || child.ToolId != "codex" || !strings.Contains(child.Prompt, "Read checkout details") || !strings.Contains(child.Prompt, "Include untracked files") {
 		t.Fatalf("wrong assignment: %v", child)
 	}
-	act := g.orch.proposal(ids[0])
+	act := g.orch.Proposal(ids[0])
 	if act.Status != clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED || act.ChildSessionId != child.SessionId || act.RunId != receipt.RunId {
 		t.Fatalf("unlinked start: %v", act)
 	}
-	if g.orch.proposal(ids[1]).Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING {
+	if g.orch.Proposal(ids[1]).Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING {
 		t.Fatal("unselected task changed")
 	}
 	second, err := submitProjectRequest(t, env, approved, "start-once")
@@ -129,7 +130,7 @@ func TestProjectProposalStaleBatch(t *testing.T) {
 		t.Fatal("accepted a batch from two requests")
 	}
 	store := env.gw.orch
-	if store.proposal(a).Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING {
+	if store.Proposal(a).Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING {
 		t.Fatal("invalid batch consumed the first suggestion")
 	}
 	editFixtureProposal(t, store, a, func(item *clefpb.SubagentActivity) {
@@ -138,11 +139,11 @@ func TestProjectProposalStaleBatch(t *testing.T) {
 	if _, err := submitProjectRequest(t, env, startTestThreads(env, a), "stale"); err == nil {
 		t.Fatal("accepted a stale suggestion")
 	}
-	if err := store.claimProposals("run-aborted", []*clefpb.SubagentActivity{store.proposal(b)}); err != nil {
+	if err := store.CommitActivities(orchestration.StartProposals("run-aborted", []*clefpb.SubagentActivity{store.Proposal(b)}), store.ExportSubagents(), func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	store.ImportSubagents(store.ExportSubagents())
-	if store.proposal(b).Status != clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED {
+	if store.Proposal(b).Status != clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED {
 		t.Fatal("interrupted proposal remained active after restart")
 	}
 	if _, err := submitProjectRequest(t, env, startTestThreads(env, b), "interrupted"); err == nil {
@@ -194,10 +195,18 @@ func TestProjectProposalReuseAndAutoModel(t *testing.T) {
 	}
 	assertAutoChild(t, g, child.Id)
 	next := startTestThreads(env, ids[0])
-	suggestion := g.orch.proposal(ids[0])
+	suggestion := g.orch.Proposal(ids[0])
 	if suggestion.Model != "previous" || suggestion.Proposal.Effort != "high" {
 		t.Fatalf("missing original recommendation %v", suggestion)
 	}
+	next.ThreadStarts[0].Model = suggestion.Model
+	if _, err := submitProjectRequest(t, env, next, "stale-selection"); err == nil || len(started) != 1 {
+		t.Fatal("a different suggestion continued a thread changed since review")
+	}
+	execute := g.toolExecHook
+	fresh := suggestTestThreads(t, env, "refreshed", input)
+	g.toolExecHook = execute
+	next = startTestThreads(env, fresh[0])
 	next.ThreadStarts[0].Model = suggestion.Model
 	if _, err := submitProjectRequest(t, env, next, "clear-effort"); err != nil {
 		t.Fatal(err)
@@ -231,7 +240,7 @@ func TestProjectProposalAutoNewCodexThread(t *testing.T) {
 	g := env.gw
 	g.syncSessionRuntimeSelection(env.mainID, "codex", "parent-selection", "high")
 	ids := suggestTestThreads(t, env, "suggest", map[string]any{"prompt": "Inspect checkout"})
-	suggested := g.orch.proposal(ids[0])
+	suggested := g.orch.Proposal(ids[0])
 	if suggested.ToolId != "codex" || suggested.Model != "parent-selection" || suggested.Proposal.Effort != "high" {
 		t.Fatalf("suggestion did not inherit parent runtime: %v", suggested)
 	}
@@ -269,18 +278,23 @@ func TestProjectProposalMixedVerification(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent := requireSessionSnapshot(t, g, env.mainID)
-	readID, editID := g.orch.proposal(ids[0]).ChildSessionId, g.orch.proposal(ids[1]).ChildSessionId
+	readID, editID := g.orch.Proposal(ids[0]).ChildSessionId, g.orch.Proposal(ids[1]).ChildSessionId
 	if readID == "" || editID == "" || requireSessionSnapshot(t, g, readID).WorktreePath != "" || requireSessionSnapshot(t, g, editID).WorktreePath == "" {
 		t.Fatalf("unexpected mixed dispatch %v", g.orch.ListAllSubagents())
 	}
-	wave := persistedPendingWakeup{
-		ProjectID: env.project.Id, ParentSessionID: parent.Id, WaveID: start.RunId, Reason: wakePolicyAllDone,
-		Summaries: []threadCompletionSummary{{ThreadID: readID, Status: "done", OutputTail: "read evidence"}, {ThreadID: editID, Status: "done"}},
+	wave := orchestration.Wake{
+		ProjectID: env.project.Id, ParentSessionID: parent.Id, WaveID: start.RunId, Reason: orchestration.WakePolicyAllDone,
+		Summaries: []orchestration.Summary{{ThreadID: readID, RunID: g.runSnapshot(readID).GetRunId(), Status: "done", OutputTail: "read evidence"}, {ThreadID: editID, RunID: g.runSnapshot(editID).GetRunId(), ExpectsChanges: true, Status: "done"}},
 	}
 	check, err := g.waveVerification(parent, wave)
 	if err != nil || check == nil || len(check.wave.Summaries) != 1 || check.wave.Summaries[0].ThreadID != editID || !strings.Contains(check.readOnlyReports, "read evidence") {
 		t.Fatalf("lost review boundary: %v, %v", check, err)
 	}
+	wave.Summaries[0].ExpectsChanges = true
+	if _, err = g.waveVerification(parent, wave); err == nil {
+		t.Fatal("a report changed its approved role")
+	}
+	wave.Summaries[0].ExpectsChanges = false
 	wave.Summaries[0].Status = "failed"
 	if _, err = g.waveVerification(parent, wave); err == nil {
 		t.Fatal("failed reader ignored in integration")
@@ -319,7 +333,7 @@ func TestProjectProposalChildMovedBeforeStart(t *testing.T) {
 	if _, err := submitProjectRequest(t, env, start, "missing"); err == nil {
 		t.Fatal("accepted an edit without an isolated worktree")
 	}
-	if g.orch.proposal(id).Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING || len(g.activeWaves) != 0 {
+	if g.orch.Proposal(id).Status != clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING || len(g.ledger.ActiveWaves) != 0 {
 		t.Fatal("moved thread consumed a proposal")
 	}
 }

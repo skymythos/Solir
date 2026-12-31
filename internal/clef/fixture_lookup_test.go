@@ -3,7 +3,9 @@ package clef
 import (
 	"testing"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
 func requireSessionSnapshot(t *testing.T, g *Gateway, id string) *clefpb.Session {
@@ -26,13 +28,12 @@ func editFixtureSession(t *testing.T, g *Gateway, id string, edit func(*clefpb.S
 	edit(session)
 }
 
-func editFixtureProposal(t *testing.T, store *OrchestrationStore, id string, edit func(*clefpb.SubagentActivity)) {
+func editFixtureProposal(t *testing.T, store *orchestration.Store, id string, edit func(*clefpb.SubagentActivity)) {
 	t.Helper()
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	item := store.subagents[id]
+	item := store.Proposal(id)
 	if item == nil || item.Proposal == nil {
 		t.Fatalf("missing fixture proposal %q", id)
 	}
 	edit(item)
+	store.ImportSubagents(map[string]statefile.Messages[*clefpb.SubagentActivity]{item.ParentSessionId: {item}})
 }

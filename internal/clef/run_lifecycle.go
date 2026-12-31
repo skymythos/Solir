@@ -7,20 +7,20 @@ import (
 	"fmt"
 	"strings"
 
-	"google.golang.org/protobuf/proto"
-
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
-	runInterrupted     = "interrupted"
-	runBlocked         = "blocked"
+	runInterrupted     = orchestration.Interrupted
+	runBlocked         = orchestration.Blocked
 	runWaitingApproval = "waiting_approval"
 	runStopping        = "stopping"
 	runFinishing       = "finishing"
-	runUnknown         = "unknown"
+	runUnknown         = orchestration.Unknown
 	runSuperseded      = "superseded"
 )
 
@@ -128,6 +128,9 @@ func (g *Gateway) restoreLocalRuns() {
 		return
 	}
 	for sid, sess := range g.sessionsMeta {
+		if change := sess.GetVerifiedChange(); change.GetVerifyScriptSha256() != "" && g.checkVerificationOrigin(g.sessionSnapshot(sid), change.VerificationRunId, change.ManualBranch) != nil {
+			sess.VerifiedChange = nil
+		}
 		h := g.cfg.Sessions.History(sid)
 		if f := h.Successful; f.ID != "" {
 			sess.ToolId, sess.Model, sess.Effort = f.Tool, f.Model, f.Effort
@@ -149,6 +152,10 @@ func (g *Gateway) restoreLocalRuns() {
 }
 
 func (g *Gateway) reserveRun(parent context.Context, id string, in *clefpb.SendPromptRequest) (context.Context, error) {
+	if !g.asyncWG.Begin() {
+		return nil, errRuntimeDraining
+	}
+	defer g.asyncWG.End()
 	sid := in.SessionId
 	fact := g.acceptedFact(id, in)
 	g.runStateMu.Lock()
@@ -175,6 +182,7 @@ func (g *Gateway) reserveRun(parent context.Context, id string, in *clefpb.SendP
 	a.prediction = nil
 	a.native = nil
 	a.cancel, a.runID, a.status, a.lastOutput = cancel, id, sessionlog.RunAccepted, ""
+	a.finishingOK = false
 	a.effort = in.Effort
 	a.tool, a.model, a.acceptedSeq = in.ToolId, in.Model, f.AcceptedSeq
 	g.sessionActivity[sid] = a
@@ -200,33 +208,38 @@ func (g *Gateway) markDispatch(sid, id string) error {
 }
 
 func (g *Gateway) stopLocalRun(in *clefpb.StopSessionRequest) (proto.Message, error) {
-	sid, id := in.SessionId, in.ExpectedRunId
+	a, err := g.requestStop(in)
+	if err != nil {
+		return nil, err
+	}
+	if a.cancel != nil {
+		return &clefpb.TurnEvent{SessionId: in.SessionId, RunId: a.runID, Status: a.status, ToolId: a.tool, Model: a.model, Effort: a.effort, AcceptedSeq: a.acceptedSeq}, nil
+	}
+	req := &clefpb.SendPromptRequest{SessionId: in.SessionId, ToolId: a.tool, Model: a.model, Effort: a.effort}
+	if err = g.finishLocalRun(req, a.runID, context.Canceled, nil, 0); !errors.Is(err, context.Canceled) {
+		return nil, err
+	}
+	return g.runSnapshot(in.SessionId), nil
+}
+
+func (g *Gateway) requestStop(in *clefpb.StopSessionRequest) (sessionActivity, error) {
+	g.launchMu.Lock()
+	defer g.launchMu.Unlock()
 	g.runStateMu.Lock()
-	a := g.sessionActivity[sid]
-	if id == "" || id != a.runID || a.status == runFinishing {
-		g.runStateMu.Unlock()
-		return nil, errors.New("target run is no longer active")
+	defer g.runStateMu.Unlock()
+	a := g.sessionActivity[in.SessionId]
+	if a.runID == "" || a.runID != in.ExpectedRunId || a.status == runFinishing {
+		return a, errors.New("target run is no longer active")
 	}
-	if a.status == runUnknown && in.ReconcileInterrupted {
-		a.status = runStopping
-		g.sessionActivity[sid] = a
-		g.runStateMu.Unlock()
-		req := &clefpb.SendPromptRequest{SessionId: sid, ToolId: a.tool, Model: a.model, Effort: a.effort}
-		err := g.finishLocalRun(req, id, context.Canceled, nil, 0)
-		if !errors.Is(err, context.Canceled) {
-			return nil, err
-		}
-		return g.runSnapshot(sid), nil
-	}
-	if a.cancel == nil {
-		g.runStateMu.Unlock()
-		return nil, errors.New("execution requires reconciliation")
+	if a.cancel == nil && (a.status != runUnknown || !in.ReconcileInterrupted) {
+		return a, errors.New("execution requires reconciliation")
 	}
 	a.status = runStopping
-	a.cancel()
-	g.sessionActivity[sid] = a
-	g.runStateMu.Unlock()
-	return &clefpb.TurnEvent{SessionId: sid, RunId: id, Status: a.status, ToolId: a.tool, Model: a.model, Effort: a.effort, AcceptedSeq: a.acceptedSeq}, nil
+	if a.cancel != nil {
+		a.cancel()
+	}
+	g.sessionActivity[in.SessionId] = a
+	return a, nil
 }
 
 func (a sessionActivity) mayFinish(id string) bool {
@@ -245,6 +258,7 @@ func (g *Gateway) finishLocalRun(in *clefpb.SendPromptRequest, id string, execEr
 		execErr = context.Canceled
 	}
 	a.status = runFinishing
+	a.finishingOK = execErr == nil
 	if a.cancel != nil {
 		a.cancel()
 		a.cancel = nil
@@ -287,6 +301,7 @@ func (g *Gateway) finishLocalRun(in *clefpb.SendPromptRequest, id string, execEr
 }
 
 func (a *sessionActivity) complete(status string) {
+	a.coordination = nil
 	a.status = status
 	if status != sessionlog.RunDone {
 		a.prediction.stop()
