@@ -29,6 +29,7 @@ inductive ClefOp where
   | maasSetProviderEnabled
   | maasDeleteProvider
   | maasSetCliRouting
+  | maasSetDecisionPolicy
   | ptyList
   | terminalSources
   | navigationSettings
@@ -142,6 +143,7 @@ def isMaasMutationOp : ClefOp → Bool
   | .maasSetProviderEnabled => true
   | .maasDeleteProvider     => true
   | .maasSetCliRouting      => true
+  | .maasSetDecisionPolicy  => true
   | _                       => false
 
 def opTrustTier : ClefOp → OpTrustTier
@@ -162,6 +164,7 @@ def opTrustTier : ClefOp → OpTrustTier
   | .maasSetProviderEnabled => .trustLocalHostOnly
   | .maasDeleteProvider     => .trustLocalHostOnly
   | .maasSetCliRouting      => .trustLocalHostOnly
+  | .maasSetDecisionPolicy  => .trustLocalHostOnly
   | .ptyList                => .trustPairedDevice
   | .terminalSources        => .trustLocalHostOnly
   | .navigationSettings     => .trustLocalHostOnly

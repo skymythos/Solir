@@ -426,4 +426,838 @@ theorem stale_preview_rejected (active current response : Nat × Nat × Nat)
     simp [acceptPreview, different]
   · simp [acceptPreview, same]
 
+namespace Journey
+
+structure Key where
+  project : Nat
+  root : Nat
+  child : Nat
+  deriving DecidableEq
+
+structure Request where
+  owner : Key
+  run : Nat
+  approval : Nat
+  command : Nat
+  deriving DecidableEq
+
+inductive Stage where
+  | running | pending | ready | executing | done | rejected | stopped
+  deriving DecidableEq
+
+structure Job where
+  request : Request
+  stage : Stage
+  calls : Nat
+
+inductive Policy where
+  | auto | eligibleFull
+
+def assess (q : Request) : Policy → Job
+  | .auto => ⟨q, .pending, 0⟩
+  | .eligibleFull => ⟨q, .ready, 0⟩
+
+structure Receipt where
+  request : Request
+  verified : Bool
+  allow : Bool
+
+def record (j : Job) (r : Receipt) : Job :=
+  if j.stage = .pending ∧ j.request = r.request ∧ r.verified then
+    {j with stage := if r.allow then .ready else .rejected}
+  else j
+
+def execute (j : Job) : Job :=
+  if j.stage = .ready then {j with stage := .executing, calls := j.calls + 1} else j
+
+theorem eligible_full_no_prompt (q : Request) :
+    (assess q .eligibleFull).stage = .ready ∧ (execute (assess q .eligibleFull)).calls = 1 :=
+  ⟨rfl, rfl⟩
+
+theorem auto_requires_current_grant (q : Request) (r : Receipt) :
+    (execute (record (assess q .auto) r)).calls = 1 ↔
+      q = r.request ∧ r.verified = true ∧ r.allow = true := by
+  by_cases h : q = r.request
+  · cases v : r.verified <;> cases a : r.allow <;> simp [assess, record, execute, h, v, a]
+  · simp [assess, record, execute, h]
+
+theorem stale_receipt (j : Job) (r : Receipt) (h : j.request ≠ r.request) :
+    record j r = j := by
+  simp [record, h]
+
+theorem replaced_run (j : Job) (r : Receipt) (h : j.request.run ≠ r.request.run) :
+    record j r = j :=
+  stale_receipt j r (fun eq => h (congrArg Request.run eq))
+
+theorem first_decision_wins (j : Job) (r later : Receipt)
+    (pending : j.stage = .pending) (same : j.request = r.request) (ok : r.verified = true) :
+    record (record j r) later = record j r := by
+  cases a : r.allow <;> simp [record, pending, same, ok, a]
+
+theorem execute_once (j : Job) : execute (execute j) = execute j := by
+  by_cases h : j.stage = .ready <;> simp [execute, h]
+
+inductive Panel where
+  | main | closed | context | overview (project root : Nat) | thread (key : Key)
+  deriving DecidableEq
+
+structure Decision where
+  origin : Panel
+  receipt : Receipt
+
+abbrev Ledger := Key → Job
+
+def overview (k : Key) := Panel.overview k.project k.root
+
+def applyDecision (jobs : Ledger) (d : Decision) : Ledger :=
+  fun k =>
+    if k = d.receipt.request.owner ∧ (d.origin = overview k ∨ d.origin = .thread k) then
+      record (jobs k) d.receipt
+    else jobs k
+
+theorem main_chat_cannot_authorize (jobs : Ledger) (r : Receipt) :
+    applyDecision jobs ⟨.main, r⟩ = jobs := by
+  funext k
+  simp [applyDecision, overview]
+
+theorem other_worker_unchanged (jobs : Ledger) (d : Decision) (key : Key)
+    (other : key ≠ d.receipt.request.owner) : applyDecision jobs d key = jobs key := by
+  simp [applyDecision, other]
+
+def viaThread (d : Decision) : Decision :=
+  if d.origin = overview d.receipt.request.owner then
+    {d with origin := .thread d.receipt.request.owner}
+  else d
+
+theorem same_decision (jobs : Ledger) (d : Decision) :
+    applyDecision jobs d = applyDecision jobs (viaThread d) := by
+  by_cases view : d.origin = overview d.receipt.request.owner
+  · funext k
+    by_cases h : k = d.receipt.request.owner <;> simp [viaThread, applyDecision, view, h]
+  · simp [viaThread, view]
+
+theorem overview_refines_thread (jobs : Ledger) (trace : List Decision) :
+    trace.foldl applyDecision jobs = (trace.map viaThread).foldl applyDecision jobs := by
+  induction trace generalizing jobs with
+  | nil => rfl
+  | cons d ds ih =>
+    simp only [List.map_cons, List.foldl_cons]
+    rw [same_decision jobs d]
+    exact ih _
+
+def resolved (j : Job) (mark : Option Nat) : Bool :=
+  decide (j.stage = .done ∧ mark = some j.request.run)
+
+def setResolved (j : Job) (mark : Option Nat) (seen : Nat) (value : Bool) : Option Nat :=
+  if j.stage = .done ∧ seen = j.request.run then
+    if value then some seen else none
+  else mark
+
+theorem reopen_current (j : Job) (done : j.stage = .done) (mark : Option Nat) :
+    resolved j (setResolved j mark j.request.run false) = false := by
+  simp [resolved, setResolved, done]
+
+theorem new_run_invalidates_resolution (j : Job) (seen : Nat) (mark : Option Nat)
+    (old : seen ≠ j.request.run) (value : Bool) :
+    resolved j (some seen) = false ∧ setResolved j mark seen value = mark := by
+  simp [resolved, setResolved, old]
+
+def running (jobs : Ledger) (rows : List Key) : Nat :=
+  (rows.filter fun k => decide ((jobs k).stage = .running ∨
+    (jobs k).stage = .ready ∨ (jobs k).stage = .executing)).length
+
+theorem pending_excluded (jobs : Ledger) (k : Key) (rows : List Key)
+    (waiting : (jobs k).stage = .pending) : running jobs (k :: rows) = running jobs rows := by
+  simp [running, waiting]
+
+abbrev Origins := Key → List Nat
+
+def attach (origins : Origins) (k : Key) (turn : Nat) : Origins :=
+  fun i => if i = k then turn :: origins i else origins i
+
+def rows (origins : Origins) : Key → Prop := fun k => origins k ≠ []
+
+theorem reuse_preserves_rows (origins : Origins) (k : Key) (turn : Nat) (known : rows origins k) :
+    rows (attach origins k turn) = rows origins := by
+  funext i
+  by_cases h : i = k
+  · subst i
+    unfold rows at known
+    simp [rows, attach, known]
+  · simp [rows, attach, h]
+
+theorem retained_link (origins : Origins) (k : Key) (old : Nat) (later : List Nat)
+    (linked : old ∈ origins k) :
+    old ∈ (later.foldl (fun acc turn => attach acc k turn) origins) k := by
+  induction later generalizing origins with
+  | nil => exact linked
+  | cons turn turns ih =>
+    simp only [List.foldl_cons]
+    apply ih
+    simp [attach, linked]
+
+structure Window where
+  panel : Panel
+  mainDraft : Nat
+  drafts : Key → Nat
+  jobs : Ledger
+  origins : Origins
+
+def navigate (w : Window) (p : Panel) : Window := {w with panel := p}
+
+theorem independent_navigation (w : Window) (p : Panel) (keys : List Key) :
+    (navigate w p).jobs = w.jobs ∧ (navigate w p).drafts = w.drafts ∧
+    (navigate w p).mainDraft = w.mainDraft ∧ running (navigate w p).jobs keys = running w.jobs keys :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+def steer (w : Window) (k : Key) (run : Nat) : Window :=
+  let j := w.jobs k
+  if w.panel = .thread k ∧ j.request.run = run ∧
+      (j.stage = .running ∨ j.stage = .pending ∨ j.stage = .ready ∨ j.stage = .executing) then
+    {w with drafts := fun i => if i = k then 0 else w.drafts i}
+  else w
+
+theorem steer_is_local (w : Window) (k other : Key) (run : Nat) (distinct : other ≠ k) :
+    (steer w k run).mainDraft = w.mainDraft ∧ (steer w k run).drafts other = w.drafts other ∧
+    (steer w k run).jobs = w.jobs ∧ (steer w k run).origins = w.origins := by
+  simp only [steer]
+  split <;> simp [distinct]
+
+theorem stale_steer (w : Window) (k : Key) (run : Nat) (old : (w.jobs k).request.run ≠ run) :
+    steer w k run = w := by
+  simp [steer, old]
+
+structure Context where
+  revision : Nat → Nat
+  shared : Nat → List Nat
+  history : Key → List Nat
+
+def load (c : Context) (k : Key) := (c.revision k.project, c.shared k.project, c.history k)
+
+def appendPrivate (c : Context) (k : Key) (message : Nat) : Context :=
+  {c with history := fun i => if i = k then message :: c.history i else c.history i}
+
+def publish (c : Context) (project seen note : Nat) : Context :=
+  if c.revision project = seen then
+    {c with revision := fun p => if p = project then seen + 1 else c.revision p,
+            shared := fun p => if p = project then note :: c.shared p else c.shared p}
+  else c
+
+theorem private_history_is_local (c : Context) (k other : Key) (message : Nat) (h : k ≠ other) :
+    load (appendPrivate c other message) k = load c k := by
+  simp [load, appendPrivate, h]
+
+theorem foreign_publication (c : Context) (k : Key) (project seen note : Nat)
+    (foreign : k.project ≠ project) : load (publish c project seen note) k = load c k := by
+  by_cases h : c.revision project = seen <;> simp [load, publish, foreign, h]
+
+theorem next_turn_sees_publication (c : Context) (k : Key) (note : Nat) :
+    load (publish c k.project (c.revision k.project) note) k =
+    (c.revision k.project + 1, note :: c.shared k.project, c.history k) := by
+  simp [load, publish]
+
+theorem stale_publication (c : Context) (project seen first second : Nat)
+    (current : c.revision project = seen) :
+    publish (publish c project seen first) project seen second = publish c project seen first := by
+  simp [publish, current]
+
+end Journey
+
+namespace Overview
+
+inductive Route where
+  | waiting | workspace | propose
+  deriving DecidableEq
+
+def route (policy : Option ExecutionPolicy) (draft : Option Bool) (chosen : Bool) : Route :=
+  match policy with
+  | none => .waiting
+  | some p => if refreshDraft p draft chosen then .propose else .workspace
+
+theorem manual_starts_with_suggestions (p : ExecutionPolicy) (draft : Option Bool)
+    (chosen : Bool) (h : manualMode p = true) :
+    route (some p) draft chosen = .propose := by
+  simp [route, refreshDraft, h]
+
+theorem safe_draft_stays_manual (p : ExecutionPolicy) :
+    route (some p) (some true) false = .propose := by
+  simp [route, passive_read_preserves_manual_draft]
+
+theorem clearing_draft_restores_workspace (p : ExecutionPolicy) (h : manualMode p = false) :
+    route (some p) none false = .workspace := by
+  simp [route, new_draft_uses_policy, h]
+
+structure Scope where
+  worker : Journey.Key
+  run : Nat
+  binding : Nat
+  deriving DecidableEq
+
+inductive Phase where
+  | unknown | review | landing | merged
+  deriving DecidableEq
+
+structure Pull where
+  scope : Scope
+  isOpen : Bool
+  confirmedMerge : Bool
+  draft : Option Bool
+  queued : Bool
+  approved : Bool
+  automatic : Bool
+  awaiting : Bool
+
+def phase (current : Scope) (p : Pull) : Phase :=
+  if p.scope ≠ current then .unknown
+  else if p.confirmedMerge then .merged
+  else if !p.isOpen || p.draft != some false then .unknown
+  else if p.queued || (p.approved && p.automatic) then .landing
+  else if p.awaiting then .review
+  else .unknown
+
+theorem other_run_or_binding_is_unknown (k : Scope) (p : Pull) (old : p.scope ≠ k) :
+    phase k p = .unknown := by
+  simp [phase, old]
+
+theorem landing_requires_queue_or_auto (k : Scope) (p : Pull)
+    (h : phase k p = .landing) :
+    p.scope = k ∧ p.isOpen = true ∧ p.draft = some false ∧
+      (p.queued = true ∨ (p.approved = true ∧ p.automatic = true)) := by
+  unfold phase at h
+  split at h <;> simp_all
+  split at h <;> simp_all
+  split at h <;> simp_all
+  cases hq : p.queued <;> simp_all
+  cases hw : p.awaiting <;> simp_all
+
+def allMerged (k : Scope) (bound : List Pull) : Bool :=
+  !bound.isEmpty && bound.all (fun p => phase k p == .merged)
+
+theorem all_bound_current (k : Scope) (bound : List Pull) (h : allMerged k bound = true) :
+    bound ≠ [] ∧ ∀ p ∈ bound, p.scope = k ∧ p.confirmedMerge = true := by
+  simp [allMerged] at h
+  refine ⟨h.1, ?_⟩
+  intro p member
+  have ok := h.2 p member
+  unfold phase at ok
+  split at ok <;> simp_all
+  split at ok <;> simp_all
+  split at ok <;> simp_all
+  split at ok <;> simp_all
+
+structure Row where
+  key : Scope
+  finished : Bool
+  bound : List Pull
+  days : Nat
+  mark : Option (Nat × Bool)
+
+def marked (x : Row) (value : Bool) := decide (x.mark = some (x.key.run, value))
+def resolved (x : Row) : Bool :=
+  x.finished && (marked x true || decide (x.days ≥ 7) ||
+    (allMerged x.key x.bound && !marked x false))
+
+def reopen (x : Row) : Row := { x with days := 0, mark := some (x.key.run, false) }
+
+theorem active_never_resolved (x : Row) (live : x.finished = false) :
+    resolved x = false := by
+  simp [resolved, live]
+
+theorem reopen_precedes_merge (x : Row) : resolved (reopen x) = false := by
+  simp [resolved, reopen, marked]
+
+theorem no_early_resolution (x : Row) (fresh : x.days < 7)
+    (user : marked x true = false) (pending : allMerged x.key x.bound = false) :
+    resolved x = false := by
+  simp [resolved, user, pending, Nat.not_le.mpr fresh]
+
+theorem inactive_week (x : Row) (finished : x.finished = true) (week : 7 ≤ x.days) :
+    resolved x = true := by
+  simp [resolved, finished, week]
+
+theorem old_mark_ignored (x : Row) (run : Nat) (value : Bool) (old : run ≠ x.key.run) :
+    resolved { x with mark := some (run, value) } = resolved { x with mark := none } := by
+  simp [resolved, marked, old]
+
+end Overview
+
+namespace Inputs
+
+structure Item where
+  project : Nat
+  path : Nat
+  revision : Nat
+  deriving DecidableEq
+
+structure Transfer where
+  observed : Item
+  nextRevision : Nat
+  localUser : Bool
+  cancelled : Bool
+  expected : List Nat
+  written : List Nat
+
+def publish (x : Item) (t : Transfer) : Item :=
+  if t.observed = x ∧ t.localUser = true ∧ t.cancelled = false ∧
+     t.written = t.expected ∧ t.nextRevision ≠ x.revision then
+    { x with revision := t.nextRevision }
+  else x
+
+theorem publication (x : Item) (t : Transfer) (changed : publish x t ≠ x) :
+    t.observed = x ∧ t.localUser = true ∧ t.cancelled = false ∧
+    t.written = t.expected ∧ t.nextRevision ≠ x.revision := by
+  unfold publish at changed
+  split at changed
+  · assumption
+  · contradiction
+
+theorem owner_preserved (x : Item) (t : Transfer) :
+    (publish x t).project = x.project ∧ (publish x t).path = x.path := by
+  unfold publish
+  split <;> simp
+
+theorem compare_once (x : Item) (a b : Transfer)
+    (same : a.observed = b.observed) (wins : publish x a ≠ x) :
+    publish (publish x a) b = publish x a := by
+  apply Classical.byContradiction
+  intro h
+  exact wins ((publication _ _ h).1.symm.trans (same.symm.trans (publication _ _ wins).1))
+
+theorem read_only (x : Item) (t : Transfer) (agent : t.localUser = false) :
+    publish x t = x := by
+  simp [publish, agent]
+
+theorem cancel (x : Item) (t : Transfer) (aborted : t.cancelled = true) :
+    publish x t = x := by
+  simp [publish, aborted]
+
+def preview (current requested : Item) (view origin : Nat) : Option Item :=
+  if current = requested ∧ view = origin then some current else none
+
+theorem preview_exact (current requested answer : Item) (view origin : Nat)
+    (showing : preview current requested view origin = some answer) :
+    answer = current ∧ current = requested ∧ view = origin := by
+  unfold preview at showing
+  split at showing <;> simp_all
+
+end Inputs
+
+namespace Resolution
+
+structure Key where
+  project : Nat
+  parent : Nat
+  thread : Nat
+  run : Nat
+  deriving DecidableEq
+
+structure Record where
+  key : Key
+  version : Nat
+  resolved : Bool
+  deriving DecidableEq
+
+def commit (current : Key) (idle stored : Bool) (old wanted : Record) : Record :=
+  if idle = true ∧ stored = true ∧ current = wanted.key ∧ old.version = wanted.version then
+    { wanted with version := old.version + 1 }
+  else old
+
+theorem commit_scope (k : Key) (i s : Bool) (x y : Record) (h : commit k i s x y ≠ x) :
+    i = true ∧ s = true ∧ k = y.key ∧ x.version = y.version ∧
+    (commit k i s x y).version = x.version + 1 := by
+  unfold commit at *
+  split at h <;> simp_all
+
+theorem one_winner (k : Key) (i s : Bool) (x a b : Record)
+    (same : a.version = b.version) (accepted : commit k i s x a ≠ x) :
+    commit k true true (commit k i s x a) b = commit k i s x a := by
+  have proof := commit_scope _ _ _ _ _ accepted
+  have changed : (commit k i s x a).version ≠ b.version := by
+    rw [proof.2.2.2.2, proof.2.2.2.1, same]
+    exact Nat.succ_ne_self b.version
+  unfold commit at changed
+  simp [commit, changed]
+
+theorem storage_failure (k : Key) (i : Bool) (x y : Record) : commit k i false x y = x := by
+  simp [commit]
+
+def receive (current message : Record) : Record :=
+  if current.version < message.version then message else current
+
+theorem receive_monotone (x y : Record) : x.version ≤ (receive x y).version := by
+  unfold receive
+  split
+  · exact Nat.le_of_lt (by assumption)
+  · exact Nat.le_refl _
+
+theorem reordered (x y : Record) (older : y.version ≤ x.version) :
+    receive x y = x := by
+  simp [receive, Nat.not_lt.mpr older]
+
+def hidden (k : Key) (x : Record) (idle : Bool) := idle && x.resolved && decide (k = x.key)
+
+theorem later_run (k : Key) (x : Record) (i : Bool) (fresh : k.run ≠ x.key.run) :
+    hidden k x i = false := by
+  have other : k ≠ x.key := fun eq => fresh (congrArg Key.run eq)
+  simp [hidden, other]
+
+end Resolution
+
+namespace Entry
+
+structure Destination where
+  project : Nat
+  session : Nat
+  tab : Nat
+  draft : Nat
+  deriving DecidableEq
+
+structure Request where
+  owner : Destination
+  accepted : Bool
+  revoked : Bool
+  taken : Bool
+
+def leave (r : Request) : Request := { r with revoked := true }
+
+def receive (r : Request) (ok : Bool) : Request := { r with accepted := ok }
+
+def claim (r : Request) (d : Destination) : Request × Bool :=
+  if r.accepted = true ∧ r.revoked = false ∧ r.taken = false ∧ r.owner = d then
+    ({ r with taken := true }, true)
+  else (r, false)
+
+theorem claim_scope (r : Request) (d : Destination) (granted : (claim r d).2 = true) :
+    r.accepted = true ∧ r.revoked = false ∧ r.taken = false ∧ r.owner = d := by
+  unfold claim at granted
+  split at granted
+  · assumption
+  · contradiction
+
+theorem late_return (r : Request) (ok : Bool) (d : Destination) :
+    (claim (receive (leave r) ok) d).2 = false ∧
+    (claim (leave (receive r ok)) d).2 = false := by
+  simp [claim, receive, leave]
+
+theorem once (r : Request) (d later : Destination) (granted : (claim r d).2 = true) :
+    (claim (claim r d).1 later).2 = false := by
+  have taken : claim r d = ({ r with taken := true }, true) := by
+    unfold claim
+    exact ite_eq_left (claim_scope r d granted)
+  rw [taken]
+  simp [claim]
+
+theorem available (d : Destination) :
+    (claim (receive ⟨d, false, false, false⟩ true) d).2 = true := by
+  simp [claim, receive]
+
+end Entry
+
+namespace Attention
+
+structure Question where
+  owner : Journey.Key
+  run : Nat
+  request : Nat
+  deriving DecidableEq
+
+structure Conversation where
+  selected : Journey.Key
+  current : Journey.Key → Nat
+  pending : Journey.Key → Option Question
+  approvals : Journey.Ledger
+
+def answer (s : Conversation) (q : Question) : Conversation :=
+  if s.selected = q.owner ∧ s.current q.owner = q.run ∧ s.pending q.owner = some q then
+    { s with pending := fun k => if k = q.owner then none else s.pending k }
+  else s
+
+theorem answer_scope (s : Conversation) (q : Question) (changed : answer s q ≠ s) :
+    s.selected = q.owner ∧ s.current q.owner = q.run ∧ s.pending q.owner = some q := by
+  unfold answer at changed
+  split at changed
+  · assumption
+  · contradiction
+
+theorem no_consent (s : Conversation) (q : Question) :
+    (answer s q).approvals = s.approvals := by
+  unfold answer
+  split <;> rfl
+
+theorem sibling (s : Conversation) (q : Question) (other : Journey.Key)
+    (distinct : other ≠ q.owner) : (answer s q).pending other = s.pending other := by
+  unfold answer
+  split <;> simp [distinct]
+
+theorem one_reply (s : Conversation) (q : Question) : answer (answer s q) q = answer s q := by
+  by_cases accepted : s.selected = q.owner ∧ s.current q.owner = q.run ∧ s.pending q.owner = some q
+  · simp [answer, accepted]
+  · simp [answer, accepted]
+
+inductive Mode where
+  | important | all | off
+  deriving DecidableEq
+
+structure Notice where
+  primary : Bool
+  viewing : Bool
+  live : Bool
+  changed : Bool
+  ordinaryFinish : Bool
+  mode : Mode
+
+def deliver (n : Notice) : Bool :=
+  n.primary && !n.viewing && n.live && n.changed &&
+    (n.mode == .all || (n.mode == .important && !n.ordinaryFinish))
+
+theorem quiet (n : Notice) (h : deliver n = true) :
+    n.primary = true ∧ n.viewing = false ∧ n.live = true ∧ n.changed = true := by
+  simp [deliver] at h
+  exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2⟩
+
+theorem mute (n : Notice) : deliver { n with mode := .off } = false := by
+  simp [deliver]
+
+theorem default_suppresses_finish (n : Notice) :
+    deliver { n with mode := .important, ordinaryFinish := true } = false := by
+  simp [deliver]
+
+end Attention
+
+namespace ModelChoice
+
+structure Selection where
+  model : Nat
+  effort : Nat
+
+structure Preference where
+  project : Nat
+  provider : Nat
+  choice : Selection
+
+structure Policy where
+  revision : Nat
+  defaults : Option Preference
+  active : Option Selection
+
+def commit (s : Policy) (expected : Nat) (ok : Bool) (p : Option Preference) : Policy :=
+  if expected = s.revision ∧ ok = true then
+    { s with revision := s.revision + 1, defaults := p }
+  else s
+
+def choose (s : Policy) (project provider : Nat)
+    (base : Selection) (pinned : Option Selection) : Selection :=
+  match pinned, s.defaults with
+  | some fixed, _ => fixed
+  | none, some pref =>
+    if pref.project = project ∧ pref.provider = provider then pref.choice else base
+  | none, none => base
+
+theorem pinned (s : Policy) (project provider : Nat) (base fixed : Selection) :
+    choose s project provider base (some fixed) = fixed := by
+  simp [choose]
+
+theorem isolated (s : Policy) (project provider : Nat) (base : Selection)
+    (pref : Preference) (saved : s.defaults = some pref)
+    (different : pref.project ≠ project ∨ pref.provider ≠ provider) :
+    choose s project provider base none = base := by
+  rcases different with h | h <;> simp [choose, saved, h]
+
+theorem inherit (s : Policy) (base : Selection) (p : Preference) :
+    choose (commit s s.revision true (some p)) p.project p.provider base none = p.choice := by
+  simp [choose, commit]
+
+theorem reset (s : Policy) (project provider : Nat) (base : Selection) :
+    choose (commit s s.revision true none) project provider base none = base := by
+  simp [choose, commit]
+
+theorem durable (s : Policy) (expected : Nat) (ok : Bool) (p : Option Preference)
+    (h : (commit s expected ok p).revision ≠ s.revision) :
+    expected = s.revision ∧ ok = true := by
+  unfold commit at h
+  split at h
+  · assumption
+  · exact False.elim (h rfl)
+
+theorem active_unchanged (s : Policy) (expected : Nat) (ok : Bool) (p : Option Preference) :
+    (commit s expected ok p).active = s.active := by
+  unfold commit
+  split <;> rfl
+
+theorem first_writer (s : Policy) (p q : Option Preference) :
+    commit (commit s s.revision true p) s.revision true q = commit s s.revision true p := by
+  simp [commit]
+
+end ModelChoice
+
+namespace Decision
+
+inductive Mode where
+  | off | shadow | active
+  deriving DecidableEq
+
+structure Scope where
+  project : Nat
+  workspace : Nat
+  parent : Nat
+  run : Nat
+  permission : Nat
+  revision : Nat
+  credential : Nat
+  deriving DecidableEq
+
+structure Candidate where
+  thread : Nat
+  version : Nat
+  deriving DecidableEq
+
+structure Dispatch where
+  mode : Mode
+  automatic : Bool
+  live : Bool
+  original : Scope
+  current : Scope
+  offered : List Candidate
+  idle : List Candidate
+
+abbrev Eligible (d : Dispatch) (c : Candidate) : Prop :=
+  d.mode = .active ∧ d.automatic = true ∧ d.live = true ∧ d.original = d.current ∧
+    c ∈ d.offered ∧ c ∈ d.idle
+
+def select (d : Dispatch) (answer : Option Candidate) : Option (Candidate × Nat) :=
+  match answer with
+  | none => none
+  | some c => if Eligible d c then some (c, d.original.permission) else none
+
+theorem admitted (d : Dispatch) (answer : Option Candidate) (c : Candidate) (permission : Nat)
+    (h : select d answer = some (c, permission)) :
+    answer = some c ∧ Eligible d c ∧ permission = d.current.permission := by
+  cases answer with
+  | none => contradiction
+  | some choice =>
+    change (if Eligible d choice then some (choice, d.original.permission) else none) =
+      some (c, permission) at h
+    split at h
+    · rename_i ok
+      cases h
+      exact ⟨rfl, ok, congrArg Scope.permission ok.2.2.2.1⟩
+    · contradiction
+
+theorem passive (d : Dispatch) (answer : Option Candidate) (h : d.mode ≠ .active) :
+    select d answer = none := by
+  cases answer <;> simp [select, Eligible, h]
+
+theorem manual (d : Dispatch) (answer : Option Candidate) (h : d.automatic = false) :
+    select d answer = none := by
+  cases answer <;> simp [select, Eligible, h]
+
+theorem available (d : Dispatch) (c : Candidate) (h : Eligible d c) :
+    select d (some c) = some (c, d.original.permission) := by
+  simp [select, h]
+
+theorem replaced_credential (d : Dispatch) (answer : Option Candidate)
+    (h : d.original.credential ≠ d.current.credential) : select d answer = none := by
+  have changed : d.original ≠ d.current := fun eq => h (congrArg Scope.credential eq)
+  cases answer <;> simp [select, Eligible, changed]
+
+abbrev Turn := Dispatch × Option Candidate
+
+def worker (d : Dispatch) (c : Candidate) : Journey.Key :=
+  ⟨d.original.project, d.original.parent, c.thread⟩
+
+def applyTurn (origins : Journey.Origins) (t : Turn) : Journey.Origins :=
+  match select t.1 t.2 with
+  | none => origins
+  | some (c, _) => Journey.attach origins (worker t.1 c) t.1.original.run
+
+theorem same_rows (origins : Journey.Origins) (t : Turn)
+    (known : ∀ c ∈ t.1.offered, Journey.rows origins (worker t.1 c)) :
+    Journey.rows (applyTurn origins t) = Journey.rows origins := by
+  unfold applyTurn
+  cases h : select t.1 t.2 with
+  | none => rfl
+  | some entry =>
+    obtain ⟨c, p⟩ := entry
+    have ok := (admitted _ _ c p h).2.1
+    exact Journey.reuse_preserves_rows origins _ _ (known c ok.2.2.2.2.1)
+
+theorem multiple_turns (origins : Journey.Origins) (turns : List Turn)
+    (known : ∀ t ∈ turns, ∀ c ∈ t.1.offered, Journey.rows origins (worker t.1 c)) :
+    Journey.rows (turns.foldl applyTurn origins) = Journey.rows origins := by
+  induction turns generalizing origins with
+  | nil => rfl
+  | cons t ts ih =>
+    have first := same_rows origins t (known t (by simp))
+    have later : ∀ u ∈ ts, ∀ c ∈ u.1.offered, Journey.rows (applyTurn origins t) (worker u.1 c) := by
+      rw [first]
+      exact fun u member => known u (List.mem_cons_of_mem _ member)
+    exact (ih (applyTurn origins t) later).trans first
+
+structure Head where
+  project : Nat
+  thread : Nat
+  pullRequest : Nat
+  revision : Nat
+  deriving DecidableEq
+
+def Head.budget (h : Head) := (h.project, h.pullRequest, h.revision)
+
+structure Observation where
+  head : Head
+  event : Nat
+  policy : Nat
+  watch : Nat
+  credential : Nat
+  deriving DecidableEq
+
+structure Repair where
+  mode : Mode
+  scheduled : Bool
+  live : Bool
+  localBudget : Nat
+  grant : Option (Head × Nat)
+  original : Observation
+  rechecked : Option Observation
+  recommend : Bool
+
+abbrev Authorized (r : Repair) : Prop :=
+  r.mode = .active ∧ r.scheduled = true ∧ r.live = true ∧ r.localBudget > 0 ∧
+    r.grant = some (r.original.head, r.original.credential) ∧
+    r.rechecked = some r.original ∧ r.recommend = true
+
+def claim (r : Repair) (log : List Observation) : Option (List Observation) :=
+  if Authorized r ∧ r.original.head.budget ∉ log.map (Head.budget ∘ Observation.head)
+  then some (r.original :: log) else none
+
+theorem bound (r : Repair) (log stored : List Observation) (h : claim r log = some stored) :
+    Authorized r ∧ r.original.head.budget ∉ log.map (Head.budget ∘ Observation.head) ∧ stored = r.original :: log := by
+  unfold claim at h
+  split at h
+  · rename_i ok
+    exact ⟨ok.1, ok.2, (Option.some.inj h).symm⟩
+  · contradiction
+
+theorem head_once (first next : Repair) (log stored : List Observation)
+    (h : claim first log = some stored) (same : next.original.head.budget = first.original.head.budget) :
+    claim next stored = none := by
+  have saved := (bound first log stored h).2.2
+  simp [claim, saved, same]
+
+theorem moved_thread (first next : Repair) (log stored : List Observation) (other : Nat)
+    (h : claim first log = some stored)
+    (same : next.original.head = { first.original.head with thread := other }) :
+    claim next stored = none := by
+  apply head_once first next log stored h
+  rw [same]
+  rfl
+
+theorem watch_only (r : Repair) (log : List Observation) (h : r.grant = none) :
+    claim r log = none := by
+  simp [claim, Authorized, h]
+
+theorem local_repair (r : Repair) (h : Authorized r) : claim r [] = some [r.original] := by
+  simp [claim, h]
+
+end Decision
+
 end Projects

@@ -87,6 +87,16 @@ Authorized == [][sent' # sent => draft = "auto" /\ Effective = "auto" /\ view[1]
 PreserveDraft == [][(draft = "manual" /\ draft' = "auto") =>
   ChooseAuto \/ (local' # local /\ view'[1] = Current' /\ Effective' = "auto")]_vars
 
+WorkspaceRoute ==
+  IF view[1].rev = 0 THEN "pending"
+  ELSE IF (view[1].mode = "manual" \/ draft = "manual") /\ Fault # "bypass"
+       THEN "propose"
+       ELSE IF Fault = "promoteRoot" THEN "coordinate" ELSE "workspace"
+SuggestFirst == (view[1].rev > 0 /\ (view[1].mode = "manual" \/ draft = "manual"))
+                => WorkspaceRoute = "propose"
+KeepWorkspace == (view[1] = Current /\ Effective = "auto" /\ draft = "empty")
+                 => WorkspaceRoute = "workspace"
+
 ReachAuto == ~(sent /\ revision = 1)
 ReachManual == ~(view[1].mode = "auto" /\ Effective = "manual" /\ draft = "auto")
 ReachReset == ~(global = "manual" /\ local = "auto" /\ sent)
