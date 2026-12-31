@@ -1,3 +1,5 @@
+import { SummaryToggle } from "./ui/OverviewControls";
+
 import { Maximize2, Minimize2, PanelRight, PanelRightClose } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { WORKSPACE_NEW_TAB_KIND } from "@solir/stave";
@@ -43,7 +45,7 @@ function FullViewButton() {
   );
 }
 
-export function WorkspaceLayoutControls() {
+function WorkspaceLayoutControls() {
   const { t } = useI18n();
   const { t: native } = useTranslation("native");
   const dispatch = useDispatch();
@@ -90,5 +92,14 @@ export function WorkspaceLayoutControls() {
         <Icon className="size-4" />
       </Button>
     </>
+  );
+}
+
+export function TopBarWorkbenchMenu() {
+  return (
+    <div className="relative flex items-center gap-0.5">
+      <SummaryToggle />
+      <WorkspaceLayoutControls />
+    </div>
   );
 }

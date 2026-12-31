@@ -190,6 +190,26 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Project delivery", () => {
+  it("opens the child's current conversation from its running row without a second task description", () => {
+    state = snapshot([
+      {
+        ...activity,
+        status: "running",
+        summary: "Long task description",
+        requestRunIds: ["first", "second"],
+      },
+    ]);
+    render(<ThreadCards rows={projectThreads(state)} />);
+    expect(screen.getByText("threads.agentWorking")).toBeTruthy();
+    expect(screen.queryByText("Long task description")).toBeNull();
+    fireEvent.click(screen.getByTestId("project-task"));
+    expect(dispatch).toHaveBeenCalledWith({
+      kind: "project.threads",
+      viewKey: "current",
+      pane: "threads",
+      id: child.id,
+    });
+  });
   it("withholds completion on every surface for an edit without a patch", () => {
     state = snapshot([
       {

@@ -1,7 +1,11 @@
 import { describe, it, expect } from "vite-plus/test";
 import { toBlockStructuralDescriptor, type ProjectThread } from "@solir/stave";
-import { threadAnchors, threadListRows } from "../components/conversation/useProjectThreads";
+import { threadListRows } from "../components/ui/useProjectActivity";
+import { threadAnchors } from "../components/conversation/useProjectThreads";
 import { buildConversationDisplayNodes } from "../lib/turnActivityModel";
+
+const linked = (id: string, content: string) =>
+  ({ id, sessionId: "main", role: "assistant", kind: "text", createdAt: "", content }) as const;
 
 function message(id: string, turnId: string) {
   return toBlockStructuralDescriptor({
@@ -57,8 +61,32 @@ describe("Project cards", () => {
     const blocks = [message("earlier", "other"), message("request", "one")];
     const nodes = buildConversationDisplayNodes(blocks, "STEPS_PROSE", true, {});
     const live = threadAnchors([running, history], blocks, nodes);
-    expect(live.has("request")).toBe(false);
+    expect(live.get("request")).toEqual([running]);
     expect(live.get("earlier")).toEqual([history]);
+    const reused = {
+      ...running,
+      activity: { ...activity, requestRunIds: ["other", "one", "one"] },
+    };
+    const multi = threadAnchors([reused], blocks, nodes);
+    expect(multi.get("earlier")).toMatchObject([
+      { id: child.id, requestRunId: "other", status: "continued" },
+    ]);
+    expect(multi.get("request")).toEqual([reused]);
+    const legacy = { ...running, requestRunId: "" };
+    const fallback = threadAnchors([legacy], blocks, nodes, {
+      earlier: linked("earlier", "[Docs](solir://thread/worker)"),
+      request: linked(
+        "request",
+        "[Docs](solir://thread/worker) [Follow-up](solir://thread/worker#answer)"
+      ),
+    });
+    expect(fallback.get("earlier")).toMatchObject([{ status: "continued" }]);
+    expect(fallback.get("request")).toEqual([legacy]);
+    expect(
+      threadAnchors([legacy], blocks, nodes, {
+        request: linked("request", "[Other](solir://thread/unknown)"),
+      }).size
+    ).toBe(0);
     const complete = {
       ...running,
       status: "completed",

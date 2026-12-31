@@ -44,6 +44,15 @@ const choiceStyle = `
   footer>button:nth-child(2) {background:var(--foreground);color:var(--background)}
   footer:has(details)>button:nth-child(2) {border-radius:7px 0 0 7px}
   :host([data-layout="thread"]) button {font-size:12px; min-height:28px}
+  :host([data-layout="overview"]) {display:flex; flex-wrap:wrap; align-items:center; gap:12px 8px}
+  :host([data-layout="overview"]) > details {flex:1 0 100%; min-width:0}
+  :host([data-layout="overview"]) section {box-sizing:border-box; width:100%; min-width:0; padding:8px 12px; border-radius:var(--radius); background:color-mix(in srgb,var(--foreground) 4%,transparent); font:13px/1.5 var(--font-mono,monospace)}
+  :host([data-layout="overview"]) footer {margin:0 0 0 auto; gap:8px}
+  :host([data-layout="overview"]) footer>button {min-height:28px; padding:0 10px; font-size:12px; border-radius:calc(var(--radius) - 2px)}
+  :host([data-layout="overview"]) footer>button:first-child {border:1px solid var(--border); color:var(--foreground)}
+  :host([data-layout="overview"]) footer>button:nth-child(2) {background:var(--primary); color:var(--primary-foreground)}
+  :host([data-layout="overview"]) footer:has(details)>button:nth-child(2) {border-end-end-radius:0; border-start-end-radius:0}
+  :host([data-layout="overview"]) footer summary {margin-left:-7px; background:var(--primary); color:var(--primary-foreground)}
   button:disabled {opacity:.5;cursor:default}
   button:focus-visible {outline:2px solid var(--ring); outline-offset:2px}
 `;
@@ -186,13 +195,17 @@ export function renderChoice(prompt: ApprovalCardPrompt, root: ShadowRoot) {
   const style = document.createElement("style");
   style.textContent = choiceStyle;
   const actions = choiceButtons(prompt, root, copy, domain);
-  if (!turn) {
-    root.replaceChildren(style, target, actions);
-    return;
+  let content = target;
+  if (turn) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = copy["approval.runTurn"];
+    details.append(summary, target);
+    content = details;
   }
-  const details = document.createElement("details");
-  const summary = document.createElement("summary");
-  summary.textContent = copy["approval.runTurn"];
-  details.append(summary, target);
-  root.replaceChildren(style, details, actions);
+  root.replaceChildren(style, content, actions);
+  if (root.host.getAttribute("data-layout") !== "overview") return;
+  const location = document.createElement("slot");
+  location.name = "location";
+  actions.before(location);
 }

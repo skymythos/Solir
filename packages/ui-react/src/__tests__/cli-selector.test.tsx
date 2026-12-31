@@ -162,7 +162,7 @@ describe("CliBrandIcon and CLI selector options", () => {
     const { container } = render(
       <div>
         {ids.map((id) => (
-          <CliBrandIcon key={id} cliId={id} />
+          <CliBrandIcon key={id} monochrome cliId={id} />
         ))}
       </div>
     );
@@ -175,11 +175,14 @@ describe("CliBrandIcon and CLI selector options", () => {
       expect(container.querySelector(`[data-cli-icon="${id}"] .lucide`)).toBeNull();
     }
     expect(container.querySelector('[data-cli-icon="claude"] path')?.getAttribute("fill")).toBe(
-      "#D97757"
+      "currentColor"
     );
-    expect(container.querySelector('[data-cli-icon="codex"] img')?.getAttribute("src")).toBe(
-      new URL("../components/brands/codex-color.svg", import.meta.url).href
-    );
+    const codex = container.querySelector('[data-cli-icon="codex"] svg');
+    expect(codex?.getAttribute("fill")).toBe("currentColor");
+    expect(codex?.querySelector("path")?.getAttribute("d")).toBeTruthy();
+    expect(
+      container.querySelector('[data-cli-icon="agy"] img')?.classList.contains("grayscale")
+    ).toBe(true);
     expect(container.querySelector('[data-cli-icon="agy"] img')?.getAttribute("src")).toBe(
       new URL("../components/brands/antigravity.png", import.meta.url).href
     );

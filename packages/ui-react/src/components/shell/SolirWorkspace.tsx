@@ -16,6 +16,7 @@ import { SidebarContent } from "../sidebar/SidebarContent";
 import { TopGlassBar } from "../TopGlassBar";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { TooltipProvider, tooltipDelayMs } from "../ui/tooltip";
+import { ProjectStarter } from "../ui/ProjectStarter";
 import { SummaryRegion } from "../workspace/SummaryRegion";
 import { WorkbenchPanel } from "../workbench/WorkbenchPanel";
 import { ChatMainCanvas } from "../workspace/WorkspaceSubViews";
@@ -118,14 +119,16 @@ export function SolirWorkspace() {
         )}
 
         <RightWorkbenchRegion />
-        <SummaryRegion />
+        <ProjectStarter>
+          <SummaryRegion />
+          <NewProjectDialog />
+        </ProjectStarter>
         <NativeComponentSlot
           id="solir.security-modal"
           mode="region"
           fallback={<ApprovalSecurityDialog />}
         />
         <SpotlightCommandDialog />
-        <NewProjectDialog />
 
         <QuickPairConnectorDialog />
         <EmployeeEditorDialog />

@@ -1,6 +1,6 @@
 import { GitBranch } from "lucide-react";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
-import { localProjectMain, projectWorkspaceRoot, resolvedTargetEnv } from "@solir/stave";
+import { localProjectMain, projectWorkspaceLocation, resolvedTargetEnv } from "@solir/stave";
 import { useI18n } from "../i18n";
 import { useSlice } from "../primitives/StaveContext";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -103,7 +103,7 @@ function WorkspaceLocation({
   session?: SessionSummary;
 }) {
   const { t } = useI18n();
-  const root = useSlice((s) => projectWorkspaceRoot(s, session));
+  const root = useSlice(projectWorkspaceLocation);
   if (!root && !session?.workspaceId) return <ProjectBranch project={project} session={session} />;
   if (!root)
     return (
@@ -129,6 +129,7 @@ export function ComposerContextStrip() {
     (s) =>
       s.sshHosts.length > 0 || s.connector.profiles.length > 0 || resolvedTargetEnv(s) !== "local"
   );
+  const manual = useSlice((s) => s.composerMode === "propose" && Boolean(localProjectMain(s)));
   const coordinator = useSlice(
     (s) => !localProjectMain(s) && Boolean(session && session.id === activeProject?.mainSessionId)
   );
@@ -138,6 +139,14 @@ export function ComposerContextStrip() {
     <div className="flex min-w-0 items-center gap-0.5 px-1 pt-1 text-xs text-muted-foreground">
       {!session?.sideChat && <WorkspaceQuickSwitcher activeProject={activeProject} />}
       {activeProject && <WorkspaceLocation project={activeProject} session={session} />}
+      {manual && (
+        <span
+          title={t("coordination.manualHint")}
+          className="ml-1 truncate border-l border-border pl-2"
+        >
+          {t("threads.manualDispatch")}
+        </span>
+      )}
       {coordinator && <span className="truncate">{t("thread.coordinator")}</span>}
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         {showLocation && !session?.sideChat && <WorkLocationPopover />}

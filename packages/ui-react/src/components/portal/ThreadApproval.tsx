@@ -1,15 +1,15 @@
-import { PortalApprovalCard } from "./PortalApprovalCard";
+import {
+  activeApprovalSession,
+  approvalRun,
+  currentRequest,
+  PortalApprovalCard,
+} from "./PortalApprovalCard";
 import { ArrowLeft, Check, X } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useSlice, useDispatch } from "../../primitives/StaveContext";
 import { useNativeComponentRegistered } from "../../primitives/NativeComponentRegistry";
 import type { BlockStructuralDescriptor, SessionSummary } from "@solir/protocol";
-import {
-  isLocalSession,
-  type StaveState,
-  type AuthoritativeApprovalRecord as Request,
-} from "@solir/stave";
-import { working, workerRun, sameWorkspace } from "./workerTasks";
+import type { AuthoritativeApprovalRecord as Request } from "@solir/stave";
 
 function Receipt({ item, main }: { readonly item: Request; readonly main?: string }) {
   const { t } = useI18n();
@@ -52,51 +52,6 @@ export function replacesTool(request?: Request, block?: BlockStructuralDescripto
   return block.streaming && Boolean(block.command) && block.command === request.action;
 }
 
-function localParticipant(state: StaveState, id: string, projectId: string) {
-  const found = state.sessions.find((session) => session.id === id);
-  if (found && found.projectId === projectId && !found.sideChat && isLocalSession(found))
-    return found;
-}
-
-function delegatedOwner(state: StaveState, item: Request) {
-  if (
-    !item.sessionId ||
-    !item.taskId ||
-    !item.projectId ||
-    item.projectId !== state.activeProjectId
-  )
-    return;
-  const child = localParticipant(state, item.sessionId, item.projectId);
-  if (!child?.parentSessionId || child.latestRun?.runId !== item.taskId) return;
-  return matchingParent(state, child, item);
-}
-
-function matchingParent(state: StaveState, child: SessionSummary, item: Request) {
-  const id = child.parentSessionId;
-  const project = state.projects.find((p) => p.id === item.projectId);
-  if (!id || !project || !isLocalSession(project)) return;
-  const parent = localParticipant(state, id, project.id);
-  if (!parent || !sameWorkspace(parent, child)) return;
-  const tasks = state.subagentsBySession[id];
-  const linked = tasks?.some(
-    (task) =>
-      task.parentSessionId === id &&
-      task.childSessionId === item.sessionId &&
-      workerRun(task) === item.taskId &&
-      working(task)
-  );
-  if (linked) return id;
-}
-
-function currentRequest(state: StaveState, item: Request) {
-  if (item.status !== "pending" || item.sessionId !== state.activeSessionId) return false;
-  const session = state.sessions.find((row) => row.id === state.activeSessionId);
-  if (!session) return false;
-  if (item.projectId && item.projectId !== state.activeProjectId) return false;
-  const run = session.latestRun?.runId;
-  return !run || item.id === item.taskId || item.taskId === run;
-}
-
 export function useDirectRequest() {
   const native = useNativeComponentRegistered("solir.security-modal");
   return useSlice((s) => {
@@ -105,24 +60,7 @@ export function useDirectRequest() {
   });
 }
 
-function pendingOwner(state: StaveState, item: Request, inspector: boolean) {
-  if (item.status !== "pending" || !item.sessionId) return false;
-  if (currentRequest(state, item)) return !inspector || !delegatedOwner(state, item);
-  return !inspector && delegatedOwner(state, item) === state.activeSessionId;
-}
-
-function usePending(inspector: boolean) {
-  const direct = useDirectRequest();
-  const next = useSlice((s) =>
-    Object.values(s.approvalsById).find((item) => pendingOwner(s, item, inspector))
-  );
-  const count = useSlice(
-    (s) => Object.values(s.approvalsById).filter((item) => pendingOwner(s, item, inspector)).length
-  );
-  return { next: (!inspector && direct) || next, count };
-}
-
-function branchLabel(sessions: readonly SessionSummary[], owner?: SessionSummary) {
+export function approvalBranch(sessions: readonly SessionSummary[], owner?: SessionSummary) {
   if (!owner?.workspaceId || owner.branch) return owner?.branch;
   const root = sessions.find((s) => s.id === owner.workspaceId && s.projectId === owner.projectId);
   return root?.branch;
@@ -132,21 +70,26 @@ export function useThreadApproval(inspector = false) {
   const sid = useSlice((s) => s.activeSessionId);
   const project = useSlice((s) => s.projects.find((p) => p.id === s.activeProjectId));
   const sessions = useSlice((s) => s.sessions);
+  const active = useSlice(activeApprovalSession);
+  const runId = useSlice((s) => active && approvalRun(active, s));
   const records = useSlice((s) => s.approvalsById);
   const modal = useSlice((s) => s.activeApprovalModalId);
   const native = useNativeComponentRegistered("solir.security-modal");
-  const { next, count } = usePending(inspector);
+  const next = useDirectRequest();
+  const count = useSlice(
+    (s) => Object.values(s.approvalsById).filter((item) => currentRequest(s, item)).length
+  );
   if (native || modal) return { row: null };
   const main = project?.mainSessionId;
   const mine = Object.values(records).filter((a) => requestOwner(a, sid, main, project?.id));
   const unbound = mine.filter((a) => !inspector && !a.sessionId && a.status === "pending");
   const request = next ?? unbound[0];
-  if (!request)
-    return receiptRow(
-      mine,
-      sessions.find((session) => session.id === sid),
-      main
+  if (!request) {
+    const receipt = mine.findLast(
+      (a) => runId && a.sessionId === sid && a.taskId === runId && a.status !== "pending"
     );
+    return receiptRow(receipt, active, main, inspector);
+  }
   const owner = sessions.find((session) => session.id === request.sessionId);
   return {
     request,
@@ -155,7 +98,7 @@ export function useThreadApproval(inspector = false) {
         key={request.id}
         approval={request}
         agent={owner?.cli}
-        branch={branchLabel(sessions, owner)}
+        branch={approvalBranch(sessions, owner)}
         total={count + unbound.length}
       />
     ),
@@ -173,17 +116,14 @@ export function ApprovalDock({ inspector = false }: { readonly inspector?: boole
 }
 
 function receiptRow(
-  mine: readonly Request[],
+  receipt: Request | undefined,
   active: SessionSummary | undefined,
-  projectMain?: string
+  projectMain: string | undefined,
+  inspector: boolean
 ) {
-  const sid = active?.id;
-  const main = active?.parentSessionId || projectMain;
-  const runId = active?.latestRun?.runId;
-  if (!sid || sid === main || !runId) return { row: null };
-  const receipt = mine.findLast(
-    (a) => a.sessionId === sid && a.taskId === runId && a.status !== "pending"
-  );
-  if (!receipt) return { row: null };
+  if (!receipt || !active || active.archived) return { row: null };
+  const main = active.parentSessionId || projectMain;
+  if (active.id === main) return { row: null };
+  if (inspector) return { row: <Receipt item={receipt} /> };
   return { row: <Receipt item={receipt} main={main} /> };
 }

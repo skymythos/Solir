@@ -1,6 +1,5 @@
 import { useSideChatLabels } from "../conversation/sideChatLabels";
-import { SummaryToggle } from "../TopBarWorkbenchMenu";
-import { tabCountLabel, WorkspaceLayoutControls } from "../WorkspaceLayoutControls";
+import { tabCountLabel, TopBarWorkbenchMenu } from "../WorkspaceLayoutControls";
 import { useTabMenu } from "../ui/useTabMenu";
 import { useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, FileCode2, MessageSquare, Plus, RotateCcw } from "lucide-react";
@@ -209,8 +208,7 @@ export function WorkspaceTabStrip({
           className="me-0.5 flex items-center gap-0.5 border-e border-border pe-1 empty:hidden"
         />
         <TabListMenu />
-        <SummaryToggle />
-        <WorkspaceLayoutControls />
+        <TopBarWorkbenchMenu />
       </div>
     </div>
   );

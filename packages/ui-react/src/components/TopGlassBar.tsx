@@ -1,4 +1,6 @@
+import { ProjectMark } from "./ui/ProjectMark";
 import { ThreadMenuItems } from "./ThreadMenuItems";
+import { localProjectMain } from "@solir/stave";
 import { LiquidGlassSurface } from "../primitives/LiquidGlassSurface";
 import { ThreadRuntimeControl } from "./ThreadControls";
 import { useTranslation } from "react-i18next";
@@ -12,7 +14,7 @@ import { Menu, PanelLeft, GitBranch, ChevronDown, MessageSquarePlus, Search } fr
 import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { P2PStatusPopover } from "./TopBarMenus";
 import { ConnectorStatusPopover } from "./ConnectorStatusPopover";
-import { TopBarWorkbenchMenu } from "./TopBarWorkbenchMenu";
+import { TopBarWorkbenchMenu } from "./WorkspaceLayoutControls";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
@@ -58,17 +60,18 @@ function SessionHeading() {
   const { t } = useTranslation("web");
   const tasksOverviewOpen = useSlice((s) => s.projectOverview !== null);
   const projectId = useSlice((s) => s.activeProjectId);
-  const title = useSlice(
-    (s) => s.sessions.find((session) => session.id === s.activeSessionId)?.title
-  );
-  let heading = title;
+  const main = useSlice(localProjectMain);
+  const title = useSlice((s) => s.sessions.find((item) => item.id === s.activeSessionId)?.title);
+  const name = useSlice((s) => s.projects.find((item) => item.id === projectId)?.name);
+  let heading = (main && name) || title;
   if (projectId && tasksOverviewOpen) heading = t("projectTabs.tasksOverview");
   if (!heading) return null;
   return (
     <>
+      {main && !tasksOverviewOpen && <ProjectMark name={name || heading} />}
       <h1
         data-testid="solir-session-heading"
-        className="truncate px-1 text-[13px] font-semibold text-foreground/95"
+        className="truncate px-1 text-[14px] font-semibold text-foreground/95"
         title={heading}
       >
         {heading}

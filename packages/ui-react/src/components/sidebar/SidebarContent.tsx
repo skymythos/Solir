@@ -16,7 +16,8 @@ import { SidebarApprovalInbox, SidebarPinnedThreads } from "./SidebarPinnedThrea
 import { SidebarHistory } from "./SidebarHistory";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { SidebarRemoteSection } from "./SidebarRemoteSection";
-import { SidebarClock, SidebarSessionRow, SearchResultSelection } from "./SidebarSessionRow";
+import { SidebarClock } from "./SidebarClock";
+import { SidebarSessionRow, SearchResultSelection } from "./SidebarSessionRow";
 import { PluginSlotPanels } from "../a2ui/MarketPluginPanelRenderer";
 import { Input } from "../ui/primitives";
 
@@ -167,7 +168,7 @@ function SidebarTree() {
   return (
     <div
       data-testid="solir-code-mode-tree"
-      className="solir-thin-scroll min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-3"
+      className="solir-thin-scroll min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-5"
       data-sidebar-tree=""
     >
       <SidebarApprovalInbox />
@@ -216,7 +217,7 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
         <SidebarTitleBar mobile={inMobileSheet} />
         <SidebarQuickActions mobile={inMobileSheet} search={search} />
       </header>
-      <div className="shrink-0 px-2 pb-3">
+      <div className="shrink-0 px-2 pb-5">
         <SidebarNavigation placement="main" />
       </div>
       <SidebarClock>
@@ -224,7 +225,7 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
           <SidebarTree />
         </SearchResultSelection>
       </SidebarClock>
-      <footer className="shrink-0 px-2 pt-1 pb-2">
+      <footer className="shrink-0 border-t border-border/60 px-2 pt-1.5 pb-2">
         <DesktopUpdate />
         <SidebarNavigation placement="footer" />
       </footer>

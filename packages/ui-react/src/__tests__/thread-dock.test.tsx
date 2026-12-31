@@ -1,3 +1,4 @@
+import { PortalApprovalCard } from "../components/portal/PortalApprovalCard";
 import { TaskDock } from "../components/conversation/OrchestrationStatusStrip";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -179,11 +180,16 @@ it("keeps unbound approvals in the project and returns from a settled thread wit
   view.rerender(<ThreadApproval />);
   expect(view.container.childElementCount).toBe(0);
 });
-it("projects the signed slot for the exact delegated run only", () => {
+it("mounts a signed slot only after opening the requesting worker and retires it on return", () => {
   const cmd = approval("docs-check", "thread98");
   state.subagentsBySession.main = [task(98, "waiting_approval")];
   state.approvalsById = { cmd };
-  const view = render(<ThreadApproval />);
+  const view = render(<TaskDock />);
+  expect(view.container.childElementCount).toBe(0);
+  view.rerender(<PortalApprovalCard approval={cmd} />);
+  expect(view.container.childElementCount).toBe(0);
+  state.activeSessionId = "thread98";
+  view.rerender(<ApprovalDock inspector />);
   expect(screen.getByText("Codex")).toBeTruthy();
   expect(screen.getByTestId("solir-portal-approval-card").getAttribute("data-solir-approval")).toBe(
     cmd.id
@@ -195,12 +201,14 @@ it("projects the signed slot for the exact delegated run only", () => {
     { ...cmd, status: "approved" as const },
   ]) {
     state.approvalsById = { cmd: stale };
-    view.rerender(<ThreadApproval />);
-    expect(view.container.childElementCount).toBe(0);
+    view.rerender(<ApprovalDock inspector />);
+    expect(view.container.querySelector("[data-solir-approval]")).toBeNull();
   }
+  expect(screen.getByText("decision.approved")).toBeTruthy();
+  expect(screen.queryByText("decision.back")).toBeNull();
   state.approvalsById = { cmd };
-  state.subagentsBySession.main = [task(98, "completed")];
-  view.rerender(<ThreadApproval />);
+  state.activeSessionId = "main";
+  view.rerender(<TaskDock />);
   expect(view.container.childElementCount).toBe(0);
   expect(dispatch).not.toHaveBeenCalled();
 });
@@ -224,8 +232,7 @@ it("shows the linked worker once for a non-main workspace and yields exclusively
   const request = approval("verify", "thread98");
   state.approvalsById = { request };
   const view = render(<TaskDock />);
-  expect(view.container.querySelectorAll("[data-solir-approval]")).toHaveLength(1);
-  expect(screen.getByText("docs/intro")).toBeTruthy();
+  expect(view.container.querySelector("[data-solir-approval]")).toBeNull();
   const toggle = screen.getByTestId("worker-dock-toggle");
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(toggle.textContent).toContain("0 / 1");
@@ -233,25 +240,25 @@ it("shows the linked worker once for a non-main workspace and yields exclusively
   expect(screen.getByTestId("delegated-task-assignment")).toBeTruthy();
   expect(screen.getAllByText("Role98")).toHaveLength(1);
   expect(screen.getByText("projectTabs.statusWaitingApproval")).toBeTruthy();
-  expect(
-    screen
-      .getByTestId("delegated-tasks")
-      .compareDocumentPosition(screen.getByTestId("approval-dock")) &
-      Node.DOCUMENT_POSITION_FOLLOWING
-  ).toBeTruthy();
+  expect(screen.queryByTestId("approval-dock")).toBeNull();
+  fireEvent.click(screen.getByText("Role98"));
+  expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+    kind: "session.select",
+    sessionId: "thread98",
+  });
+  state.activeSessionId = "thread98";
   native = true;
   view.rerender(<TaskDock />);
   expect(screen.queryByTestId("approval-dock")).toBeNull();
   native = false;
-  state.activeSessionId = "thread98";
-  view.rerender(<ApprovalDock inspector />);
-  expect(screen.queryByTestId("approval-dock")).toBeNull();
   view.rerender(<TaskDock />);
+  expect(screen.getByText("docs/intro")).toBeTruthy();
   expect(screen.getByTestId("solir-portal-approval-card").dataset.solirApproval).toBe("verify");
-  expect(dispatch).not.toHaveBeenCalled();
+  expect(dispatch).toHaveBeenCalledTimes(1);
 });
 
 it("retires earlier finished badges without hiding an outstanding worker", () => {
+  state.projects[0]!.mainSessionId = "original";
   const taskTime = new Date(2026, 1, 1).toISOString();
   state.blockDescriptorsBySession.main = [
     { role: "user", createdAt: new Date(2026, 1, 2).toISOString() },
@@ -264,23 +271,25 @@ it("retires earlier finished badges without hiding an outstanding worker", () =>
   expect(screen.getByTestId("worker-dock-toggle")).toBeTruthy();
 });
 it("rejects a different workspace even with the same project and task ids", () => {
+  state.projects[0]!.mainSessionId = "original";
   state.sessions[1]!.workspaceId = "isolated";
   state.subagentsBySession.main = [task(98, "running")];
   state.approvalsById = { cmd: approval("docs-check", "thread98") };
   const view = render(<TaskDock />);
   expect(view.container.childElementCount).toBe(0);
 });
-it("prioritizes one current decision and advances after settlement without exposing stale runs", () => {
+it("excludes worker decisions from coordinator counts and never advances to them after settlement", () => {
   const first = approval("current", "main");
   const child = approval("child", "thread98");
   state.subagentsBySession.main = [task(98, "running")];
   state.approvalsById = { child, first };
   const view = render(<TaskDock />);
   expect(screen.getByTestId("solir-portal-approval-card").dataset.solirApproval).toBe("current");
-  expect(screen.getByText("decision.pending2")).toBeTruthy();
+  expect(screen.queryByText(/decision.pending/)).toBeNull();
+  expect(screen.queryByTestId("worker-dock-toggle")).toBeNull();
   state.approvalsById.first = { ...first, status: "approved" };
   view.rerender(<TaskDock />);
-  expect(screen.getByTestId("solir-portal-approval-card").dataset.solirApproval).toBe("child");
+  expect(screen.queryByTestId("approval-dock")).toBeNull();
   state.activeSessionId = "thread98";
   state.approvalsById.child = { ...child, taskId: "previous" };
   view.rerender(<TaskDock />);

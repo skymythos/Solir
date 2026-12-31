@@ -1,5 +1,6 @@
 import { ApprovalDock } from "../portal/ThreadApproval";
 import { useWorkerTasks } from "../portal/workerTasks";
+import { localProjectMain } from "@solir/stave";
 import { commitWidth } from "@solir/protocol";
 import { DelegatedTasks } from "./DelegatedTasks";
 import { useState } from "react";
@@ -154,7 +155,7 @@ function SubagentRow({
     >
       <div className="flex w-full items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          {item.toolId && <CliBrandIcon cliId={item.toolId} className="size-3.5 shrink-0" />}
+          {item.toolId && <CliBrandIcon monochrome cliId={item.toolId} />}
           <span className="truncate text-xs font-medium text-foreground">{item.role}</span>
           {item.model && (
             <span className="hidden shrink-0 font-mono text-[10.5px] text-muted-foreground/80 sm:inline">
@@ -246,12 +247,10 @@ export function OrchestrationStatusStrip() {
   const subagents = useSlice((s) => s.subagentsBySession[s.activeSessionId] ?? EMPTY_SUBAGENTS);
 
   const hasPlan = Boolean(plan?.steps.length);
-
   const nested = subagents.filter(
     (item) => !item.proposal && (!item.runId || !item.childSessionId)
   );
-  const hasSubagents = nested.length > 0;
-  if (!notice && !hasPlan && !hasSubagents) return null;
+  if (!notice && !hasPlan && !nested.length) return null;
 
   return (
     <div
@@ -266,11 +265,17 @@ export function OrchestrationStatusStrip() {
   );
 }
 
-export function TaskDock() {
+function WorkerMeter() {
   const { sid, delegated } = useWorkerTasks();
+  if (!delegated.length) return null;
+  return <DelegatedTasks key={sid} tasks={delegated} />;
+}
+
+export function TaskDock() {
+  const coordinator = useSlice(localProjectMain);
   return (
     <>
-      {delegated.length > 0 && <DelegatedTasks key={sid} tasks={delegated} />}
+      {!coordinator && <WorkerMeter />}
       <ApprovalDock />
     </>
   );

@@ -70,3 +70,16 @@ function turnSources(state: StaveState, id: string, turnId: string) {
 export function useTurnSources(id: string, turnId: string) {
   return useSlice((s) => turnSources(s, id, turnId));
 }
+
+export function sessionReferencesFile(state: StaveState, id: string, path: string) {
+  const matches = (row: ConversationResource) =>
+    row.group === "sources" &&
+    row.kind === "file" &&
+    (!row.sourceSessionId || row.sourceSessionId === id) &&
+    row.value.split("#")[0] === path;
+  if (recentRows(state.blockDescriptorsBySession[id], state.blocksById).some(matches)) return true;
+  const page = state.resourcesBySession[id];
+  return Boolean(
+    page && page.epoch === state.historyBySession[id]?.epoch && page.rows.some(matches)
+  );
+}

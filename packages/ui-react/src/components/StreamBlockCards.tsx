@@ -82,7 +82,7 @@ function MessageSource(p: { readonly block: StreamBlock }) {
         )}
         {cli && (
           <>
-            <CliBrandIcon cliId={cli} className="size-3.5" />
+            <CliBrandIcon monochrome cliId={cli} className="size-3.5" />
             <span className="shrink-0">{runtime}</span>
           </>
         )}

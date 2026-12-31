@@ -1,3 +1,4 @@
+import { appendDecision } from "./ui/projectMemoryContent";
 import { threadLink } from "@solir/stave";
 import { useState } from "react";
 import { Bookmark } from "lucide-react";
@@ -36,7 +37,7 @@ function ProjectDecisionEditor({
   const source = threadLink(block.sessionId, block.id);
   const save = async () => {
     if (busy || !value.trim() || entry.error) return;
-    const content = [entry.content, value.trim() + "\n" + source].filter(Boolean).join("\n\n");
+    const content = appendDecision(entry.content, value.trim() + "\n" + source);
     await dispatch({
       kind: "project.saveMemory",
       projectId,
@@ -44,14 +45,20 @@ function ProjectDecisionEditor({
       expectedRevision: entry.revision,
     });
     const updated = graph.getState().projectMemoryByProjectId[projectId];
-    if (updated && !updated.error && updated.revision !== entry.revision) close();
+    if (
+      updated &&
+      !updated.error &&
+      updated.content === content &&
+      updated.revision !== entry.revision
+    )
+      close();
   };
   return (
     <Dialog open onOpenChange={close}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("thread.saveDecision")}</DialogTitle>
-          <DialogDescription>{t("projectKnowledge.memorySubtitle")}</DialogDescription>
+          <DialogDescription>{t("projectKnowledge.notesHint")}</DialogDescription>
         </DialogHeader>
         <Textarea
           aria-label={t("thread.saveDecision")}
@@ -78,7 +85,7 @@ function ProjectDecisionEditor({
           )}
           {!error && (
             <Button disabled={busy || !value.trim()} onClick={() => void save()}>
-              {t("projectKnowledge.saveMemory")}
+              {t("projectKnowledge.saveNotes")}
             </Button>
           )}
         </DialogFooter>

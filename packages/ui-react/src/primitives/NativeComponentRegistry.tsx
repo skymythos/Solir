@@ -10,8 +10,11 @@ export function NativeRegistryProvider({
   registry?: NativeComponentRegistry;
   children: ReactNode;
 }) {
+  const inherited = useContext(NativeRegistryContext);
   return (
-    <NativeRegistryContext.Provider value={registry}>{children}</NativeRegistryContext.Provider>
+    <NativeRegistryContext.Provider value={registry ?? inherited}>
+      {children}
+    </NativeRegistryContext.Provider>
   );
 }
 

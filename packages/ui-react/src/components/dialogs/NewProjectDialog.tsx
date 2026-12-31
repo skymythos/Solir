@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { ChevronRight, FolderOpen, FolderGit2 } from "lucide-react";
 import type { CLIRuntimeInfo } from "@solir/protocol";
 import { useI18n } from "../../i18n";
-import { useDispatch, useSlice } from "../../primitives/StaveContext";
+import { InitialContext, useProjectFiles } from "../ui/ProjectStarter";
+import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
 import { resolveCliDisplayName } from "../CliBrandIcon";
 import { availableRuntimeOptions } from "../ThreadControls";
 import { ProjectCliSelect, type ProjectCliOption } from "./CatalogEditor";
@@ -15,6 +16,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Button } from "../ui/button";
+import { projectGoalLimit } from "../ui/projectMemoryContent";
 import { Input } from "../ui/primitives";
 
 export function resolveInitialRuntime(clis: readonly CLIRuntimeInfo[], selected: string) {
@@ -34,8 +36,6 @@ export function resolveProjectCliOptions(
   const matched = clis.find((c) => c.id === kept);
   return [...base, { id: kept, name: resolveCliDisplayName(kept, matched?.name), disabled: true }];
 }
-
-const projectGoalLimit = 1000;
 
 function ProjectDirectory({ draft }: { readonly draft: string }) {
   const { t } = useI18n();
@@ -152,6 +152,9 @@ function ProjectGoal({
 }
 
 function NewProjectForm() {
+  const graph = useStaveGraph();
+  const { stage } = useProjectFiles();
+  const [files, setFiles] = useState<File[]>([]);
   const dispatch = useDispatch();
   const { t } = useI18n();
   const name = useSlice((s) => s.newProjectName);
@@ -178,6 +181,7 @@ function NewProjectForm() {
         return;
       }
       const root = inspected || "";
+      const revision = graph.getState().projectDraftRevision;
       await dispatch({
         kind: "project.create",
         name: name.trim() || root.split("/").filter(Boolean).pop() || root,
@@ -186,6 +190,7 @@ function NewProjectForm() {
         initialGoal: goal,
         coordinatorCli: cli,
       });
+      await stage?.(revision, files);
     } finally {
       setBusy(false);
     }
@@ -195,6 +200,7 @@ function NewProjectForm() {
       <ProjectName name={name} />
       <ProjectGoal goal={goal} setGoal={setGoal} />
       <ProjectDirectory draft={draft} />
+      <InitialContext files={files} setFiles={setFiles} disabled={busy} />
       {inspected && (
         <section className="space-y-1.5 rounded-xl bg-secondary/70 p-3 text-xs">
           <div className="inline-flex items-center gap-1.5 font-medium">

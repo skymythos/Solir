@@ -1,5 +1,6 @@
+import { ThreadTime } from "./SidebarClock";
 import { ThreadMenuItems } from "../ThreadMenuItems";
-import { useSidebarMinute, elapsedLabel, moveSidebarFocus } from "./useSidebarGroups";
+import { moveSidebarFocus } from "./useSidebarGroups";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { Archive, CircleHelp, Ellipsis, GitBranch, LoaderCircle, Pin, PinOff } from "lucide-react";
 import type { SessionSummary } from "@solir/protocol";
@@ -23,32 +24,10 @@ interface RowProps {
   readonly source: Source;
   readonly index?: number;
   readonly pending?: boolean;
+  readonly workspaceLabel?: ReactNode;
 }
 
 export const SearchResultSelection = createContext<(() => void) | undefined>(undefined);
-
-const Clock = createContext(0);
-
-export function SidebarClock({ children }: { children: ReactNode }) {
-  const minute = useSidebarMinute();
-  return <Clock.Provider value={minute}>{children}</Clock.Provider>;
-}
-
-function ThreadTime({ updatedAt }: { updatedAt: string }) {
-  const { t } = useI18n();
-  const now = useContext(Clock);
-  const minutes = now - Math.floor(Date.parse(updatedAt) / 60_000);
-  if (!now || !Number.isFinite(minutes)) return null;
-  return (
-    <time
-      aria-hidden
-      dateTime={updatedAt}
-      className="text-right text-[11px] font-normal tabular-nums text-muted-foreground group-has-[[data-state=open]]:invisible group-hover:invisible group-focus-within:invisible [@media(hover:none)]:invisible"
-    >
-      {elapsedLabel(minutes, t)}
-    </time>
-  );
-}
 
 export function useThreadActivity({ sess, pending, source }: RowProps) {
   const { t } = useI18n();
@@ -168,6 +147,7 @@ function SessionLabel(props: RowProps & { shortcut: boolean }) {
         {activity?.icon ?? branch}
       </span>
       <span className="min-w-0 flex-1 truncate">{sess.title || t("sidebar.newChat")}</span>
+      {props.workspaceLabel}
       {renderActivity(activity, shortcut, sess.updatedAt)}
     </>
   );

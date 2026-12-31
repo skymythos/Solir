@@ -104,7 +104,7 @@ function TaskRow({ item }: { readonly item: SubagentActivityItem }) {
         onClick={() => void dispatch({ kind: "session.select", sessionId })}
       >
         <span className="flex w-2/5 max-w-[148px] items-center gap-2">
-          <CliBrandIcon cliId={item.toolId} className="size-4 shrink-0" />
+          <CliBrandIcon monochrome cliId={item.toolId} className="size-4 shrink-0" />
           <span className="truncate font-medium hover:underline">
             {resolveCliDisplayName(item.toolId)}
           </span>

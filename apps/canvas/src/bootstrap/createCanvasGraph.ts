@@ -77,6 +77,7 @@ export function bootstrapCanvasGraph(secondary = false): {
   if (secondary) windowId = null;
   const graph = createObjectGraph({
     windowId,
+    windowVisible: () => document.visibilityState === "visible",
     native: createHostNativeModules(),
     capabilities,
   });

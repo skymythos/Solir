@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished } from "vite-plus/test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
   BootstrapResponseSchema,
   ClefOp,
@@ -189,7 +189,19 @@ describe("Project workspace sessions", () => {
     ]);
     expect(screen.getByTestId("workspace-location").textContent).toBe("Isolated workspace");
     expect(screen.getByTestId("thread-worktree").title).toContain(isolated.worktreePath);
-    click("go-main");
+    const projectTitle = within(screen.getByTestId("solir-project-tree-repo")).getByRole("button", {
+      name: "Guide",
+    });
+    expect(screen.queryByRole("button", { name: "main Original folder" })).toBeNull();
+    const branch = screen.getByRole("button", { name: "docs/quickstart Isolated workspace" });
+    expect(branch.getAttribute("aria-current")).toBe("true");
+    expect(document.querySelectorAll('[data-session-id="docs"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-session-id="' + sessionId + '"]')).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse threads in Guide" }));
+    expect(screen.queryByRole("button", { name: "docs/quickstart Isolated workspace" })).toBeNull();
+    expect(f.state().activeSessionId).toBe("docs");
+    fireEvent.click(screen.getByRole("button", { name: "Expand threads in Guide" }));
+    fireEvent.click(projectTitle);
     await waitFor(() => expect(f.state().activeSessionId).toBe(sessionId));
     click(add);
     click("ws-open");
@@ -220,7 +232,9 @@ describe("Project workspace sessions", () => {
     click("ws-chat");
     await waitFor(() => expect(f.creates()[2]?.workspaceId).toBe("docs"));
     await waitFor(() => expect(f.state().activeSessionId).not.toBe(first));
-    click("go-main");
+    fireEvent.click(
+      within(screen.getByTestId("solir-project-tree-repo")).getByRole("button", { name: "Guide" })
+    );
     click(add);
     click("ws-chat");
     await waitFor(() => expect(f.state().activeSessionId).toMatch(/^chat-original-/));

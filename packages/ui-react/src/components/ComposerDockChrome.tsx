@@ -9,51 +9,12 @@ import { GoalMenuItem } from "./ConversationGoal";
 import { FollowUpMode } from "./QueuePreview";
 import { ModeSelect } from "./ThreadControls";
 import { useI18n } from "../i18n";
-import { useComposerSelection, useDispatch, useSlice } from "../primitives/StaveContext";
+import { useDispatch, useSlice } from "../primitives/StaveContext";
 import { AttachmentUploadButton } from "./ComposerAttachmentControls";
-import { canReceiveFollowUp, isSessionCliLocked, sessionRuntime } from "@solir/stave";
-import { modelChoiceLabel } from "../lib/engineLabels";
-import { ModelPicker } from "./ui/ModelPicker";
+import { ConversationModel } from "./ui/ConversationModel";
 import { ComposerAppshotPopover } from "./ComposerAppshotPopover";
 import { ComposerDictationPopover } from "./ComposerDictationPopover";
 import { cn } from "../lib/utils";
-
-function ComposerEngineControls() {
-  const { t } = useI18n();
-  const dispatch = useDispatch();
-  const viewKey = useSlice((s) => s.sessionViewKey);
-  const {
-    activeSessionId,
-    selectedCli,
-    selectedModel: selected,
-    selectedEffort: effort,
-  } = useComposerSelection();
-  const session = useSlice((s) => s.sessions.find((item) => item.id === activeSessionId));
-  const cli = useSlice((s) => s.clis.find((entry) => entry.id === selectedCli));
-  const locked = useSlice(isSessionCliLocked);
-  const runtime = sessionRuntime(cli, session, selected);
-  if (!runtime) return null;
-  const run = session?.latestRun;
-  let runningModel;
-  if (run && canReceiveFollowUp(run.status)) runningModel = modelChoiceLabel(run, runtime, t);
-  return (
-    <ModelPicker
-      key={viewKey}
-      runtime={runtime}
-      model={selected}
-      effort={effort}
-      disabled={locked}
-      runningModel={runningModel}
-      onChange={(model, nextEffort) => {
-        if (model !== selected) {
-          void dispatch({ kind: "nav.setModel", model });
-          return;
-        }
-        void dispatch({ kind: "nav.setEffort", effort: nextEffort });
-      }}
-    />
-  );
-}
 
 function sendButtonClass(canSend: boolean): string {
   if (canSend) {
@@ -122,6 +83,7 @@ function ComposerExtras() {
 }
 
 export function ComposerToolbar({
+  projectThread,
   onFormat,
   formatting,
   onSteer,
@@ -131,6 +93,7 @@ export function ComposerToolbar({
   readonly canSend: boolean;
   readonly onSteer: () => void;
   readonly isStreaming: boolean;
+  readonly projectThread?: boolean;
   readonly onFormat: () => void;
   readonly formatting: boolean;
 }) {
@@ -150,10 +113,10 @@ export function ComposerToolbar({
           >
             <Baseline className="size-4" />
           </button>
-          <ModeSelect />
+          {!projectThread && <ModeSelect />}
         </div>
         <div className="flex min-w-0 items-center gap-0.5 @min-[28rem]/composer:justify-end">
-          <ComposerEngineControls />
+          <ConversationModel />
           <ComposerDictationPopover />
         </div>
         <div className="flex shrink-0 items-center gap-1">

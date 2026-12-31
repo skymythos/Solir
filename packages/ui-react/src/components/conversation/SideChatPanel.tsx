@@ -49,7 +49,7 @@ export function SideChatBody({ project }: { readonly project?: boolean } = {}) {
   return (
     <>
       <ConversationSurface blockIds={ids} empty={<EmptySideChat title={title} hint={hint} />} />
-      <ApprovalDock inspector={project} />
+      <ApprovalDock inspector />
       <ComposerDock side project={project} />
     </>
   );

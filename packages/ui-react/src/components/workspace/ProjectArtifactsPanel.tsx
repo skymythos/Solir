@@ -1,10 +1,11 @@
-import { formatFileSize } from "../../lib/units";
-import { Eye, FileText, RefreshCw, Trash2, X } from "lucide-react";
+import { useProjectThreads } from "../ui/useProjectActivity";
+import { useOpenThread } from "../conversation/useProjectThreads";
+import { ArtifactListRow } from "./ProjectArtifactsPanelRow";
+import { FileText, RefreshCw, X } from "lucide-react";
 import type { ProjectArtifactSummary, WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { MarkdownContent } from "../MarkdownContent";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 
 const EMPTY_ARTIFACTS: readonly ProjectArtifactSummary[] = Object.freeze([]);
@@ -107,66 +108,57 @@ function ArtifactPreviewCard({
   );
 }
 
-function ArtifactListRow({
-  artifact,
-  onPreview,
-  onDelete,
+function useProducer(project: WorkspaceProject) {
+  const dispatch = useDispatch();
+  const overview = useSlice((s) => s.projectOverview);
+  const threads = useProjectThreads();
+  const open = useOpenThread();
+  const producers = new Set(
+    threads
+      .filter((row) => row.child?.projectId === project.id && row.status !== "continued")
+      .map((row) => row.child?.id)
+  );
+  return function producer(id: string) {
+    if (!id || !producers.has(id)) return;
+    return () => {
+      if (overview) void dispatch({ kind: "nav.setTab", tab: "chat" });
+      open(id);
+    };
+  };
+}
+
+function ArtifactHeader({
+  project,
+  compact,
+  loading,
 }: {
-  readonly artifact: ProjectArtifactSummary;
-  readonly onPreview: () => void;
-  readonly onDelete?: () => void;
+  readonly project: WorkspaceProject;
+  readonly compact?: boolean;
+  readonly loading: boolean;
 }) {
   const { t } = useI18n();
-  const producer = artifact.producerTitle || artifact.producerThreadId;
-
+  const dispatch = useDispatch();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-card/75 px-4 py-3 transition-colors hover:border-border-strong hover:bg-card">
-      <button
-        type="button"
-        onClick={onPreview}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="space-y-0.5">
+        <h3 className="font-sans text-sm font-semibold text-foreground">
+          {compact && t("threads.projectOutputs")}
+          {!compact && t("projectKnowledge.artifactsTitle")}
+        </h3>
+        {!compact && (
+          <p className="text-xs text-muted-foreground">{t("projectKnowledge.artifactsSubtitle")}</p>
+        )}
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={loading}
+        onClick={() => void dispatch({ kind: "project.loadArtifacts", projectId: project.id })}
+        className="h-7 gap-1 px-2.5 text-xs"
       >
-        <FileText className="size-4 shrink-0 text-primary/80" />
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate font-sans text-[13.5px] font-medium text-foreground">
-              {artifact.title}
-            </span>
-            {producer && (
-              <Badge variant="secondary" className="text-[10.5px]">
-                {t("projectKnowledge.byProducer", { producer })}
-              </Badge>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted-foreground">
-            <span className="truncate">{artifact.path}</span>
-            <span>·</span>
-            <span>{formatFileSize(artifact.size)}</span>
-          </div>
-        </div>
-      </button>
-      {onDelete && (
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={onPreview}
-            className="h-7 gap-1 px-2.5 text-xs"
-          >
-            <Eye className="size-3" />
-            <span>{t("projectKnowledge.previewArtifact")}</span>
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label={t("sidebar.deleteChat")}
-            onClick={onDelete}
-            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-          >
-            <Trash2 className="size-3.5" />
-          </Button>
-        </div>
-      )}
+        <RefreshCw className="size-3" />
+        <span>{t("projectKnowledge.reloadMemory")}</span>
+      </Button>
     </div>
   );
 }
@@ -181,6 +173,8 @@ export function ProjectArtifactsPanel({
   const dispatch = useDispatch();
   const { t } = useI18n();
   const artifacts = useSlice((s) => s.projectArtifactsByProjectId[project.id] ?? EMPTY_ARTIFACTS);
+  const loading = useSlice((s) => s.artifactListRequest?.projectId === project.id);
+  const producer = useProducer(project);
   const selectedPath = useSlice(
     (s) => s.artifactRequest?.projectId === project.id && s.selectedArtifactPath
   );
@@ -192,26 +186,11 @@ export function ProjectArtifactsPanel({
   const selectedMeta = artifacts.find((it) => it.path === selectedPath);
   const selectedIsText = selectedMeta?.text ?? true;
 
+  const empty = !loading && !artifacts.length;
+  if (compact && empty) return null;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="space-y-0.5">
-          <h3 className="font-sans text-sm font-semibold text-foreground">
-            {t("projectKnowledge.artifactsTitle")}
-          </h3>
-          <p className="text-xs text-muted-foreground">{t("projectKnowledge.artifactsSubtitle")}</p>
-        </div>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => void dispatch({ kind: "project.loadArtifacts", projectId: project.id })}
-          className="h-7 gap-1 px-2.5 text-xs"
-        >
-          <RefreshCw className="size-3" />
-          <span>{t("projectKnowledge.reloadMemory")}</span>
-        </Button>
-      </div>
-
+      <ArtifactHeader project={project} compact={compact} loading={loading} />
       {selectedPath && (
         <ArtifactPreviewCard
           selectedPath={selectedPath}
@@ -225,7 +204,8 @@ export function ProjectArtifactsPanel({
         />
       )}
 
-      {artifacts.length === 0 && (
+      {loading && <output className="text-xs text-muted-foreground">{t("files.loading")}</output>}
+      {empty && (
         <div className="rounded-2xl border border-dashed border-border bg-card/55 p-6 text-center">
           <FileText className="mx-auto mb-2 size-5 text-muted-foreground" />
           <p className="text-xs leading-relaxed text-muted-foreground">
@@ -240,6 +220,7 @@ export function ProjectArtifactsPanel({
             <ArtifactListRow
               key={art.path}
               artifact={art}
+              onProducer={producer(art.producerThreadId)}
               onPreview={() =>
                 void dispatch({
                   kind: "project.readArtifact",

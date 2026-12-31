@@ -1,9 +1,7 @@
-import { minutes as minuteUnits } from "../../lib/units";
-import { useCallback, useSyncExternalStore, useMemo, type KeyboardEvent } from "react";
+import { useMemo, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { activeConnectorCluster } from "@solir/stave";
-import type { useI18n } from "../../i18n";
-import { useSlice, useStaveGraph } from "../../primitives/StaveContext";
+import { useSlice } from "../../primitives/StaveContext";
 import { resolveTabLabel } from "../../lib/workbenchTools";
 import { groupSidebar } from "../../lib/sidebarGroups";
 
@@ -61,28 +59,4 @@ export function moveSidebarFocus(event: KeyboardEvent<HTMLButtonElement>) {
   event.preventDefault();
   next.focus({ preventScroll: true });
   next.scrollIntoView?.({ block: "nearest" });
-}
-
-export function elapsedLabel(minutes: number, t: ReturnType<typeof useI18n>["t"]) {
-  if (minutes < 1) return t("sidebar.now");
-  if (minutes < minuteUnits.hour) return t("sidebar.minutes", { value: minutes });
-  if (minutes < minuteUnits.day)
-    return t("sidebar.hours", { value: Math.floor(minutes / minuteUnits.hour) });
-  if (minutes < minuteUnits.week)
-    return t("sidebar.days", { value: Math.floor(minutes / minuteUnits.day) });
-  return t("sidebar.weeks", { value: Math.floor(minutes / 10080) });
-}
-
-const minuteMs = 60_000;
-function readMinute() {
-  return Math.floor(Date.now() / minuteMs);
-}
-
-export function useSidebarMinute() {
-  const { scheduler } = useStaveGraph();
-  const subscribe = useCallback(
-    (notify: () => void) => scheduler.watchClock("minute", notify),
-    [scheduler]
-  );
-  return useSyncExternalStore(subscribe, readMinute, readMinute);
 }

@@ -2,7 +2,7 @@ import { turnPhase, turnStatus } from "@solir/protocol";
 import { ActiveSendReview } from "../SendReview";
 import { useState } from "react";
 import type { BlockStructuralDescriptor, PlanGoalSnapshot } from "@solir/protocol";
-import type { StaveState } from "@solir/stave";
+import { currentUserInput, type StaveState } from "@solir/stave";
 import {
   CheckCircle2,
   ChevronDown,
@@ -199,7 +199,7 @@ export function ComposerPortalDock() {
       turnStatus.unknown
   );
   const reviewing = useSlice((s) => Boolean(s.composerReview));
-  const pendingUserInput = useSlice((s) => s.pendingUserInputBySession[s.activeSessionId]);
+  const pendingUserInput = useSlice((s) => currentUserInput(s, s.activeSessionId));
   const rateLimitHit = useSlice((s) => s.rateLimitHitBySession[s.activeSessionId]);
   const proposedPlanBlockId = useSlice(selectProposedPlanBlockId);
 

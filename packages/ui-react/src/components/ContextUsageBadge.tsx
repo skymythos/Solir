@@ -81,7 +81,7 @@ function ContextUsagePopoverBody({
     <PopoverContent align="end" className="w-72 space-y-2.5 text-xs">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 font-semibold text-foreground">
-          <CliBrandIcon cliId={usage.cli} className="size-3.5 shrink-0" />
+          <CliBrandIcon monochrome cliId={usage.cli} />
           <span>{t("composer.contextTitle")}</span>
         </div>
         <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-muted-foreground">

@@ -33,7 +33,7 @@ export function ComposerDock({
   let inputId = "solir-composer-input";
   if (side) inputId = "solir-sidechat-input";
   if (project) inputId = "solir-project-thread-input";
-  return <SessionComposer key={key} side={side} inputId={inputId} />;
+  return <SessionComposer key={key} side={side} inputId={inputId} project={project} />;
 }
 
 function ComposerSuggestions({ c }: { readonly c: ReturnType<typeof useComposerController> }) {
@@ -55,7 +55,15 @@ function ComposerSuggestions({ c }: { readonly c: ReturnType<typeof useComposerC
     </div>
   );
 }
-function SessionComposer({ side, inputId }: { readonly side: boolean; readonly inputId: string }) {
+function SessionComposer({
+  side,
+  inputId,
+  project,
+}: {
+  readonly side: boolean;
+  readonly inputId: string;
+  readonly project?: boolean;
+}) {
   const { t } = useI18n();
   const c = useComposerController();
   const [formatting, setFormatting] = useState(false);
@@ -116,6 +124,7 @@ function SessionComposer({ side, inputId }: { readonly side: boolean; readonly i
               toggle={() => setFormatting((open) => !open)}
             />
             <ComposerToolbar
+              projectThread={project}
               formatting={formatting}
               onFormat={() => setFormatting((open) => !open)}
               onSteer={() => c.submitPrompt(true)}

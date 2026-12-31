@@ -6,7 +6,7 @@ export function workerRun(item: SubagentActivityItem) {
   return item.proposal?.childRunId ?? item.runId;
 }
 
-export function working(item: SubagentActivityItem) {
+function working(item: SubagentActivityItem) {
   return item.status === "running" || item.status === "waiting_approval";
 }
 
@@ -31,7 +31,7 @@ function matchesChild(
   return !run || run === workerRun(task);
 }
 
-export function sameWorkspace(parent: SessionSummary, child: SessionSummary) {
+function sameWorkspace(parent: SessionSummary, child: SessionSummary) {
   return !child.workspaceId || child.workspaceId === (parent.workspaceId || parent.id);
 }
 

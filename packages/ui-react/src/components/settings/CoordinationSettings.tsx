@@ -1,13 +1,13 @@
 import { useCallback, useId, useState } from "react";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import type { WorkspaceProject } from "@solir/protocol";
-import { localProjectMain, isLocalSession, type StaveState } from "@solir/stave";
+import { isLocalSession, type StaveState } from "@solir/stave";
 import { useI18n, type TranslateFn } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { ProjectMemoryPanel } from "../ui/ProjectMemoryPanel";
-import { ThreadModel } from "../ui/ThreadModel";
+import { ProjectModels } from "../ui/ThreadModel";
 import { CoordinationLimits, type LimitDraft } from "./CoordinationLimits";
 import { CoordinationInspections } from "./CoordinationInspections";
 import { CoordinationMode, ModeInheritance, ScopeButtons } from "./CoordinationMode";
@@ -63,6 +63,7 @@ function Status({
   if (dirty || request.action === "refresh") return null;
   const labels = {
     save: t("coordination.saved"),
+    threads: t("coordination.threadsSaved"),
     resolve: t("coordination.resolved"),
     mode: t("coordination.modeSaved"),
   };
@@ -199,6 +200,7 @@ function SettingsScope({ scope }: { readonly scope: Scope }) {
   const locked = disabled || dirty;
   return (
     <>
+      {!scope.defaults && <ProjectModels locked={locked} />}
       <div className="text-xs text-muted-foreground empty:hidden">
         <Status
           request={scope.request}
@@ -221,7 +223,6 @@ function ProjectSettings({ project }: { readonly project?: WorkspaceProject }) {
   const { t } = useI18n();
   const dispatch = useDispatch();
   const connected = useSlice((s) => s.connected);
-  const main = useSlice(localProjectMain);
   const [defaults, setDefaults] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const projectId = (!defaults && project?.id) || "";
@@ -260,7 +261,6 @@ function ProjectSettings({ project }: { readonly project?: WorkspaceProject }) {
         </p>
       </header>
       {project && !defaults && <ProjectMemoryPanel key={project.id} project={project} />}
-      {main && !defaults && <ThreadModel />}
       <SettingsScope key={projectId} scope={scope} />
     </section>
   );

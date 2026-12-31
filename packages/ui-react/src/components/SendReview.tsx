@@ -134,14 +134,14 @@ function ReviewTitle({ review }: { readonly review: Review }) {
     <div className="mb-2 flex items-center gap-2 text-[13px] font-medium">
       {review.handoff && review.fromCli && review.fromCli !== review.toCli && (
         <>
-          <CliBrandIcon cliId={review.fromCli} />
+          <CliBrandIcon monochrome cliId={review.fromCli} />
           {resolveCliDisplayName(review.fromCli)}
           <ArrowRight className="size-3.5 text-muted-foreground" />
         </>
       )}
       {review.handoff && (
         <>
-          <CliBrandIcon cliId={review.toCli} />
+          <CliBrandIcon monochrome cliId={review.toCli} />
           {resolveCliDisplayName(review.toCli)}
         </>
       )}

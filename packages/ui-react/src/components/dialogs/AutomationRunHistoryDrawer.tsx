@@ -13,6 +13,8 @@ import { Button } from "../ui/button";
 
 type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 
+export const historyPageSize = 20;
+
 export const AUTOMATION_TRIGGER_LABEL_KEY: Readonly<Record<AutomationTriggerKindName, MessageKey>> =
   {
     manual: "automation.triggerManual",

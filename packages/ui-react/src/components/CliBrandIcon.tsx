@@ -17,12 +17,18 @@ import {
 
 export { resolveCliDisplayName } from "../lib/runtimeOptions";
 
-type CliIconProps = { readonly className: string };
+type CliIconProps = { readonly className: string; readonly monochrome?: boolean };
 
-function ClaudeCliIcon({ className }: CliIconProps) {
+function UnknownCliIcon({ className }: CliIconProps) {
+  return <Cpu className={className} aria-hidden="true" />;
+}
+
+function ClaudeCliIcon({ className, monochrome }: CliIconProps) {
+  let color = "#D97757";
+  if (monochrome) color = "currentColor";
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
-      <path d={CLAUDE_PATH} fill="#D97757" />
+      <path d={CLAUDE_PATH} fill={color} />
     </svg>
   );
 }
@@ -90,21 +96,24 @@ function DeepSeekCliIcon({ className }: CliIconProps) {
 const codexMark = new URL("./brands/codex-color.svg", import.meta.url).href;
 const antigravityMark = new URL("./brands/antigravity.png", import.meta.url).href;
 
-function CodexIcon({ className }: CliIconProps) {
+function CodexIcon({ className, monochrome }: CliIconProps) {
+  if (monochrome) return <MonochromeMark className={className} path={OPENAI_PATH} />;
   return (
     <img
       alt=""
       aria-hidden="true"
       draggable={false}
       src={codexMark}
-      className={`${className} scale-125`}
+      className={className + " scale-125"}
     />
   );
 }
 
-function AntigravityIcon({ className }: CliIconProps) {
+function AntigravityIcon({ className, monochrome }: CliIconProps) {
+  let style = className;
+  if (monochrome) style += " grayscale";
   return (
-    <img alt="" aria-hidden="true" draggable={false} src={antigravityMark} className={className} />
+    <img alt="" aria-hidden="true" draggable={false} src={antigravityMark} className={style} />
   );
 }
 
@@ -170,17 +179,19 @@ const CLI_ICON_MAP: Readonly<Record<string, ComponentType<CliIconProps>>> = {
 
 export function CliBrandIcon({
   cliId,
+  monochrome,
   className = "size-3.5 shrink-0",
 }: {
   readonly cliId: string;
+  readonly monochrome?: boolean;
   readonly className?: string;
 }) {
   const normalized = cliId.trim().toLowerCase();
-  let Icon: ComponentType<CliIconProps> = Cpu;
-  if (Object.hasOwn(CLI_ICON_MAP, normalized)) Icon = CLI_ICON_MAP[normalized] ?? Cpu;
+  let Icon: ComponentType<CliIconProps> = UnknownCliIcon;
+  if (Object.hasOwn(CLI_ICON_MAP, normalized)) Icon = CLI_ICON_MAP[normalized] ?? UnknownCliIcon;
   return (
     <span className="inline-flex shrink-0 items-center justify-center" data-cli-icon={normalized}>
-      <Icon className={className} aria-hidden="true" />
+      <Icon className={className} monochrome={monochrome} aria-hidden="true" />
     </span>
   );
 }

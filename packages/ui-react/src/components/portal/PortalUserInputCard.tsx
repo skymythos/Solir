@@ -139,6 +139,7 @@ export function PortalUserInputCard({ prompt }: { readonly prompt: PendingUserIn
       kind: "portal.respondUserInput",
       sessionId: prompt.sessionId,
       requestId: prompt.requestId,
+      runId: prompt.runId,
       dismissed: true,
       answers: {},
     });
@@ -154,6 +155,7 @@ export function PortalUserInputCard({ prompt }: { readonly prompt: PendingUserIn
       kind: "portal.respondUserInput",
       sessionId: prompt.sessionId,
       requestId: prompt.requestId,
+      runId: prompt.runId,
       dismissed: false,
       answers: buildFinalAnswersMap(answers),
     });

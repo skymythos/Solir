@@ -2,29 +2,20 @@ import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { SidebarEnvFilterBar } from "./SidebarEnvFilterBar";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
-import {
-  CalendarClock,
-  SquarePen,
-  PanelLeft,
-  Puzzle,
-  Ellipsis,
-  Plus,
-  SlidersHorizontal,
-  Bot,
-} from "lucide-react";
+import { Clock3, PanelLeft, Blocks, Ellipsis, Plus, Settings2, UsersRound } from "lucide-react";
 import type { PrimaryTab } from "@solir/stave";
 import { useI18n, type MessageKey } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 
 const DESTINATIONS = [
-  { tab: "automation", icon: CalendarClock, label: "nav.automation" },
-  { tab: "employees", icon: Bot, label: "ade.destAgents" },
-  { tab: "market", icon: Puzzle, label: "nav.marketplace" },
-  { tab: "settings", icon: SlidersHorizontal, label: "sidebar.settings" },
+  { tab: "automation", icon: Clock3, label: "nav.automation" },
+  { tab: "employees", icon: UsersRound, label: "ade.destAgents" },
+  { tab: "market", icon: Blocks, label: "nav.marketplace" },
+  { tab: "settings", icon: Settings2, label: "sidebar.settings" },
 ] as const satisfies ReadonlyArray<{
   tab: PrimaryTab;
-  icon: typeof CalendarClock;
+  icon: typeof Clock3;
   label: MessageKey;
 }>;
 
@@ -47,12 +38,12 @@ export function SidebarNavigation({ placement }: { placement: keyof typeof ITEMS
           aria-current={(active === tab && "page") || undefined}
           onClick={() => void dispatch({ kind: "nav.setTab", tab })}
           className={cn(
-            "flex h-[31px] w-full cursor-pointer items-center gap-2 rounded-[9px] px-2 text-left text-[13.5px] transition-colors",
+            "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[14px] transition-colors",
             active === tab && "bg-foreground/[0.08] font-medium text-foreground",
             active !== tab && "text-foreground/75 hover:bg-foreground/[0.05]"
           )}
         >
-          <Icon className="size-4 shrink-0" strokeWidth={1.7} />
+          <Icon className="size-4 shrink-0" strokeWidth={1.65} />
           <span className="min-w-0 flex-1 truncate">{t(label)}</span>
         </button>
       ))}
@@ -61,7 +52,7 @@ export function SidebarNavigation({ placement }: { placement: keyof typeof ITEMS
 }
 
 export const ACTION =
-  "flex h-[31px] min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-[13.5px] text-foreground/95 transition-colors hover:bg-foreground/[0.055] focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none";
+  "flex h-8 min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-left text-[14px] text-foreground/95 transition-colors hover:bg-foreground/[0.055] focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none";
 export const ICON =
   "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-foreground/75 transition-colors hover:bg-foreground/[0.06] hover:text-foreground";
 
@@ -111,7 +102,7 @@ export function SidebarTitleBar({ mobile }: { mobile: boolean }) {
       className="solir-macos-sidebar-drag-strip solir-macos-drag-strip relative flex h-11 select-none items-center justify-end px-1"
     >
       {!mobile && (
-        <h2 className="pointer-events-none absolute inset-x-0 text-center text-[14px] font-semibold tracking-tight select-none">
+        <h2 className="pointer-events-none absolute left-2.5 [[data-solir-immersive=macos]_&]:left-[92px] text-[16px] font-semibold tracking-tight select-none">
           Solir
         </h2>
       )}
@@ -145,7 +136,7 @@ export function NewConversation({ onCreate }: { onCreate: () => void }) {
         void dispatch({ kind: "session.create", title: t("sidebar.newChat") });
       }}
     >
-      <SquarePen className="size-4" />
+      <Plus strokeWidth={1.65} className="size-4" />
       {t("sidebar.newChat")}
     </button>
   );

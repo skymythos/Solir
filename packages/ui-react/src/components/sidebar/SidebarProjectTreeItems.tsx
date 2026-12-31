@@ -1,12 +1,7 @@
-import {
-  Archive,
-  ChevronDown,
-  ChevronRight,
-  Folder,
-  FolderOpen,
-  ListChecks,
-  Plus,
-} from "lucide-react";
+import { Archive, ListChecks, Plus } from "lucide-react";
+import { ProjectNotices } from "./ProjectNotices";
+import { ProjectMark } from "../ui/ProjectMark";
+import { ActivityControls, type ProjectActivityProps } from "./ProjectActivity";
 import type { WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
@@ -45,6 +40,7 @@ function ProjectContextMenuItems({
         <Plus className="size-3.5" />
         {t("sidebar.newThread")}
       </ContextMenuItem>
+      <ProjectNotices project={proj} />
       <ContextMenuItem
         onSelect={() =>
           void dispatch({ kind: "project.setArchived", projectId: proj.id, archived: true })
@@ -57,9 +53,8 @@ function ProjectContextMenuItems({
   );
 }
 
-interface HeaderProps {
+interface HeaderProps extends ProjectActivityProps {
   workspace?: WorkspaceActions;
-  grouped: boolean;
   proj: WorkspaceProject;
   pathHint?: string;
   searchParent: boolean;
@@ -93,9 +88,10 @@ function ProjectTitle({
       title={`${proj.dir} · ${t("thread.coordinator")}`}
       data-session-id={mainSessionId}
       onClick={onSelectProject}
-      className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 pl-0.5 text-left text-[13px] text-foreground"
+      className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.5 pl-1 text-left text-[14px] text-foreground aria-current:font-medium"
     >
-      <span className="truncate font-medium">{proj.name}</span>
+      <ProjectMark name={proj.name} />
+      <span className="truncate">{proj.name}</span>
       {pathHint && (
         <span className="min-w-0 truncate text-[11px] text-muted-foreground">{pathHint}</span>
       )}
@@ -103,39 +99,22 @@ function ProjectTitle({
         <span
           aria-label={t("ade.unreadBadge")}
           data-testid={mainSessionId && `solir-session-unread-${mainSessionId}`}
-          className="size-1.5 shrink-0 rounded-full bg-blue-500"
+          className="size-1.5 shrink-0 rounded-full bg-muted-foreground"
         />
       )}
       {status.mainRunning && (
         <span
           aria-label={t("ade.streamingBadge")}
-          className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500"
+          className="size-1.5 shrink-0 rounded-full bg-muted-foreground motion-safe:animate-pulse"
         />
       )}
       {status.mainPendingApproval && (
         <span
           aria-label={t("ade.approvalNeededBadge")}
           data-testid={mainSessionId && `solir-session-approval-${mainSessionId}`}
-          className="size-1.5 shrink-0 rounded-full bg-[var(--warn)]"
+          className="size-1.5 shrink-0 rounded-full bg-[#b67b41] dark:bg-[#c49a6b]"
         />
       )}
-    </button>
-  );
-}
-
-function ProjectToggle({ proj, expanded, onToggleExpand }: HeaderProps) {
-  const FolderIcon = (expanded && FolderOpen) || Folder;
-  const Chevron = (expanded && ChevronDown) || ChevronRight;
-  return (
-    <button
-      type="button"
-      aria-label={proj.name}
-      aria-expanded={expanded}
-      onClick={onToggleExpand}
-      className="inline-flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground/70 hover:bg-foreground/[0.06]"
-    >
-      <FolderIcon className="size-4 group-hover:hidden group-focus-within:hidden [@media(hover:none)]:hidden" />
-      <Chevron className="hidden size-4 group-hover:block group-focus-within:block [@media(hover:none)]:block" />
     </button>
   );
 }
@@ -153,7 +132,7 @@ export function ProjectHeaderRow(props: HeaderProps) {
   } = props;
   const { t } = useI18n();
 
-  const selected = (status.isMainActive && !(props.grouped && expanded)) || overview;
+  const selected = status.isMainActive || overview;
   const actionClass =
     "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground";
   const reveal =
@@ -163,29 +142,33 @@ export function ProjectHeaderRow(props: HeaderProps) {
       <ContextMenuTrigger asChild>
         <div
           className={cn(
-            "group relative flex h-8 w-full items-center gap-0.5 rounded-lg px-1.5 transition-colors",
-            selected && "bg-foreground/[0.09]",
-            !selected && "hover:bg-foreground/[0.05]"
+            "group relative flex h-[33px] w-full items-center gap-0.5 rounded-[7px] px-1.5 transition-colors",
+            selected && "bg-foreground/[0.065]",
+            !selected && "hover:bg-foreground/[0.045]"
           )}
         >
-          <ProjectToggle {...props} />
           <ProjectTitle {...props} />
-          {!expanded && threadCount > 0 && (
-            <span className="px-1 text-[11px] tabular-nums text-muted-foreground group-hover:hidden group-focus-within:hidden [@media(hover:none)]:hidden">
-              {threadCount}
-            </span>
-          )}
-          <button
-            type="button"
-            aria-label={t("projectTabs.tasksOverview")}
-            title={t("projectTabs.tasksOverview")}
-            aria-pressed={overview}
-            onClick={onOpenOverview}
-            className={cn(actionClass, !overview && reveal)}
-          >
-            <ListChecks className="size-[15px]" />
-          </button>
-          <ProjectAddButton {...props} className={actionClass} />
+          <div className={cn(reveal, "flex items-center")}>
+            <button
+              type="button"
+              aria-label={t("projectTabs.tasksOverview")}
+              title={t("projectTabs.tasksOverview")}
+              aria-pressed={overview}
+              onClick={onOpenOverview}
+              className={actionClass}
+            >
+              <ListChecks className="size-[15px]" />
+            </button>
+            <ProjectAddButton {...props} className={actionClass} />
+          </div>
+          <ActivityControls
+            rows={props.rows}
+            open={props.open}
+            expanded={expanded}
+            toggle={props.onToggleExpand}
+            projectName={proj.name}
+            hasSessions={threadCount > 0}
+          />
         </div>
       </ContextMenuTrigger>
       <ProjectContextMenuItems

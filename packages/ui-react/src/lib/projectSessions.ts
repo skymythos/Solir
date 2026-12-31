@@ -1,4 +1,4 @@
-import { matchesSession, matchesProject } from "./sidebarGroups";
+import { matchesSession, matchesProject, type SidebarProjectGroup } from "./sidebarGroups";
 import { projectMainSession } from "@solir/stave";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 export type { ProjectOverviewSection } from "@solir/stave";
@@ -33,4 +33,24 @@ export interface MainChatStatus {
   readonly mainRunning: boolean;
   readonly mainUnreadCount: number;
   readonly mainPendingApproval: boolean;
+}
+
+export function projectPathHint(project: WorkspaceProject, groups: readonly SidebarProjectGroup[]) {
+  const peers = groups.filter(
+    ({ project: other }) => other.name === project.name && other.id !== project.id
+  );
+  if (!peers.length) return;
+  const parts = project.dir.split("/").filter(Boolean);
+  if (parts.at(-1) === project.name) parts.pop();
+  for (let depth = 1; depth <= parts.length; depth++) {
+    const suffix = parts.slice(-depth).join("/");
+    if (
+      !peers.some(
+        ({ project: other }) =>
+          other.dir.endsWith("/" + suffix + "/" + project.name) || other.dir.endsWith("/" + suffix)
+      )
+    )
+      return suffix;
+  }
+  return project.dir;
 }

@@ -82,7 +82,7 @@ function dispatchOpenApprovals(graph: StaveObjectGraph): void {
     (item) =>
       item.id === sessionId && !item.archived && !item.sshHostId && item.executionEnv !== "remote"
   );
-  if (target && state.activeSessionId !== target.id) {
+  if (target && !target.parentSessionId && state.activeSessionId !== target.id) {
     void graph.dispatcher.dispatch({ kind: "session.select", sessionId: target.id });
   }
   void graph.dispatcher.dispatch({ kind: "approval.openModal", approvalId: pending.id });

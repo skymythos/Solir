@@ -9,8 +9,7 @@ import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { PanelResizeHandle } from "../PanelResizeHandle";
 
 const minimumDockHeight = 260;
-const projectListWidth = 360;
-const projectDetailWidth = 420;
+const projectPanelWidth = 440;
 
 function onResize(listener: () => void) {
   window.addEventListener("resize", listener);
@@ -67,8 +66,7 @@ function VisibleSummary() {
   const width = useSlice((s) => {
     if (s.summaryWidth !== PANEL_LIMITS.summary.initial || !localProjectMain(s))
       return s.summaryWidth;
-    if (s.projectThreads.selectedId) return projectDetailWidth;
-    return projectListWidth;
+    return projectPanelWidth;
   });
   const { max, canDockWithTools } = useAvailableWidth();
   const close = () => void dispatch({ kind: "ui.toggleSummary", open: false });

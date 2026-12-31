@@ -20,7 +20,8 @@ import { TurnActivityDisclosure } from "./TurnActivityDisclosure";
 import { replacesTool, useDirectRequest } from "../portal/ThreadApproval";
 import { ComposerPortalDock } from "../portal/ComposerPortalDock";
 import { SelectionQuotePopover } from "../SelectionQuotePopover";
-import { threadAnchors, useProjectThreads } from "./useProjectThreads";
+import { useProjectThreads } from "../ui/useProjectActivity";
+import { threadAnchors } from "./useProjectThreads";
 import { ThreadCards } from "./ThreadCards";
 import { ChatEmptyStage } from "./ChatEmptyStage";
 import { ConversationTimelineRail } from "./ConversationTimelineRail";
@@ -49,7 +50,7 @@ function PendingAssistantStatus() {
     >
       {tool && (
         <>
-          <CliBrandIcon cliId={tool} className="size-3.5" />
+          <CliBrandIcon monochrome cliId={tool} className="size-3.5" />
           <span className="text-xs font-medium text-foreground/85">
             {resolveCliDisplayName(tool)}
           </span>
@@ -161,7 +162,7 @@ function ChatConversationBody({
     latestRun,
   });
 
-  const cards = threadAnchors(threads, descriptors, displayNodes);
+  const cards = threadAnchors(threads, descriptors, displayNodes, graph.getState().blocksById);
   return (
     <div key={activeSessionId} className="solir-chat-stage relative flex min-h-0 flex-1 flex-col">
       <ConversationFindBar viewport={viewportRef} />

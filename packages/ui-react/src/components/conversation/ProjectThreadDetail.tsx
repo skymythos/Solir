@@ -1,8 +1,20 @@
 import { useMemo } from "react";
-import { ChevronLeft, CornerUpLeft, Expand, GitBranch, Shield } from "lucide-react";
+
 import {
+  CheckCircle2,
+  RotateCcw,
+  ChevronLeft,
+  CornerUpLeft,
+  Expand,
+  GitBranch,
+  Shield,
+} from "lucide-react";
+import {
+  resolutionTarget,
+  threadResolved,
   isSessionCliLocked,
   threadResult,
+  currentCoordination,
   threadChoice,
   visibleProjectThreadId,
   type ProjectThread,
@@ -10,13 +22,15 @@ import {
 import type { SubagentActivityItem } from "@solir/protocol";
 import { StaveProvider, useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
 import { useI18n } from "../../i18n";
+import { useCurrentMinute } from "../ui/relativeTime";
+import { millis } from "../../lib/units";
 import { ThreadModel } from "../ui/ThreadModel";
 import { Button } from "../ui/button";
 import { ThreadProblem, ThreadStatus } from "./ThreadCards";
 import { RepairBudget } from "../ui/CoordinationBudget";
 import { StartThreads } from "./ThreadStartControls";
 import { SideChatBody } from "./SideChatPanel";
-import { useOpenThread } from "./useProjectThreads";
+import { useOpenThread, useThreadHistory } from "./useProjectThreads";
 
 function Instructions({ task }: { readonly task: SubagentActivityItem }) {
   const { t } = useI18n();
@@ -24,7 +38,8 @@ function Instructions({ task }: { readonly task: SubagentActivityItem }) {
   const viewKey = useSlice((s) => s.sessionViewKey);
   const view = useSlice((s) => s.projectThreads);
   const sending = useSlice(isSessionCliLocked);
-  const choice = threadChoice(view, task);
+  const preference = useSlice((s) => currentCoordination(s)?.newThreads);
+  const choice = threadChoice(view, task, preference);
   return (
     <label className="grid gap-2 text-[13px] font-medium">
       {t("threads.note")}
@@ -112,12 +127,14 @@ function Assignment({
 function ChildConversation({ id }: { readonly id: string }) {
   const graph = useStaveGraph();
   const { t } = useI18n();
+  const load = useThreadHistory(id);
   const binding = useMemo(() => graph.sideChat?.(id), [id, graph]);
   if (!binding) return <p className="p-3 text-sm">{t("threads.archived")}</p>;
   return (
     <div
       className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden [&_.solir-thread-column]:px-3"
       data-testid="project-thread-conversation"
+      ref={load}
     >
       <StaveProvider key={id} graph={binding}>
         <SideChatBody project />
@@ -184,6 +201,34 @@ function ReturnThread({
   );
 }
 
+function ResolveThread({ row }: { readonly row: ProjectThread }) {
+  const dispatch = useDispatch();
+  const { t } = useI18n();
+  const viewKey = useSlice((s) => s.sessionViewKey);
+  const resolved = useSlice((s) => s.resolvedThreads);
+  const minute = useCurrentMinute();
+  const target = resolutionTarget(row);
+  if (!target) return null;
+  const done = threadResolved(row, resolved, minute * millis.minute);
+  const label = (done && t("threads.reopen")) || t("threads.markDone");
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      className="size-7 shrink-0"
+      title={label}
+      aria-label={label}
+      onClick={() =>
+        void dispatch({ kind: "project.resolveThread", ...target, viewKey, resolved: !done })
+      }
+    >
+      {done && <RotateCcw />}
+      {!done && <CheckCircle2 />}
+    </Button>
+  );
+}
+
 export function ProjectThreadDetail({
   row,
   compact,
@@ -210,6 +255,7 @@ export function ProjectThreadDetail({
           </h3>
           <ThreadStatus row={row} />
         </div>
+        <ResolveThread row={row} />
         <ReturnThread row={row} compact={compact} />
         {row.child && <OpenFullThread id={row.child.id} />}
       </header>

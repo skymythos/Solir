@@ -1,51 +1,8 @@
-import { workerRun, working } from "../portal/workerTasks";
-import { projectThreads, localProjectMain, type ProjectThread } from "@solir/stave";
-import { useMemo } from "react";
-import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import type { BlockStructuralDescriptor } from "@solir/protocol";
+import { visibleProjectThreadId, parseThreadLink, type ProjectThread } from "@solir/stave";
+import { useCallback } from "react";
+import { useStaveGraph, useDispatch, useSlice } from "../../primitives/StaveContext";
+import type { BlockStructuralDescriptor, StreamBlock } from "@solir/protocol";
 import type { ConversationDisplayNode } from "../../lib/turnActivityModel";
-
-export function useProjectThreads() {
-  const main = useSlice(localProjectMain);
-  const projects = useSlice((s) => s.projects);
-  const sessions = useSlice((s) => s.sessions);
-  const subagentsBySession = useSlice((s) => s.subagentsBySession);
-  const projectConfig = useSlice((s) => s.projectConfig);
-  const streamingBySession = useSlice((s) => s.streamingBySession);
-  const stopBySession = useSlice((s) => s.stopBySession);
-  const approvalsById = useSlice((s) => s.approvalsById);
-  return useMemo(() => {
-    if (!main) return [];
-    return projectThreads({
-      activeProjectId: main.projectId ?? null,
-      activeSessionId: main.id,
-      projects,
-      sessions,
-      subagentsBySession,
-      projectConfig,
-      streamingBySession,
-      stopBySession,
-      approvalsById,
-    });
-  }, [
-    main,
-    projects,
-    sessions,
-    subagentsBySession,
-    projectConfig,
-    streamingBySession,
-    stopBySession,
-    approvalsById,
-  ]);
-}
-
-export function threadListRows(rows: readonly ProjectThread[]) {
-  const latest = new Map<string, ProjectThread>();
-  for (const row of rows) {
-    if (row.status !== "continued") latest.set(row.child?.id || row.id, row);
-  }
-  return Array.from(latest.values());
-}
 
 export function useOpenThread() {
   const dispatch = useDispatch();
@@ -53,25 +10,22 @@ export function useOpenThread() {
   return (id?: string) => void dispatch({ kind: "project.threads", viewKey, pane: "threads", id });
 }
 
-function liveWorker(row: ProjectThread) {
-  if (row.status === "continued" || !row.activity || !row.child || !working(row.activity))
-    return false;
-  const run = workerRun(row.activity);
-  return Boolean(run && (!row.child.latestRun?.runId || row.child.latestRun.runId === run));
+export function useThreadHistory(id: string) {
+  const graph = useStaveGraph();
+  const connected = useSlice((s) => s.connected);
+  return useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node || !connected || visibleProjectThreadId(graph.getState()) !== id) return;
+      void graph.dispatcher.dispatch({ kind: "session.loadBlocks", sessionId: id });
+    },
+    [connected, graph, id]
+  );
 }
 
-function docked(row: ProjectThread, activeBatches: ReadonlySet<string>) {
-  if (!row.child || row.status === "continued" || row.status === "pending") return false;
-  return activeBatches.has(row.requestRunId);
-}
-
-export function threadAnchors(
-  rows: readonly ProjectThread[],
+function turnAnchors(
   blocks: readonly BlockStructuralDescriptor[],
   nodes: readonly ConversationDisplayNode[]
 ) {
-  const groups = new Map<string, ProjectThread[]>();
-  if (!rows.length) return groups;
   const turns = new Map(blocks.map((block) => [block.id, block.turnId]));
   const anchors = new Map<string, string>();
   for (const node of nodes) {
@@ -82,14 +36,73 @@ export function threadAnchors(
     const turn = turns.get(node.blockId);
     if (turn) anchors.set(turn, node.blockId);
   }
-  const activeBatches = new Set(rows.filter(liveWorker).map((row) => row.requestRunId));
-  for (const row of rows) {
-    if (docked(row, activeBatches)) continue;
-    const anchor = anchors.get(row.requestRunId);
-    if (!anchor) continue;
+  return anchors;
+}
+
+function* threadReferences(text: string) {
+  for (const match of text.matchAll(/\bsolir:\/\/thread\/[^\s)\]>]+/giu)) {
+    const link = parseThreadLink(match[0]);
+    if (link) yield link.sessionId;
+  }
+}
+
+function linkedTurns(
+  blocks: readonly BlockStructuralDescriptor[],
+  content: Readonly<Record<string, StreamBlock>>
+) {
+  const links = new Map<string, Set<string>>();
+  for (const block of blocks) {
+    if (block.role !== "assistant" || block.kind !== "text" || !block.turnId) continue;
+    const text = content[block.id]?.content;
+    if (!text) continue;
+    for (const id of threadReferences(text)) {
+      const turns = links.get(id) ?? new Set<string>();
+      turns.add(block.turnId);
+      links.set(id, turns);
+    }
+  }
+  return links;
+}
+
+function requestTurns(row: ProjectThread, links: ReadonlyMap<string, Set<string>>) {
+  const turns = new Set([row.requestRunId]);
+  if (!row.child || row.status === "continued") return turns;
+  for (const run of row.activity?.requestRunIds ?? []) turns.add(run);
+  if (!row.requestRunId) return links.get(row.child.id) ?? turns;
+  return turns;
+}
+
+function anchoredRow(row: ProjectThread, turn: string, current: string | undefined): ProjectThread {
+  if (!row.child || turn === current) return row;
+  return { ...row, requestRunId: turn, status: "continued" };
+}
+
+export function threadAnchors(
+  rows: readonly ProjectThread[],
+  blocks: readonly BlockStructuralDescriptor[],
+  nodes: readonly ConversationDisplayNode[],
+  content: Readonly<Record<string, StreamBlock>> = {}
+) {
+  const groups = new Map<string, ProjectThread[]>();
+  if (!rows.length) return groups;
+  const anchors = turnAnchors(blocks, nodes);
+  let links = new Map<string, Set<string>>();
+  if (rows.some((row) => row.child && !row.requestRunId)) links = linkedTurns(blocks, content);
+  const seen = new Set<string>();
+  function place(row: ProjectThread, turn: string, current?: string) {
+    const anchor = anchors.get(turn);
+    if (!anchor) return;
+    const key = JSON.stringify([anchor, row.child?.id ?? row.id]);
+    if (seen.has(key)) return;
+    seen.add(key);
     const group = groups.get(anchor) ?? [];
-    group.push(row);
+    group.push(anchoredRow(row, turn, current));
     groups.set(anchor, group);
+  }
+  for (const row of rows) {
+    const turns = requestTurns(row, links);
+    const current = row.requestRunId || [...turns].at(-1);
+    for (const turn of turns) place(row, turn, current);
   }
   return groups;
 }

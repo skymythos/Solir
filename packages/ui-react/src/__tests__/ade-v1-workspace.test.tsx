@@ -577,10 +577,21 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(selected()).toEqual([pinned]);
     fireEvent.click(project);
     await waitFor(() => expect(selected()).toEqual([project]));
-    expect(view.getByTestId("solir-session-heading").textContent).toBe("Fix worktree isolation");
+    expect(view.getByTestId("solir-session-heading").textContent).toBe("solir-core");
+    const toggle = view.getByTestId("project-overview-toggle");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(graph.getState().summaryOpen).toBe(false));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(graph.getState().summaryOpen).toBe(true));
+    expect(graph.getState().projectThreads.pane).toBe("threads");
     expect(view.queryByTestId("solir-project-tab-bar")).toBeNull();
     fireEvent.keyDown(window, { key: "b", metaKey: true });
-    expect(view.getByTestId("solir-project-tab-bar")).toBeTruthy();
+    const tabs = within(view.getByTestId("solir-project-tab-bar"));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(graph.getState().summaryOpen).toBe(false));
+    fireEvent.click(tabs.getByRole("button", { name: "Coordinator" }));
+    await waitFor(() => expect(graph.getState().summaryOpen).toBe(true));
     fireEvent.keyDown(window, { key: "b", metaKey: true });
     const restoredTree = view.getByTestId("solir-code-mode-tree");
     expect(view.queryByTestId("solir-project-tab-bar")).toBeNull();
@@ -590,6 +601,12 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     });
     expect(restoredTree.scrollTop).toBe(116);
     expect(graph.getState().activeSessionId).toBe("sess-1");
+    fireEvent.click(view.getByTestId("project-settings"));
+    await waitFor(() => expect(graph.getState().settingsSection).toBe("projects"));
+    expect(graph.getState().activeTab).toBe("settings");
+    await act(() => graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-core" }));
+    expect(graph.getState().composerDraft).toBe("working");
+    expect(graph.getState().summaryOpen).toBe(true);
   });
 
   it("leaves project search on click and keeps the selected thread under the pointer until exit", async () => {
@@ -1538,7 +1555,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       expect(graph.getState().projectMemoryByProjectId["proj-core"]?.revision).toBe("rev-1")
     );
     fireEvent.change(view.getByRole("textbox"), { target: { value: "Keep project read-only" } });
-    fireEvent.click(view.getByRole("button", { name: "Save instructions" }));
+    fireEvent.click(view.getByRole("button", { name: "Save memory" }));
     await waitFor(() =>
       expect(graph.getState().projectMemoryByProjectId["proj-core"]?.revision).toBe("rev-2")
     );
@@ -1572,7 +1589,10 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       target: { value: "# Updated Conventions\nAlways test with race." },
     });
     const saveBtn = await overview.findByRole("button", { name: /Save instructions/i });
-    fireEvent.click(saveBtn);
+    expect(saveBtn).toBeTruthy();
+    const notes = await view.findByTestId("solir-project-notes-editor");
+    fireEvent.change(notes, { target: { value: "Check terminal output." } });
+    fireEvent.click(await overview.findByRole("button", { name: "Save changes" }));
 
     await waitFor(() => {
       expect(graph.getState().projectMemoryByProjectId["proj-core"]?.revision).toBe("rev-2");
@@ -1588,9 +1608,14 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     await waitFor(() => {
       expect(previewCard.textContent).toContain("Zero issues found.");
     });
+    fireEvent.click(memoryTab);
+    await waitFor(() => {
+      expect(view.getByDisplayValue("# Updated Conventions Always test with race.")).toBeTruthy();
+      expect(view.getByDisplayValue("Check terminal output.")).toBeTruthy();
+    });
   });
 
-  it("locates approvals on a visible child and preserves overview review controls", async () => {
+  it("lists delegated threads once and keeps their approval off the main session", async () => {
     const { graph, emit, setMockThreads } = makeAdeUiTestGraph();
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     setMockThreads([
@@ -1692,8 +1717,19 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       </StaveProvider>
     );
 
-    expect(view.getByTestId("solir-project-approval-sess-th-ap")).toBeTruthy();
-    expect(view.queryByTestId("solir-session-approval-sess-main")).toBeNull();
+    const tree = within(view.getByTestId("solir-project-tree-proj-core"));
+    expect(tree.getByText("Fetch schema registry")).toBeTruthy();
+    expect(tree.getByText("Build migration")).toBeTruthy();
+    expect(tree.queryByTestId("solir-session-approval-sess-main")).toBeNull();
+    expect(tree.getByTestId("sidebar-attention")).toBeTruthy();
+    expect(view.getByTestId("overview-decision")).toBeTruthy();
+    fireEvent.click(tree.getByTestId("sidebar-expand"));
+    expect(tree.queryByText("Fetch schema registry")).toBeNull();
+    expect(tree.getByTestId("sidebar-attention")).toBeTruthy();
+    const toggle = view.getByTestId("project-overview-toggle");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(toggle);
+    expect(await view.findByTestId("overview-attention")).toBeTruthy();
 
     const overview = await openTasksOverview(view);
     const threadsTab = await overview.findByRole("tab", { name: /^Threads/i });
@@ -1707,7 +1743,9 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     const reviewBtn = await overview.findByRole("button", { name: /^Review$/i });
     fireEvent.click(reviewBtn);
     await waitFor(() => {
-      expect(graph.getState().activeApprovalModalId).toBe("ap-th-1");
+      expect(graph.getState().activeApprovalModalId).toBeNull();
+      expect(graph.getState().projectThreads.selectedId).toBe("sess-th-ap");
+      expect(graph.getState().activeSessionId).toBe("sess-main");
     });
   });
 

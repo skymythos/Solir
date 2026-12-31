@@ -47,7 +47,7 @@ export function availableRuntimeOptions(clis: readonly CLIRuntimeInfo[]) {
 function RuntimeLabel({ id, name }: { readonly id: string; readonly name: string }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <CliBrandIcon cliId={id} className="size-3.5 shrink-0" />
+      <CliBrandIcon monochrome cliId={id} />
       <span className="truncate">{name}</span>
     </span>
   );

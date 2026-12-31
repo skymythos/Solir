@@ -10,10 +10,9 @@ import { ScrollArea, Switch } from "../ui/primitives";
 import {
   AutomationCardMeta,
   AutomationRunHistoryDrawer,
+  historyPageSize,
   normalizeTriggerKind,
 } from "../dialogs/AutomationRunHistoryDrawer";
-
-const historyPageSize = 20;
 
 function resolveEnabledTone(enabled: boolean): string {
   if (enabled) return "text-[var(--ok)]";
