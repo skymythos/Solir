@@ -4,7 +4,7 @@ import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
-import { COLUMN_META, ThreadDiffSummaryPill, ThreadStatusBadge } from "./ThreadStatusBadge";
+import { COLUMN_META, ThreadDiffSummaryPill, ThreadStatusBadge } from "../ui/ThreadStatusBadge";
 import {
   formatCompactTime,
   groupThreadsByColumn,

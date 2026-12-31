@@ -4,7 +4,7 @@ import { cn } from "../../lib/utils";
 import { SUBAGENT_STATUS_META } from "./SubagentInspectorSections";
 
 const maximumCells = 120;
-const compactCells = 8;
+export const compactCells = 8;
 const compactWidth = 248;
 
 const colors: Record<SubagentStatusName, string> = {
@@ -61,7 +61,7 @@ export function TaskMeter({ tasks }: { readonly tasks: readonly SubagentActivity
               className={cn(
                 "h-2 min-w-0 rounded-[1.5px] motion-safe:transition-colors",
                 colors[item.status],
-                compact && "h-1.5 rounded-full"
+                compact && "h-1 rounded-full"
               )}
             />
           );

@@ -1,4 +1,12 @@
 export * from "./types/json";
+export {
+  isPermissionRuntime,
+  agentWorkspace,
+  conversationAccess,
+  type ConversationAccess,
+  conversationPermission,
+  type PermissionRuntime,
+} from "./types/agentPermission";
 export * from "./a2ui/types";
 export {
   DEVICE_PRESETS,
@@ -85,8 +93,26 @@ export {
 export * from "./state/sessionOverview";
 export * from "./state/projectThreads";
 export {
+  projectCapacity,
+  currentCoordination,
+  firstCoordinationRead,
+  automaticRevision,
+  projectExecutionMode,
+  projectModePending,
+} from "./types/projectExecution";
+export * from "./types/threadAssignment";
+export * from "./types/threadDelivery";
+export {
+  coordinationFields,
+  coordinationMinimum,
+  type CoordinationField,
+  type CoordinationOverrides,
+} from "./types/workbench";
+export {
   type ProjectPane,
   localProjectMain,
+  projectWorkspaceRoot,
+  isLocalSession,
   projectMainSession,
   projectChild,
   visibleProjectThreadId,

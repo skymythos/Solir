@@ -14,10 +14,12 @@ import {
   reqBool,
   reqOneOf,
   reqStr,
+  reqNum,
   type RawIntentObject as Obj,
   optStrArray,
   optNum,
 } from "./externalFields";
+import { permissionRuntimeIds } from "../types/agentPermission";
 import type { OrchestrationAppIntent } from "./orchestrationTypes";
 
 const QUEUE_MUTATIONS: readonly QueueMutationKindName[] = [
@@ -157,13 +159,13 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
   }),
   "governance.setAgentPermission": (o) => ({
     kind: "governance.setAgentPermission",
-    toolId: reqOneOf(o, "toolId", ["codex", "agy", "claude"] as const),
-    sessionId: optStr(o, "sessionId", "governance.setAgentPermission"),
+    toolId: reqOneOf(o, "toolId", permissionRuntimeIds),
+    sessionId:
+      reqStr(o, "sessionId", "governance.setAgentPermission").trim() ||
+      fail("governance.setAgentPermission", "sessionId"),
     mode: reqOneOf(o, "mode", ["auto", "ask", "full", "inherit"] as const),
     confirmFull: reqBool(o, "confirmFull", "governance.setAgentPermission"),
-    revision:
-      optNum(o, "revision", "governance.setAgentPermission") ??
-      fail("governance.setAgentPermission", "revision"),
+    revision: reqNum(o, "revision", "governance.setAgentPermission"),
   }),
   "governance.setGuardianPolicy": (o) => ({
     kind: "governance.setGuardianPolicy",

@@ -1,28 +1,15 @@
-import type { SettingsSection } from "@solir/stave";
-import type { MessageKey, TranslateFn } from "../i18n";
+import type { TranslateFn } from "../i18n";
 import { scoreFuzzyFields } from "./fuzzyMatch";
+import {
+  PROJECT_SEARCH_ENTRIES,
+  SETTINGS_SECTION_LABEL_KEY,
+  type SettingsSearchEntry,
+} from "./settingsSections";
 
-export interface SettingsSearchEntry {
-  readonly id: string;
-  readonly section: SettingsSection;
-  readonly titleKey: MessageKey;
-  readonly descKey?: MessageKey;
-  readonly keywords: readonly string[];
-}
-
-export const SETTINGS_SECTION_LABEL_KEY: Readonly<Record<SettingsSection, MessageKey>> = {
-  maas: "settings.tabMaas",
-  appearance: "settings.tabAppearance",
-  navigation: "codeNav.title",
-  archive: "settings.tabArchive",
-  isolation: "settings.tabIsolation",
-  audit: "settings.tabAudit",
-  hooks: "settings.tabHooks",
-  connector: "settings.tabConnector",
-  p2p: "settings.tabP2P",
-};
+export { SETTINGS_SECTION_LABEL_KEY, type SettingsSearchEntry };
 
 export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
+  ...PROJECT_SEARCH_ENTRIES,
   {
     id: "code-navigation",
     section: "navigation",

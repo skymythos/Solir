@@ -11,8 +11,13 @@ import type {
   StorageCleanupRunResult,
   StorageCleanupScanResult,
 } from "@solir/protocol";
+import type { CoordinationRequest, CoordinationSnapshot } from "../types/projectExecution";
 
 export interface StaveWorkspaceOpsState {
+  readonly coordinationSettings?: CoordinationSnapshot;
+  readonly coordinationRequest?: CoordinationRequest;
+  readonly coordinationDefaults?: CoordinationSnapshot;
+  readonly coordinationDefaultsRequest?: CoordinationRequest;
   readonly gitStatus: GitStatusSummary | null;
   readonly gitBranches: readonly GitBranchSummary[];
   readonly gitStashes: readonly GitStashSummary[];
@@ -25,6 +30,7 @@ export interface StaveWorkspaceOpsState {
   readonly gitBusy: boolean;
   readonly gitLastDetail: string | null;
   readonly projectConfig: ProjectConfigSummary | null;
+  readonly projectConfigRequest?: { readonly projectId: string };
   readonly projectScriptResult: ProjectScriptRunResult | null;
   readonly projectScriptBusy: boolean;
   readonly listeningPorts: readonly ListeningPortSummary[];

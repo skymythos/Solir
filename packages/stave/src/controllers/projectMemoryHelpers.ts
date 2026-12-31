@@ -30,6 +30,8 @@ export function formatKnowledgeError(err: unknown, fallback: string): string {
 }
 
 export async function loadProjectMemory(ctx: ControllerContext, projectId: string): Promise<void> {
+  const current = ctx.store.getState().projectMemoryByProjectId[projectId];
+  if (current?.loading || current?.saving) return;
   ctx.store.setState(memoryPatch(projectId, { activity: "loading" }));
 
   try {
@@ -51,6 +53,8 @@ export async function saveProjectMemory(
   intent: ParsedIntentByKind<"project.saveMemory">
 ): Promise<void> {
   const projectId = intent.projectId;
+  const current = ctx.store.getState().projectMemoryByProjectId[projectId];
+  if (current?.loading || current?.saving) return;
   ctx.store.setState(memoryPatch(projectId, { activity: "saving" }));
 
   try {
@@ -60,7 +64,7 @@ export async function saveProjectMemory(
       reqInit: {
         projectId,
         content: intent.content,
-        expectedRevision: intent.expectedRevision ?? "",
+        expectedRevision: intent.expectedRevision ?? "absent",
       },
       resSchema: ProjectMemoryResponseSchema,
     });

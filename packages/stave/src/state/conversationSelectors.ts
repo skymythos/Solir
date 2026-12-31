@@ -61,6 +61,7 @@ export function canSteerDraft(state: StaveState) {
   return (
     state.composerMode !== "propose" &&
     state.composerMode !== "coordinate" &&
+    state.composerMode !== "workspace" &&
     supportsAgentFeature(state, "steer") &&
     matchesRunningModel(state)
   );

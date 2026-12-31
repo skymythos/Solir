@@ -28,7 +28,7 @@ import { mapConnectorSnapshot } from "../clef/connectorMappers";
 import { mapApprovalRecord, mapProject, mapSandboxSettings, mapStreamBlock } from "../clef/mappers";
 import { discoveryPatch } from "../clef/discoveryInventory";
 import { EXTENSIBILITY_DELTA_REDUCERS } from "./syncExtensibilityReducers";
-import { ORCHESTRATION_DELTA_REDUCERS } from "./syncOrchestrationReducers";
+import { ORCHESTRATION_DELTA_REDUCERS } from "../clef/syncOrchestrationReducers";
 import { REMOTE_DELTA_REDUCERS } from "./syncRemoteReducers";
 import {
   applyRateLimitHit,

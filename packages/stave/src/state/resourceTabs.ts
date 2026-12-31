@@ -1,4 +1,5 @@
 import type { StaveState, StaveStoreApi } from "./types";
+import { projectWorkspaceRoot } from "../types/threadPanel";
 import type { WorkspaceTabDescriptor } from "../types/workspace";
 import type { SessionView } from "./viewTypes";
 import { updateSessionView } from "./sessionView";
@@ -108,6 +109,11 @@ export function isBoundResource(
 
 export function activeWorkspaceDir(state: StaveState): string {
   const session = state.sessions.find((s) => s.id === state.activeSessionId);
+  if (session?.workspaceId && !session.parentSessionId) {
+    const root = projectWorkspaceRoot(state, session);
+    if (!root) return "";
+    if (root.worktreePath) return root.worktreePath;
+  }
   if (session?.worktreePath) return session.worktreePath;
   return state.projects.find((p) => p.id === state.activeProjectId)?.dir ?? "";
 }

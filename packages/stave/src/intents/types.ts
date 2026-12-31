@@ -1,4 +1,4 @@
-import type { WorkbenchToolIntent } from "./workbenchTools";
+import type { WorkbenchToolIntent } from "../types/workbenchTools";
 // @solir/stave Intents — Exhaustive Compile-Time AppIntent Union (INV-04, INV-05, INV-09)
 import type { JsonObject } from "../types/json";
 import type { PrimaryTab, SettingsSection, WorkbenchTab } from "../types/workbench";
@@ -30,6 +30,11 @@ export type AppIntent =
   | ConversationAction
   | ({ readonly kind: "session.bootstrap" } & JsonObject)
   | ({
+      readonly kind: "session.workspace";
+      readonly projectId: string;
+      readonly target: { readonly branch: string } | { readonly id: string };
+    } & JsonObject)
+  | ({
       readonly kind: "session.select";
       readonly sessionId: string;
       readonly fromPinned?: boolean;
@@ -52,6 +57,7 @@ export type AppIntent =
     } & JsonObject)
   | ({
       readonly kind: "session.mergeVerified";
+      readonly verificationRunId: string;
       readonly sessionId: string;
       readonly commit: string;
     } & JsonObject)
@@ -64,6 +70,7 @@ export type AppIntent =
   | ({
       readonly kind: "chat.send";
       readonly verifyScriptSha256?: string;
+      readonly coordinationRevision?: string;
       readonly isolated?: boolean;
       readonly sessionId: string;
       readonly prompt: string;
@@ -126,6 +133,8 @@ export type AppIntent =
       readonly dir: string;
       readonly dirs?: readonly string[];
       readonly coordinatorCli: string;
+      readonly managedWorkspace?: boolean;
+      readonly initialGoal?: string;
     } & JsonObject)
   | ({
       readonly kind: "project.setArchived";

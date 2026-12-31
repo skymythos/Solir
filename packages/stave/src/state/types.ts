@@ -117,6 +117,7 @@ export interface StaveState
   readonly workbenchTab: WorkbenchTab | null;
   readonly spotlightOpen: boolean;
   readonly newProjectDialogOpen: boolean;
+  readonly projectDraftRevision: number;
   readonly newProjectName: string;
   readonly newProjectDir: string;
   readonly newProjectDirs: readonly string[];
@@ -186,6 +187,7 @@ export interface StaveState
   readonly threadsBySession: Readonly<Record<string, readonly SessionThreadSummary[]>>;
   readonly projectMemoryByProjectId: Readonly<Record<string, ProjectMemoryEntry>>;
   readonly projectArtifactsByProjectId: Readonly<Record<string, readonly ProjectArtifactSummary[]>>;
+  readonly artifactRequest?: { readonly projectId: string; readonly path: string };
   readonly selectedArtifactPath: string | null;
   readonly selectedArtifactContent: string | null;
   readonly selectedArtifactMediaType: string | null;

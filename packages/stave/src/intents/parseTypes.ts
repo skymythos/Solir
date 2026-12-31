@@ -36,9 +36,11 @@ export type ParsedIntentOverrides = A2uiParsedOverrides &
     readonly "project.create": {
       readonly kind: "project.create";
       readonly name: NonEmptyTrimmedString;
-      readonly dir: NonEmptyTrimmedString;
+      readonly dir: NonEmptyTrimmedString | "";
       readonly dirs?: readonly string[];
       readonly coordinatorCli: NonEmptyTrimmedString;
+      readonly managedWorkspace?: boolean;
+      readonly initialGoal?: NonEmptyTrimmedString;
     };
     readonly "project.setArchived": {
       readonly kind: "project.setArchived";

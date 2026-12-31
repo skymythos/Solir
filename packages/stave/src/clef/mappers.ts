@@ -159,6 +159,7 @@ export function mapStreamBlock(pb: PbStreamBlock): StreamBlock {
 
 function mapSessionWorktreeFields(pb: Session) {
   return {
+    workspaceId: pb.workspaceId || undefined,
     projectId: pb.projectId || undefined,
     worktreePath: pb.worktreePath || undefined,
     branch: pb.branch || undefined,

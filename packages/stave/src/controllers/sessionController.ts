@@ -1,4 +1,5 @@
 import { restoreRuns } from "../clef/runProjection";
+import { parseSessionSnapshot, restoreStreamBlocks } from "../clef/streamSnapshot";
 import { restoredLocation } from "../state/draftStorage";
 import { availableSession } from "../state/projectSessions";
 import {
@@ -7,9 +8,10 @@ import {
   ClefOp,
   MergeSessionRequestSchema,
   MergeSessionResponseSchema,
+  type WorkspaceProject,
 } from "@solir/protocol";
-import { parseBootstrapState, type ParsedBootstrapState } from "../clef/bootstrapMapper";
-import { restorePinnedPanels } from "./restorePinnedPanels";
+import type { ParsedBootstrapState } from "../clef/bootstrapMapper";
+import { restorePinnedPanels } from "../state/restorePinnedPanels";
 import type { ParsedIntentRegistry } from "../intents/parseTypes";
 import type { StaveState } from "../state/types";
 import {
@@ -19,7 +21,8 @@ import {
   setSessionArchived,
 } from "./archiveHelpers";
 import { resolveBootstrapCliPatch, resolveDraftSelection } from "../state/cliSelection";
-import { resolveBootstrapEnvPatch } from "./connectorSendHelper";
+import { requestSession, resolveBootstrapEnvPatch } from "./connectorSendHelper";
+import { isLocalSession, projectWorkspaceRoot } from "../types/threadPanel";
 import {
   addProjectDraftDir,
   pickProjectDirectory,
@@ -51,39 +54,8 @@ import { createComputerUseHandlers } from "./sandboxController";
 import { ALL_SYNC_TOPICS } from "./syncController";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
-type SessionHandlers = Pick<
-  ParsedIntentRegistry,
-  | "session.bootstrap"
-  | "sandbox.setComputerUse"
-  | "computerUse.refreshStatus"
-  | "computerUse.requestPermissions"
-  | "session.select"
-  | "session.create"
-  | "session.delete"
-  | "session.purgeArchived"
-  | "session.mergeVerified"
-  | "session.setArchived"
-  | "session.stop"
-  | "session.revert"
-  | "session.loadBlocks"
-  | "workspace.refreshDiff"
-  | "project.setDraft"
-  | "project.addDraftDir"
-  | "project.removeDraftDir"
-  | "project.pickDirectory"
-  | "project.select"
-  | "project.readFile"
-  | "project.create"
-  | "project.inspect"
-  | "project.setArchived"
-  | "project.delete"
-  | "project.loadMemory"
-  | "project.saveMemory"
-  | "project.loadArtifacts"
-  | "project.readArtifact"
-  | "project.deleteArtifact"
-  | "project.clearSelectedArtifact"
->;
+type CreateIntent = Parameters<ParsedIntentRegistry["session.create"]>[0];
+type WorkspaceIntent = Parameters<ParsedIntentRegistry["session.workspace"]>[0];
 
 function activeLocation(session: ParsedBootstrapState["sessions"][number] | undefined) {
   return { nextSessionId: session?.id ?? "", nextProjectId: session?.projectId ?? null };
@@ -115,8 +87,8 @@ async function runBootstrap(ctx: ControllerContext, restore: () => Promise<void>
       reqInit: {},
       resSchema: BootstrapResponseSchema,
     });
-    const parsed = parseBootstrapState(boot);
     const current = ctx.store.getState();
+    const parsed = parseSessionSnapshot(boot, current);
     let sandbox = parsed.sandbox;
     if (current.sandbox && current.sandbox.computerUse !== initialPolicy)
       sandbox = { ...(sandbox ?? current.sandbox), computerUse: current.sandbox.computerUse };
@@ -128,12 +100,13 @@ async function runBootstrap(ctx: ControllerContext, restore: () => Promise<void>
       ...parsed,
       sandbox,
       ...restoreRuns(parsed.sessions, nextSessionId, current.pendingReceipts),
+      ...restoreStreamBlocks(current, parsed.sessions, boot.initialBlocks),
       ...cliPatch,
       ...resolveBootstrapEnvPatch(parsed, current, nextSessionId),
       activeSessionId: nextSessionId,
       activeProjectId: nextProjectId,
     });
-    restorePinnedPanels(ctx);
+    restorePinnedPanels(ctx.store, ctx.viewStorage);
     await restore();
     await ctx.sync.beginSyncHello(ALL_SYNC_TOPICS);
     if (nextProjectId) {
@@ -142,10 +115,7 @@ async function runBootstrap(ctx: ControllerContext, restore: () => Promise<void>
   });
 }
 
-function runCreateSession(
-  ctx: ControllerContext,
-  intent: Parameters<SessionHandlers["session.create"]>[0]
-) {
+function runCreateSession(ctx: ControllerContext, intent: CreateIntent) {
   const state = ctx.store.getState();
   const projectId = intent.projectId ?? null;
   const project = state.projects.find((p) => p.id === projectId && !p.archived);
@@ -159,14 +129,6 @@ function runCreateSession(
     mobileDrawerOpen: false,
     isStreaming: false,
   });
-  setDraftRuntime(ctx, intent, project);
-}
-
-function setDraftRuntime(
-  ctx: ControllerContext,
-  intent: Parameters<SessionHandlers["session.create"]>[0],
-  project?: StaveState["projects"][number]
-) {
   const draft = ctx.store.getState();
   if (draft.composerSending || draft.composerReview) return;
   ctx.store.setState({
@@ -176,11 +138,7 @@ function setDraftRuntime(
   });
 }
 
-function draftLocation(
-  draft: StaveState,
-  intent: Parameters<SessionHandlers["session.create"]>[0],
-  project?: StaveState["projects"][number]
-) {
+function draftLocation(draft: StaveState, intent: CreateIntent, project?: WorkspaceProject) {
   return {
     composerTargetEnv: intent.executionEnv ?? project?.executionEnv ?? draft.composerTargetEnv,
     composerTargetSshHostId: project?.sshHostId ?? draft.composerTargetSshHostId,
@@ -189,13 +147,76 @@ function draftLocation(
   };
 }
 
-export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
+function workspaceRequest(ctx: ControllerContext, { projectId, target }: WorkspaceIntent) {
+  const state = ctx.store.getState();
+  const project = state.projects.find(
+    (p) => p.id === projectId && isLocalSession(p) && !p.clusterId
+  );
+  const unavailable = ctx.i18n.t("web:workspaceMenu.unavailable");
+  if (!project?.dir) throw new Error(unavailable);
+  const toolId =
+    (projectId === state.activeProjectId && state.selectedCli) || project.coordinatorCli;
+  if ("branch" in target) {
+    const title = target.branch.trim();
+    if (!title || !project.isGitRepo) throw new Error(unavailable);
+    return { projectId, toolId, title, workspaceBranch: title, useWorktree: true };
+  }
+  const location = { ...state, activeProjectId: projectId, activeSessionId: target.id };
+  if (projectWorkspaceRoot(location)?.id !== target.id) throw new Error(unavailable);
+  return { projectId, toolId, title: ctx.i18n.t("web:workspaceMenu.chat"), workspaceId: target.id };
+}
+
+function matchesWorkspace(
+  state: StaveState,
+  id: string,
+  input: ReturnType<typeof workspaceRequest>
+) {
+  const location = { ...state, activeProjectId: input.projectId, activeSessionId: id };
+  const root = projectWorkspaceRoot(location);
+  if (!root) return false;
+  if (input.workspaceId) return root.id === input.workspaceId && root.id !== id;
+  return root.id === id && root.branch === input.workspaceBranch && !!root.worktreePath;
+}
+
+async function createWorkspaceSession(ctx: ControllerContext, intent: WorkspaceIntent) {
+  const key = JSON.stringify(["workspace", intent.projectId]);
+  if (ctx.pendingSessions.has(key)) return;
+  const input = workspaceRequest(ctx, intent);
+  const source = ctx.store.getState();
+  let departed = false;
+  const release = ctx.store.subscribe((next) => {
+    departed ||=
+      next.sessionViewKey !== source.sessionViewKey ||
+      next.activeTab !== source.activeTab ||
+      next.projectOverview !== source.projectOverview;
+  });
+  try {
+    const chat = await requestSession(ctx, input, key, crypto.randomUUID());
+    if (departed) return;
+    if (!matchesWorkspace(ctx.store.getState(), chat.id, input))
+      throw new Error(ctx.i18n.t("web:workspaceMenu.unavailable"));
+    await selectSession(ctx, { kind: "session.select", sessionId: chat.id });
+  } finally {
+    release();
+  }
+}
+
+export function createSessionHandlers(ctx: ControllerContext) {
   const { bootstrap, ...handlers } = createComputerUseHandlers(ctx);
+  const loading = new Set<Promise<void>>();
   return {
     ...handlers,
-    "session.bootstrap": () => runBootstrap(ctx, bootstrap()),
+    "session.bootstrap": () => {
+      const load = ctx.sync.withBootstrapBarrier(() => runBootstrap(ctx, bootstrap()));
+      loading.add(load);
+      return load.finally(() => loading.delete(load));
+    },
     "session.select": (intent) => selectSession(ctx, intent),
     "session.create": (intent) => runCreateSession(ctx, intent),
+    "session.workspace": (intent) =>
+      runWithErrorToast(ctx, ctx.i18n.t("web:workspaceMenu.failed"), () =>
+        createWorkspaceSession(ctx, intent)
+      ),
     "session.delete": (intent) => deleteSession(ctx, intent),
     "session.purgeArchived": (intent) => purgeArchivedSessions(ctx, intent),
     "session.mergeVerified": (intent) =>
@@ -204,7 +225,11 @@ export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
           op: ClefOp.SESSION_MERGE,
           reqSchema: MergeSessionRequestSchema,
           resSchema: MergeSessionResponseSchema,
-          reqInit: { sessionId: intent.sessionId, verifiedCommit: intent.commit },
+          reqInit: {
+            sessionId: intent.sessionId,
+            verifiedCommit: intent.commit,
+            verificationRunId: intent.verificationRunId,
+          },
         });
         if (!result.merged) throw new Error(result.detail);
         await refreshActiveWorkspaceDiff(ctx);
@@ -221,7 +246,11 @@ export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
     "project.select": (intent) => selectProject(ctx, intent),
     "project.readFile": (intent) => readProjectFile(ctx, intent),
     "project.inspect": (intent) => inspectProject(ctx, intent.dir),
-    "project.create": (intent) => createProject(ctx, intent),
+    "project.create": async (intent) => {
+      const revision = ctx.store.getState().projectDraftRevision;
+      while (loading.size) await Promise.all(loading);
+      if (revision === ctx.store.getState().projectDraftRevision) await createProject(ctx, intent);
+    },
     "project.setArchived": (intent) => setProjectArchived(ctx, intent),
     "project.delete": (intent) => deleteProject(ctx, intent),
     "project.loadMemory": (intent) => loadProjectMemory(ctx, intent.projectId),
@@ -230,5 +259,5 @@ export function createSessionHandlers(ctx: ControllerContext): SessionHandlers {
     "project.readArtifact": (intent) => readProjectArtifact(ctx, intent),
     "project.deleteArtifact": (intent) => deleteProjectArtifact(ctx, intent),
     "project.clearSelectedArtifact": () => clearSelectedArtifact(ctx),
-  };
+  } satisfies Partial<ParsedIntentRegistry>;
 }

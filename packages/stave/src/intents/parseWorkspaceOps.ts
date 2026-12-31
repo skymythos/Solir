@@ -1,3 +1,4 @@
+import { COORDINATION_INTENT_PARSERS } from "../types/parseCoordination";
 import type { ProjectConfigScriptPhase } from "@solir/protocol";
 import { workspaceLimits, canonicalFilePath } from "../types/workspace";
 import { parseReviewAnchor } from "../types/parseReviewAnchor";
@@ -223,6 +224,7 @@ export const WORKSPACE_OPS_INTENT_PARSERS = {
   "file.renamePath": parseFileRenamePath,
   "file.deletePath": parseFileDeletePath,
   ...WORKSPACE_GIT_INTENT_PARSERS,
+  ...COORDINATION_INTENT_PARSERS,
   "projectConfig.get": parseProjectConfigGet,
   "projectConfig.runScript": parseProjectConfigRunScript,
   "ports.list": parsePortsList,

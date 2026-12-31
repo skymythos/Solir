@@ -18,7 +18,6 @@ import { mapProject } from "../clef/mappers";
 import type { ParsedIntentByKind } from "../intents/parseTypes";
 import type { StaveState } from "../state/types";
 import { resolveCliSelection } from "../state/cliSelection";
-import { resetArtifactSelectionPatch } from "./projectArtifactsHelpers";
 import { loadSessionBlocks } from "./sessionBlockLoader";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
@@ -104,7 +103,7 @@ function clearSelectedProjectState(prev: StaveState): Partial<StaveState> {
     sidebarPinnedSessionId: null,
     projectOverview: null,
     isStreaming: Boolean(prev.streamingBySession[nextSessionId]),
-    ...resetArtifactSelectionPatch(),
+    artifactRequest: undefined,
     diffs: [],
     files: [],
     ...RESET_FILE_QUERIES,
@@ -133,7 +132,7 @@ export async function selectProject(
     sidebarPinnedSessionId: null,
     projectOverview: null,
     isStreaming: Boolean(prev.streamingBySession[nextSessionId]),
-    ...resetArtifactSelectionPatch(),
+    artifactRequest: undefined,
     activeTab: "chat",
     mobileDrawerOpen: false,
     ...cliPatch,
@@ -146,7 +145,12 @@ export async function selectProject(
 }
 
 export async function inspectProject(ctx: ControllerContext, dir: string) {
-  ctx.store.setState({ projectRootPreview: null, newProjectDir: dir });
+  const revision = ctx.store.getState().projectDraftRevision + 1;
+  ctx.store.setState({
+    projectDraftRevision: revision,
+    projectRootPreview: null,
+    newProjectDir: dir,
+  });
   if (!dir.trim()) return;
   await runWithErrorToast(ctx, "Unable to inspect workspace", async () => {
     const project = await ctx.clef.call({
@@ -155,7 +159,8 @@ export async function inspectProject(ctx: ControllerContext, dir: string) {
       reqInit: { dir, inspectOnly: true },
       resSchema: ProjectSchema,
     });
-    if (ctx.store.getState().newProjectDir !== dir) return;
+    const current = ctx.store.getState();
+    if (current.projectDraftRevision !== revision || current.newProjectDir !== dir) return;
     ctx.store.setState({
       projectRootPreview: {
         dir,
@@ -172,6 +177,7 @@ export async function createProject(
   intent: ParsedIntentByKind<"project.create">
 ): Promise<void> {
   await runWithErrorToast(ctx, "Failed to create workspace", async () => {
+    const request = ctx.store.getState();
     const created = mapProject(
       await ctx.clef.call({
         op: ClefOp.PROJECT_CREATE,
@@ -180,16 +186,29 @@ export async function createProject(
           name: intent.name,
           dir: intent.dir,
           coordinatorTool: intent.coordinatorCli,
+          managedWorkspace: intent.managedWorkspace,
+          initialGoal: intent.initialGoal,
         },
         resSchema: ProjectSchema,
       })
     );
     const prev = ctx.store.getState();
+    const projects = [created, ...prev.projects.filter((p) => p.id !== created.id)];
+    if (
+      prev.projectDraftRevision !== request.projectDraftRevision ||
+      prev.sessionViewKey !== request.sessionViewKey
+    ) {
+      ctx.store.setState({ projects });
+      return;
+    }
     const cliPatch = resolveCliSelection(prev.clis, created.coordinatorCli);
     const nextActiveSessionId = created.mainSessionId ?? "";
     ctx.store.setState({
-      projects: [created, ...prev.projects.filter((p) => p.id !== created.id)],
+      projects,
+      projectDraftRevision: prev.projectDraftRevision + 1,
       projectRootPreview: null,
+      artifactRequest: undefined,
+      projectOverview: null,
       activeProjectId: created.id,
       activeSessionId: nextActiveSessionId,
       isStreaming: Boolean(prev.streamingBySession[nextActiveSessionId]),

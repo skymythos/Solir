@@ -7,15 +7,12 @@ import {
   PortsKillResponseSchema,
   PortsListRequestSchema,
   PortsListResponseSchema,
-  ProjectConfigGetRequestSchema,
-  ProjectConfigResponseSchema,
   ProjectConfigRunScriptRequestSchema,
   ProjectConfigRunScriptResponseSchema,
 } from "@solir/protocol";
 import {
   mapGitHubPrStatusResponse,
   mapPortsListResponse,
-  mapProjectConfigResponse,
   mapProjectConfigRunScriptResponse,
 } from "../clef/workspaceOpsMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
@@ -31,6 +28,7 @@ import {
 } from "./storageCleanupHandlers";
 import { createToolHandlers, type ToolHandlers } from "./toolController";
 import { pullRequestReview } from "./pullRequest";
+import { fetchProjectConfig } from "../clef/projectConfig";
 import { resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 
 type WorkspaceConfigPortPrHandlers = Pick<
@@ -55,13 +53,7 @@ export async function refreshProjectConfigQuiet(
   projectId: string
 ): Promise<void> {
   try {
-    const res = await ctx.clef.call({
-      op: ClefOp.PROJECT_CONFIG_GET,
-      reqSchema: ProjectConfigGetRequestSchema,
-      reqInit: { projectId },
-      resSchema: ProjectConfigResponseSchema,
-    });
-    ctx.store.setState({ projectConfig: mapProjectConfigResponse(res) });
+    await fetchProjectConfig(ctx, projectId);
   } catch {
     return;
   }
@@ -85,15 +77,9 @@ async function handleProjectConfigGet(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"projectConfig.get">
 ): Promise<void> {
-  await runWithErrorToast(ctx, "Failed to load project configuration", async () => {
-    const res = await ctx.clef.call({
-      op: ClefOp.PROJECT_CONFIG_GET,
-      reqSchema: ProjectConfigGetRequestSchema,
-      reqInit: { projectId: intent.projectId },
-      resSchema: ProjectConfigResponseSchema,
-    });
-    ctx.store.setState({ projectConfig: mapProjectConfigResponse(res) });
-  });
+  await runWithErrorToast(ctx, "Failed to load project configuration", () =>
+    fetchProjectConfig(ctx, intent.projectId)
+  );
 }
 
 async function handleProjectConfigRunScript(

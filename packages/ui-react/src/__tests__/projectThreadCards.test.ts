@@ -40,6 +40,31 @@ describe("Project cards", () => {
       updatedAt: "",
       permissionMode: "standard",
     } as const;
+    const activity = {
+      id: "worker",
+      parentSessionId: "main",
+      childSessionId: child.id,
+      toolId: "codex",
+      role: "Docs",
+      model: "",
+      runId: "check",
+      status: "running",
+      updatedAt: "",
+      summary: "",
+    } as const;
+    const running = { ...row("worker", "one"), child, activity, status: "running" } as const;
+    const history = { ...row("early", "other"), status: "completed", child } as const;
+    const blocks = [message("earlier", "other"), message("request", "one")];
+    const nodes = buildConversationDisplayNodes(blocks, "STEPS_PROSE", true, {});
+    const live = threadAnchors([running, history], blocks, nodes);
+    expect(live.has("request")).toBe(false);
+    expect(live.get("earlier")).toEqual([history]);
+    const complete = {
+      ...running,
+      status: "completed",
+      activity: { ...activity, status: "completed" },
+    } as const;
+    expect(threadAnchors([complete], blocks, nodes).get("request")).toEqual([complete]);
     const first = { ...row("a", "one"), child };
     const untouched = row("b", "one");
     const next = { ...row("c", "two"), child };

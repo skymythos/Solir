@@ -5,6 +5,7 @@ import type {
   TrustEntryStatusName,
   TrustLedgerItem,
 } from "@solir/protocol";
+import { isPermissionRuntime } from "@solir/stave";
 import { resolveCliDisplayName } from "../CliBrandIcon";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
@@ -92,7 +93,7 @@ function GroupedListSection(props: {
 }
 
 function rememberedScope(entry: TrustLedgerItem, title?: string) {
-  const tool = entry.capabilities.find((item) => ["codex", "claude", "agy"].includes(item));
+  const tool = entry.capabilities.find(isPermissionRuntime);
   if (tool) return [resolveCliDisplayName(tool), title].filter(Boolean).join(" · ");
   return "Solir";
 }

@@ -252,5 +252,7 @@ export function parseProjectCreateExtra(o: Obj): AppIntent {
     dir: reqStr(o, "dir", "project.create"),
     dirs: optStrArray(o, "dirs", "project.create"),
     coordinatorCli: reqStr(o, "coordinatorCli", "project.create"),
+    managedWorkspace: optBool(o, "managedWorkspace", "project.create"),
+    initialGoal: optStr(o, "initialGoal", "project.create"),
   };
 }

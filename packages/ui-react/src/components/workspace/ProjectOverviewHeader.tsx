@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Input } from "../ui/primitives";
 import type { ProjectOverviewSection, ProjectOverviewViewMode } from "../../lib/projectSessions";
-import { FILTER_LABEL_KEYS } from "./ThreadStatusBadge";
+import { FILTER_LABEL_KEYS } from "../ui/ThreadStatusBadge";
 import {
   THREAD_FILTER_ORDER,
   type ThreadFilterCategory,

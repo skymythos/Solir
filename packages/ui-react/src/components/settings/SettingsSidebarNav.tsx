@@ -4,6 +4,7 @@ import {
   Cpu,
   CodeXml,
   FileCheck2,
+  FolderKanban,
   Palette,
   Radio,
   Search,
@@ -15,6 +16,7 @@ import type { SettingsSection } from "@solir/stave";
 import { useI18n, type MessageKey } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Input } from "../ui/primitives";
+import { sectionAvailable } from "../../lib/settingsSections";
 import {
   filterSettingsIndex,
   SETTINGS_SECTION_LABEL_KEY,
@@ -30,6 +32,7 @@ const SETTINGS_NAV_ITEMS: ReadonlyArray<{
 }> = [
   { id: "maas", key: "settings.tabMaas", icon: Cpu },
   { id: "appearance", key: "settings.tabAppearance", icon: Palette },
+  { id: "projects", key: "coordination.title", icon: FolderKanban },
   { id: "navigation", key: "codeNav.title", icon: CodeXml },
   { id: "archive", key: "settings.tabArchive", icon: Archive },
   { id: "isolation", key: "settings.tabIsolation", icon: ShieldCheck },
@@ -113,7 +116,7 @@ export function SettingsSidebarNav(props: {
 }) {
   const { t } = useI18n();
   const hasSearch = props.searchQuery.trim().length > 0;
-  const available = (section: SettingsSection) => props.desktop || section !== "navigation";
+  const available = (section: SettingsSection) => sectionAvailable(section, props.desktop);
   const searchMatches = filterSettingsIndex(props.searchQuery, t).filter(
     (entry) =>
       available(entry.section) && (entry.id !== "appearance-predictions" || props.predictions)

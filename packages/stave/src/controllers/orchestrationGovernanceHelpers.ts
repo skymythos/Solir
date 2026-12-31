@@ -1,3 +1,8 @@
+import type { StaveState } from "../state/types";
+import { updateSessionView } from "../state/sessionView";
+import { agentWorkspace, conversationPermission, sameWorkspace } from "../types/agentPermission";
+import { projectExecutionMode } from "../types/projectExecution";
+import { localProjectMain } from "../types/threadPanel";
 import { upsertById } from "../types/entries";
 import {
   AuditReceiptSchema,
@@ -18,7 +23,7 @@ import {
   toPbTrustEntryKind,
 } from "../clef/orchestrationMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
-import { policyUpdate, prependAuditReceipt } from "./syncOrchestrationReducers";
+import { policyUpdate, prependAuditReceipt } from "../clef/syncOrchestrationReducers";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
 const MAX_AUDIT_RECEIPTS = 200;
@@ -141,6 +146,25 @@ async function handleOverrideReceipt(
   });
 }
 
+function sameReadOnlyView(start: StaveState, current: StaveState) {
+  return Boolean(
+    current.activeProjectId &&
+    sameWorkspace(start, current) &&
+    current.sessionViewKey === start.sessionViewKey &&
+    current.activeSessionId === start.activeSessionId &&
+    current.activeProjectId === start.activeProjectId &&
+    current.selectedCli === start.selectedCli &&
+    current.composerMode === start.composerMode &&
+    (current.composerMode === "read" || current.composerMode === "discuss")
+  );
+}
+
+function executionMode(state: StaveState) {
+  if (agentWorkspace(state)) return "workspace";
+  if (localProjectMain(state)) return projectExecutionMode(state) ?? "propose";
+  return "write";
+}
+
 export function createOrchestrationGovernanceHandlers(
   ctx: ControllerContext
 ): OrchestrationGovernanceHandlers {
@@ -151,13 +175,31 @@ export function createOrchestrationGovernanceHandlers(
     "governance.setAgentPermission": (intent) =>
       runWithErrorToast(ctx, "Could not save agent permissions", async () => {
         const { toolId, sessionId, mode, revision, confirmFull } = intent;
-        const policy = await ctx.clef.call({
-          op: ClefOp.GUARDIAN_SET_POLICY,
-          reqSchema: GuardianPolicySchema,
-          reqInit: { change: { toolId, sessionId, mode, revision, confirmFull } },
-          resSchema: GuardianPolicySchema,
-        });
-        ctx.store.setState((state) => policyUpdate(state, mapGuardianPolicy(policy)));
+        const start = ctx.store.getState();
+        if (sessionId !== start.activeSessionId || start.selectedCli !== toolId) return;
+        if (start.composerSending || start.composerReview) return;
+        updateSessionView(ctx.store, start.sessionViewKey, () => ({ composerSending: true }));
+        try {
+          const policy = await ctx.clef.call({
+            op: ClefOp.GUARDIAN_SET_POLICY,
+            reqSchema: GuardianPolicySchema,
+            reqInit: { change: { toolId, sessionId, mode, revision, confirmFull } },
+            resSchema: GuardianPolicySchema,
+          });
+          const result = mapGuardianPolicy(policy);
+          ctx.store.setState((state) => {
+            const change = policyUpdate(state, result);
+            if (!change.guardianPolicy || mode === "inherit" || !sameReadOnlyView(start, state))
+              return change;
+            const saved = conversationPermission(result, toolId, sessionId);
+            if (saved !== mode) return change;
+            const composerMode = executionMode(state);
+            if (!state.composerSending || state.composerReview) return change;
+            return { ...change, composerMode };
+          });
+        } finally {
+          updateSessionView(ctx.store, start.sessionViewKey, () => ({ composerSending: false }));
+        }
       }),
     "governance.setGuardianPolicy": (intent) => handleSetGuardianPolicy(ctx, intent),
     "governance.overrideReceipt": (intent) => handleOverrideReceipt(ctx, intent),

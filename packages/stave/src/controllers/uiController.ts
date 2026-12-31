@@ -176,7 +176,12 @@ export function createUIHandlers(ctx: ControllerContext, clearToastTimer: () => 
     },
     "ui.toggleSideChat": (intent) => toggleSideChat(ctx, intent.quote),
     "ui.setSpotlight": (intent) => ctx.store.setState({ spotlightOpen: intent.open }),
-    "ui.setNewProjectDialog": (intent) => ctx.store.setState({ newProjectDialogOpen: intent.open }),
+    "ui.setNewProjectDialog": (intent) =>
+      ctx.store.setState((state) => ({
+        newProjectDialogOpen: intent.open,
+        projectRootPreview: null,
+        projectDraftRevision: state.projectDraftRevision + 1,
+      })),
     "ui.setTheme": (intent) => handleSetTheme(ctx, intent),
     "ui.setConversationDetailMode": (intent) => {
       ctx.native.storage.setString("conversation-detail-mode", intent.mode);

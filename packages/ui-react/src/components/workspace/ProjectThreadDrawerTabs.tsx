@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useBlock } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
-import { ThreadDiffSummaryPill } from "./ThreadStatusBadge";
+import { ThreadDiffSummaryPill } from "../ui/ThreadStatusBadge";
 import {
   formatCompactTime,
   formatThreadRuntimeBadge,

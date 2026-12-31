@@ -60,6 +60,8 @@ export async function handleSessionSteer(
   let prompt: string = intent.prompt;
   if (fromComposer) prompt = formatPromptWithQuote(prompt, sent.composerQuote);
   if (intent.fromComposer && !fromComposer) return;
+  if (fromComposer && sent.composerMode === "workspace")
+    return ctx.showToast(ctx.i18n.t("web:thread.waitTurn"));
   if (proposalFollowUp(sent, intent)) return ctx.showToast(ctx.i18n.t("web:threads.queueProposal"));
   if (fromComposer && !matchesRunningModel(sent)) {
     ctx.showToast(ctx.i18n.t("web:threads.queueModel"));
@@ -91,6 +93,10 @@ export async function handleSessionSteer(
   });
 }
 
+function queueBlocked(state: StaveState, expectedRunId?: string) {
+  return state.composerMode === "workspace" || (state.composerMode === "propose" && !expectedRunId);
+}
+
 export async function handleSessionQueueUpsert(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"session.queueUpsert">
@@ -101,7 +107,7 @@ export async function handleSessionQueueUpsert(
     intent.mutation === "enqueue" &&
     intent.sessionId === sent.activeSessionId;
   if (intent.fromComposer && !fromComposer) return;
-  if (fromComposer && sent.composerMode === "propose" && !intent.expectedRunId)
+  if (fromComposer && queueBlocked(sent, intent.expectedRunId))
     return ctx.showToast(ctx.i18n.t("web:thread.waitTurn"));
   let prompt: string = intent.prompt ?? "";
   let attachments: string[] = [];

@@ -1,4 +1,6 @@
 import { localProjectMain, visibleProjectThreadId } from "../types/threadPanel";
+import { retainProjectArtifact } from "./projectMemory";
+import { reconcileProjectMode } from "./projectExecution";
 import { visibleSideChatId } from "./sessionView";
 import { RESET_FILE_QUERIES, retainToolViews } from "./toolViews";
 import { invalidateReview } from "./reviewState";
@@ -16,7 +18,12 @@ import {
   loadPanel,
   savePanel,
 } from "./panelStorage";
-import { initialSessionView, shouldKeepView } from "./initialSessionView";
+import {
+  initialMode,
+  initialSessionView,
+  shouldKeepView,
+  showProjectList,
+} from "./initialSessionView";
 import type { SessionView, ViewStorage } from "./viewTypes";
 
 function pruneRemovedViews(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
@@ -89,20 +96,12 @@ function captureView(s: StaveState): SessionView {
   };
 }
 
-function showProjectList(state: StaveState) {
-  return state.capabilities.viewportClass === "wide" && Boolean(localProjectMain(state));
-}
-
 function readyProjectView(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
-  if (
-    !next.activeProjectId ||
-    prev.activeSessionId !== next.activeSessionId ||
-    next.composerMode !== "read"
-  )
-    return next;
-  if (!localProjectMain(next) || localProjectMain(prev)) return next;
+  if (prev.activeSessionId !== next.activeSessionId || next.composerMode !== "read") return next;
+  const main = localProjectMain(next);
+  if (!main || prev.sessions.some((row) => row.id === main.id)) return next;
   const panel = loadPanel(storage, next.sessionViewKey, showProjectList(next));
-  return { ...next, composerMode: "propose", summaryOpen: panel.summaryOpen };
+  return { ...next, composerMode: initialMode(next, main), summaryOpen: panel.summaryOpen };
 }
 
 function switchView(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
@@ -228,6 +227,8 @@ function panelVisibilityChanged(prev: StaveState, next: StaveState) {
 function applyView(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
   if (prev.sessions.length > next.sessions.length) next = pruneRemovedViews(prev, next, storage);
   if (locationChanged(prev, next)) next = switchView(prev, next, storage);
+  next = retainProjectArtifact(next);
+  next = reconcileProjectMode(prev, next);
   if (showingTools(prev, next)) next = { ...next, summaryOpen: false };
   if (prev.diffs !== next.diffs) next = invalidateReview(next, prev.diffs);
   if (storage) persistDrafts(storage, prev, next);

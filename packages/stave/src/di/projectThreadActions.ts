@@ -1,14 +1,18 @@
 import type { SessionSummary, SubagentActivityItem } from "@solir/protocol";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
+import { projectThreads, threadResult } from "../state/projectThreads";
 import {
-  projectThreads,
   currentAssignment,
   compatibleAssignments,
   readyToStart,
   threadChoice,
-  threadResult,
   threadNoteLimit,
-} from "../state/projectThreads";
+} from "../types/threadAssignment";
+import {
+  currentCoordination,
+  firstCoordinationRead,
+  projectCapacity,
+} from "../types/projectExecution";
 import { localProjectMain, projectChild } from "../types/threadPanel";
 import { modelAvailable, revisionSelection } from "../types/runtimeModels";
 import { isSessionCliLocked } from "../state/cliSelection";
@@ -16,11 +20,16 @@ import { editDraft, updateSessionView } from "../state/sessionView";
 import type { StaveState } from "../state/types";
 import { parseNonEmptyTrimmed } from "../types/values";
 import { sendWithReceipt } from "../controllers/sendReceipt";
+import { refreshCoordinationSettings } from "../clef/coordinationSettings";
 import { runWithErrorToast, type ControllerContext } from "../controllers/types";
 
 type ProjectThreadHandlers = Pick<
   ParsedIntentRegistry,
-  "project.threads" | "project.threadOptions" | "project.startThreads" | "project.returnThread"
+  | "project.threads"
+  | "project.threadOptions"
+  | "project.selectThread"
+  | "project.startThreads"
+  | "project.returnThread"
 >;
 
 function activeMain(state: StaveState, viewKey: string) {
@@ -38,12 +47,22 @@ function setPane(ctx: ControllerContext, intent: ParsedIntentByKind<"project.thr
   });
 }
 
+function canChangeOptions(state: StaveState, intent: ParsedIntentByKind<"project.threadOptions">) {
+  if (state.activeTab !== "settings") return activeMain(state, intent.viewKey);
+  return (
+    !intent.id &&
+    state.settingsSection === "projects" &&
+    state.sessionViewKey === intent.viewKey &&
+    localProjectMain(state)
+  );
+}
+
 function changeOptions(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"project.threadOptions">
 ) {
   const state = ctx.store.getState();
-  if (!activeMain(state, intent.viewKey) || isSessionCliLocked(state)) return;
+  if (!canChangeOptions(state, intent) || isSessionCliLocked(state)) return;
   const view = state.projectThreads;
   const selection = { model: intent.model, effort: intent.effort };
   if (!intent.id) {
@@ -57,6 +76,20 @@ function changeOptions(
   const note = intent.note ?? threadChoice(view, row.suggestion).note;
   const choices = { ...view.choices, [row.id]: { ...selection, note } };
   ctx.store.setState({ projectThreads: { ...view, choices } });
+}
+
+function selectThread(ctx: ControllerContext, intent: ParsedIntentByKind<"project.selectThread">) {
+  const state = ctx.store.getState();
+  if (!activeMain(state, intent.viewKey) || isSessionCliLocked(state)) return;
+  const view = state.projectThreads;
+  const selected = new Set(view.selectedStarts);
+  if (intent.selected) {
+    const row = projectThreads(state).find((item) => item.id === intent.id);
+    if (!row || !readyToStart(row)) return;
+    selected.add(intent.id);
+  }
+  if (!intent.selected) selected.delete(intent.id);
+  ctx.store.setState({ projectThreads: { ...view, selectedStarts: [...selected] } });
 }
 
 function stageResult(ctx: ControllerContext, intent: ParsedIntentByKind<"project.returnThread">) {
@@ -95,6 +128,8 @@ function checkedStart(ctx: ControllerContext, state: StaveState, task: SubagentA
 }
 
 function checkedBatch(ctx: ControllerContext, state: StaveState, ids: readonly string[]) {
+  const { limit } = projectCapacity(currentCoordination(state));
+  if (ids.length > limit) throw new Error(ctx.i18n.t("web:threads.capacityExceeded", { limit }));
   const rows = projectThreads(state);
   const selected = rows.filter((row) => ids.includes(row.id));
   const tasks = ids.flatMap((id) => {
@@ -111,6 +146,14 @@ function checkedBatch(ctx: ControllerContext, state: StaveState, ids: readonly s
   return tasks;
 }
 
+function reviewedPolicy(ctx: ControllerContext, state: StaveState, revision?: string) {
+  if (firstCoordinationRead(state)) throw new Error(ctx.i18n.t("web:coordination.waiting"));
+  const policy = currentCoordination(state);
+  if (revision !== undefined && revision !== (policy?.revision ?? ""))
+    throw new Error(ctx.i18n.t("web:threads.changed"));
+  return policy?.revision;
+}
+
 async function startThreads(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"project.startThreads">
@@ -121,6 +164,7 @@ async function startThreads(
   if (state.isStreaming || state.stopBySession[main.id] || state.pendingReceipts[main.id])
     throw new Error(ctx.i18n.t("web:thread.waitTurn"));
   if (!state.connected) throw new Error(ctx.i18n.t("web:threads.disconnected"));
+  const coordinationRevision = reviewedPolicy(ctx, state, intent.coordinationRevision);
   const tasks = checkedBatch(ctx, state, intent.ids);
   const threadStarts = tasks.map((task) => checkedStart(ctx, state, task));
   const titles = tasks.map((t) => t.role).join(" · ");
@@ -133,11 +177,21 @@ async function startThreads(
     await sendWithReceipt(ctx, main.id, crypto.randomUUID(), {
       ...startRequest(main),
       ...selection,
+      coordinationRevision,
       prompt,
       threadStarts,
     });
+    updateSessionView(ctx.store, intent.viewKey, (view) => ({
+      projectThreads: {
+        ...view.projectThreads,
+        selectedStarts: view.projectThreads.selectedStarts?.filter(
+          (id) => !intent.ids.includes(id)
+        ),
+      },
+    }));
   } finally {
     updateSessionView(ctx.store, intent.viewKey, () => ({ composerSending: false }));
+    if (main.projectId) await refreshCoordinationSettings(ctx, main.projectId);
   }
 }
 
@@ -161,6 +215,7 @@ export function projectThreadHandlers(ctx: ControllerContext): ProjectThreadHand
   return {
     "project.threads": (intent) => setPane(ctx, intent),
     "project.threadOptions": (intent) => changeOptions(ctx, intent),
+    "project.selectThread": (intent) => selectThread(ctx, intent),
     "project.returnThread": (intent) => stageResult(ctx, intent),
     "project.startThreads": (intent) =>
       runWithErrorToast(ctx, ctx.i18n.t("web:threads.startFailed"), () =>

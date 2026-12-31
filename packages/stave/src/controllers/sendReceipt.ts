@@ -67,6 +67,7 @@ export async function sendWithReceipt(
     workspaceMode?: string;
     agentProfileId?: string;
     verifyScriptSha256?: string;
+    coordinationRevision?: string;
     threadStarts?: { proposalId: string; model: string; effort: string; note: string }[];
   }
 ) {

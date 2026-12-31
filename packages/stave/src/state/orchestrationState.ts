@@ -80,8 +80,25 @@ export function buildWorktreeRecoveryNotice(
 
 type DagChange = { task: DagTaskItem } | { gate: DecisionGateItem };
 
+export function dagSnapshotPatch(
+  { dagByProjectId }: Pick<StaveOrchestrationState, "dagByProjectId">,
+  snapshot: DagSnapshotSummary
+) {
+  const { projectId } = snapshot;
+  const current = dagByProjectId[projectId];
+  if (!projectId || (current && current.revision > snapshot.revision)) return {};
+  const gates = new Map(snapshot.gates.map((gate) => [gate.id, gate]));
+  for (const gate of current?.gates ?? []) {
+    if (gate.resolved || !gates.has(gate.id)) gates.set(gate.id, gate);
+  }
+  const next = { ...snapshot, gates: [...gates.values()] };
+  return { dagByProjectId: { ...dagByProjectId, [projectId]: next } };
+}
+
 function applyDagChange(snapshot: DagSnapshotSummary, change: DagChange): DagSnapshotSummary {
   if ("task" in change) return { ...snapshot, tasks: upsertById(snapshot.tasks, change.task) };
+  if (change.gate.projectId !== snapshot.projectId) return snapshot;
+  if (snapshot.gates.some((gate) => gate.id === change.gate.id && gate.resolved)) return snapshot;
   return { ...snapshot, gates: upsertById(snapshot.gates, change.gate) };
 }
 

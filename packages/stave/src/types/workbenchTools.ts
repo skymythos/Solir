@@ -1,7 +1,32 @@
-import type { JsonObject } from "../types/json";
-import type { NavigationAction, NavigationSetting } from "../types/navigation";
+import type { JsonObject } from "./json";
+import type { NavigationAction, NavigationSetting } from "./navigation";
+import type { CoordinationOverrides } from "./workbench";
+
+export type CoordinationIntent = (
+  | { readonly kind: "project.coordinationRefresh"; readonly projectId: string }
+  | {
+      readonly kind: "project.coordinationMode";
+      readonly projectId: string;
+      readonly expectedRevision: string;
+      readonly mode: "automatic" | "manual" | "inherit";
+    }
+  | {
+      readonly kind: "project.coordinationSave";
+      readonly projectId: string;
+      readonly expectedRevision: string;
+      readonly overrides: CoordinationOverrides;
+    }
+  | {
+      readonly kind: "project.coordinationResolve";
+      readonly projectId: string;
+      readonly inspectionId: string;
+      readonly confirmedStopped: boolean;
+    }
+) &
+  JsonObject;
 
 export type WorkbenchToolIntent = (
+  | CoordinationIntent
   | {
       readonly kind: "viewer.switch";
       readonly requestId: string;

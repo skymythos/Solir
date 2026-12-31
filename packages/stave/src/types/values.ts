@@ -9,6 +9,7 @@ export type NonBlankString = string & { readonly [NonBlankBrand]: true };
 export type ChatSend = {
   readonly kind: "chat.send";
   readonly verifyScriptSha256?: string;
+  readonly coordinationRevision?: string;
   readonly isolated?: boolean;
   readonly sessionId: NonEmptyTrimmedString | "";
   readonly prompt: NonEmptyTrimmedString;

@@ -1,4 +1,4 @@
-import { staleRun } from "./controllers/syncTurnReducers";
+import { staleRun } from "./clef/runProjection";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   BootstrapResponseSchema,

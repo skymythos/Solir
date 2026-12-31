@@ -283,6 +283,7 @@ function createOrchestrationTestHarness(customHandler?: RpcResponder) {
 
   return {
     ...sessionHost(link),
+    replyOk,
     sentRequests,
     emitSyncDelta,
     emitReplayComplete,
@@ -874,6 +875,106 @@ describe("Stage B Orchestration, Governance, Review & Attention", () => {
     expect(syncedDag.revision).toBe(9);
     expect(syncedDag.tasks[0]!.status).toBe("completed");
 
+    graph.dispose();
+  });
+
+  it("limits permission updates to a supported conversation", () => {
+    const intent = {
+      kind: "governance.setAgentPermission",
+      toolId: "claude",
+      mode: "auto",
+      confirmFull: false,
+      revision: 1,
+    };
+    expect(() => parseExternalAppIntent(intent)).toThrow(/sessionId/);
+    expect(() => parseExternalAppIntent({ ...intent, sessionId: " " })).toThrow(/sessionId/);
+    expect(() =>
+      parseExternalAppIntent({ ...intent, sessionId: "sess-main", toolId: "unsupported" })
+    ).toThrow(/toolId/);
+  });
+
+  it("blocks sending a stale grant while a downgrade is pending across session changes", async () => {
+    const env = createOrchestrationTestHarness();
+    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+    const dispatch = graph.dispatcher.dispatch;
+    await dispatch({ kind: "session.bootstrap" });
+    await dispatch({ kind: "session.select", sessionId: "sess-main" });
+    const change = dispatch({
+      kind: "governance.setAgentPermission",
+      toolId: "claude",
+      sessionId: "sess-main",
+      mode: "ask",
+      confirmFull: false,
+      revision: 0,
+    });
+    await vi.waitFor(() => expect(graph.getState().composerSending).toBe(true));
+    const request = env.sentRequests.find((r) => r.op === ClefOp.GUARDIAN_SET_POLICY);
+    expect(request).toBeDefined();
+    await dispatch({ kind: "session.select", sessionId: "sess-wt" });
+    expect(graph.getState().composerSending).toBe(false);
+    await dispatch({ kind: "session.select", sessionId: "sess-main" });
+    expect(graph.getState().composerSending).toBe(true);
+    await dispatch({
+      kind: "chat.send",
+      sessionId: "sess-main",
+      cli: "claude",
+      prompt: "check",
+      idempotencyKey: "stale-grant",
+    });
+    expect(env.sentRequests.some((r) => r.op === ClefOp.SESSION_SEND)).toBe(false);
+    env.replyOk(
+      request!.reqId,
+      toBinary(
+        GuardianPolicySchema,
+        create(GuardianPolicySchema, { revision: 1, agentModes: { "claude:sess-main": "ask" } })
+      )
+    );
+    await change;
+    expect(graph.getState().composerSending).toBe(false);
+    expect(graph.getState().guardianPolicy.agentModes?.["claude:sess-main"]).toBe("ask");
+    graph.dispose();
+  });
+
+  it("only resumes a read-only project turn after the scoped permission is saved", async () => {
+    const env = createOrchestrationTestHarness((req) => {
+      if (req.op !== ClefOp.GUARDIAN_SET_POLICY) return null;
+      const { change } = fromBinary(GuardianPolicySchema, req.payload);
+      return toBinary(
+        GuardianPolicySchema,
+        create(GuardianPolicySchema, {
+          revision: (change?.revision ?? 0) + 1,
+          agentModes: { "claude:sess-main": "auto" },
+        })
+      );
+    });
+    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+    await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
+    await graph.dispatcher.dispatch({ kind: "session.select", sessionId: "sess-main" });
+    await graph.dispatcher.dispatch({ kind: "composer.setMode", mode: "read" });
+    expect(graph.getState().composerMode).toBe("read");
+    const intent = {
+      kind: "governance.setAgentPermission",
+      toolId: "claude",
+      sessionId: "sess-main",
+      mode: "auto",
+      confirmFull: false,
+      revision: 0,
+    } as const;
+    await graph.dispatcher.dispatch({ ...intent, sessionId: "sess-wt" });
+    expect(env.sentRequests.filter((r) => r.op === ClefOp.GUARDIAN_SET_POLICY)).toHaveLength(0);
+    await graph.dispatcher.dispatch({ ...intent, mode: "full", confirmFull: true });
+    expect(graph.getState().composerMode).toBe("read");
+    await graph.dispatcher.dispatch({ ...intent, revision: 1 });
+    expect(graph.getState().composerMode).toBe("workspace");
+    const requests = env.sentRequests.filter((r) => r.op === ClefOp.GUARDIAN_SET_POLICY);
+    expect(requests).toHaveLength(2);
+    expect(fromBinary(GuardianPolicySchema, requests[1]!.payload).change).toMatchObject({
+      toolId: "claude",
+      sessionId: "sess-main",
+      mode: "auto",
+      confirmFull: false,
+      revision: 1,
+    });
     graph.dispose();
   });
 

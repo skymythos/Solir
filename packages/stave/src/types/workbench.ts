@@ -30,6 +30,7 @@ export function parseWorkbenchTab(value: unknown): WorkbenchTab | null {
 export type SettingsSection =
   | "maas"
   | "appearance"
+  | "projects"
   | "navigation"
   | "isolation"
   | "archive"
@@ -38,6 +39,21 @@ export type SettingsSection =
   | "p2p"
   | "connector";
 export type SidebarEnvFilter = "all" | "local" | "remote";
+
+export const coordinationFields = [
+  "suggestions",
+  "starts",
+  "concurrency",
+  "waves",
+  "repairs",
+] as const;
+export type CoordinationField = (typeof coordinationFields)[number];
+export type CoordinationOverrides = Readonly<Partial<Record<CoordinationField, number>>>;
+
+export function coordinationMinimum(field: CoordinationField) {
+  if (field === "repairs") return 0;
+  return 1;
+}
 
 export const MAX_TOOLS = 128;
 export function validShortcutId(id: unknown): id is string {

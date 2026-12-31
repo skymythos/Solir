@@ -3,7 +3,6 @@ import type { SessionContextUsage, SessionSummary } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useSlice } from "../../primitives/StaveContext";
 import { CliBrandIcon } from "../CliBrandIcon";
-import { AgentPermissions } from "../AgentPermissions";
 import { AuditReceiptsCard, TrustLedgerCard } from "./AuditTelemetryCards";
 
 const minimumCurrencyUnit = 0.01;
@@ -195,7 +194,6 @@ export function AuditTelemetrySettingsSection() {
         </h2>
         <p className="text-[13px] text-muted-foreground">{t("audit.subtitle")}</p>
       </div>
-      <AgentPermissions />
       <TrustLedgerCard />
       <AuditReceiptsCard />
       <TelemetrySummaryCard />

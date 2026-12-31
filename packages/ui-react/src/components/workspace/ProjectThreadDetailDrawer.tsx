@@ -12,7 +12,7 @@ import {
   DrawerPreviewTab,
   DrawerWorktreeTab,
 } from "./ProjectThreadDrawerTabs";
-import { ThreadStatusBadge } from "./ThreadStatusBadge";
+import { ThreadStatusBadge } from "../ui/ThreadStatusBadge";
 import { formatThreadRuntimeBadge, type EnrichedThreadItem } from "../../lib/threadOverviewModel";
 
 type DrawerTabId = "overview" | "worktree" | "preview";

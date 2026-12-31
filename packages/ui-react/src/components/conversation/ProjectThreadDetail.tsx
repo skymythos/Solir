@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import { ChevronLeft, CornerUpLeft, Expand, GitBranch, Shield } from "lucide-react";
 import {
   isSessionCliLocked,
-  sessionRuntime,
   threadResult,
   threadChoice,
   visibleProjectThreadId,
@@ -11,56 +10,13 @@ import {
 import type { SubagentActivityItem } from "@solir/protocol";
 import { StaveProvider, useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
 import { useI18n } from "../../i18n";
-import { ModelPicker } from "../ui/ModelPicker";
+import { ThreadModel } from "../ui/ThreadModel";
 import { Button } from "../ui/button";
-import { StartThreads, ThreadStatus } from "./ThreadCards";
+import { ThreadProblem, ThreadStatus } from "./ThreadCards";
+import { RepairBudget } from "../ui/CoordinationBudget";
+import { StartThreads } from "./ThreadStartControls";
 import { SideChatBody } from "./SideChatPanel";
 import { useOpenThread } from "./useProjectThreads";
-
-export function ThreadModel({ task }: { readonly task?: SubagentActivityItem }) {
-  const { t } = useI18n();
-  const dispatch = useDispatch();
-  const viewKey = useSlice((s) => s.sessionViewKey);
-  const toolId = useSlice((s) => task?.toolId || s.selectedCli);
-  const view = useSlice((s) => s.projectThreads);
-  const session = useSlice((s) =>
-    s.sessions.find((item) => item.id === (task?.proposal?.targetSessionId || s.activeSessionId))
-  );
-  const cli = useSlice((s) => s.clis.find((item) => item.id === toolId));
-  const locked = useSlice(isSessionCliLocked);
-  let choice = { model: "", effort: "" };
-  if (view.defaults?.toolId === toolId) choice = view.defaults;
-  if (task) choice = threadChoice(view, task);
-  const runtime = sessionRuntime(cli, session, choice.model);
-  if (!runtime) return null;
-  let label = t("threads.defaults");
-  if (task) label = t("threads.model");
-  const apply = (model: string, effort: string) =>
-    void dispatch({ kind: "project.threadOptions", viewKey, id: task?.id, model, effort });
-  let inherit;
-  if (!task)
-    inherit = {
-      label: t("threads.followSuggestion"),
-      active: view.defaults?.toolId !== toolId,
-      reset: () => apply("", ""),
-    };
-  return (
-    <div
-      className="flex min-w-0 flex-wrap items-center justify-between gap-1 text-xs"
-      data-testid="project-thread-model"
-    >
-      <span className="shrink-0 text-muted-foreground">{label}</span>
-      <ModelPicker
-        runtime={runtime}
-        model={choice.model}
-        effort={choice.effort}
-        disabled={locked}
-        inherit={inherit}
-        onChange={(model, effort) => apply(model || "auto", effort)}
-      />
-    </div>
-  );
-}
 
 function Instructions({ task }: { readonly task: SubagentActivityItem }) {
   const { t } = useI18n();
@@ -133,6 +89,11 @@ function Assignment({
           <Instructions task={task} />
           <div className="mt-auto grid gap-3 border-t border-border pt-3">
             <ThreadModel task={task} />
+            {task.proposal?.useWorktree && (
+              <div className="text-xs text-muted-foreground">
+                <RepairBudget />
+              </div>
+            )}
             <StartThreads rows={[row]} />
           </div>
         </>
@@ -252,6 +213,7 @@ export function ProjectThreadDetail({
         <ReturnThread row={row} compact={compact} />
         {row.child && <OpenFullThread id={row.child.id} />}
       </header>
+      <ThreadProblem row={row} />
       {row.child && <ChildConversation id={row.child.id} />}
       {!row.child && row.suggestion && <Assignment task={row.suggestion} row={row} />}
     </>

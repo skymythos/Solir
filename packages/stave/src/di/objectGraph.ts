@@ -11,6 +11,7 @@ import { createApprovalHandlers } from "../controllers/approvalController";
 import { createAnnotationBatchSender } from "../controllers/browserAnnotationSend";
 import { createBrowserSlotController } from "../controllers/browserSlotController";
 import { projectThreadHandlers } from "./projectThreadActions";
+import { coordinationHandlers } from "./coordinationSettings";
 import { createChatHandlers } from "../controllers/chatController";
 import { createComposerHandlers } from "../controllers/composerController";
 import { createConnectorHandlers } from "../controllers/connectorController";
@@ -95,6 +96,7 @@ function buildObjectGraphRegistry(
   return {
     ...createSessionHandlers(ctx),
     ...projectThreadHandlers(ctx),
+    ...coordinationHandlers(ctx),
     ...extra.chatHandlers,
     ...extra.portalHandlers,
     ...createComposerHandlers(ctx),

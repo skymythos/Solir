@@ -1,4 +1,5 @@
 import { localProjectMain } from "../types/threadPanel";
+import { agentWorkspace } from "../types/agentPermission";
 import { resolveCliSelection, newDraftRuntime } from "./cliSelection";
 import { initialDrafts } from "./initialDefaults";
 import { restoreDraft } from "./draftStorage";
@@ -12,11 +13,20 @@ export function shouldKeepView(prev: StaveState, next: StaveState, initializing:
   return !initializing || Boolean(prev.composerDraftNonce || prev.composerAttachments.length);
 }
 
-function initialMode(state: StaveState, session?: SessionSummary) {
+export function initialMode(state: StaveState, session?: SessionSummary) {
   if (!state.activeProjectId) return "discuss";
+  if (session && agentWorkspace(state, session)) return "workspace";
   if (session && session.id === localProjectMain(state)?.id) return "propose";
   if (session?.worktreePath) return "write";
   return "read";
+}
+
+export function showProjectList(state: StaveState) {
+  return (
+    state.capabilities.viewportClass === "wide" &&
+    Boolean(localProjectMain(state)) &&
+    !agentWorkspace(state)
+  );
 }
 
 function viewRuntime(state: StaveState, session?: SessionSummary) {

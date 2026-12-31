@@ -1,7 +1,11 @@
 import { turnStatus } from "@solir/protocol";
 import { effortLabel, modelLabel } from "./engineLabels";
 import type { SessionSummary, SessionThreadSummary } from "@solir/protocol";
-import type { AuthoritativeApprovalRecord } from "@solir/stave";
+import {
+  overviewDelivery,
+  type AuthoritativeApprovalRecord,
+  type ProjectEvidence,
+} from "@solir/stave";
 
 const twoDigitStart = 10;
 const isoMonthOffset = 5;
@@ -42,33 +46,22 @@ export interface EnrichedThreadItem {
 
 export type ThreadFilterCounts = Readonly<Record<ThreadFilterCategory, number>>;
 
-function resolveThreadStatus(
-  running: boolean,
-  hasPendingApproval: boolean,
-  telemetry: SessionThreadSummary | undefined
-): string {
-  if (telemetry?.status === turnStatus.failed || telemetry?.status === turnStatus.stopped)
-    return telemetry.status;
-  if (hasPendingApproval) return "waiting_approval";
-  if (running) return "running";
-  if (telemetry?.status) return telemetry.status;
-  return "done";
-}
+const needsAttention = new Set<string>([
+  turnStatus.waitingApproval,
+  turnStatus.failed,
+  turnStatus.interrupted,
+  turnStatus.stopped,
+  turnStatus.unknown,
+  "inspect",
+  "no_changes",
+]);
+
+const awaitingReview = new Set(["review", "verified"]);
 
 function resolveKanbanColumn(status: string, hasChanges: boolean): KanbanColumnId {
-  if (
-    status === turnStatus.waitingApproval ||
-    status === turnStatus.failed ||
-    status === turnStatus.interrupted
-  ) {
-    return "attention";
-  }
-  if (status === turnStatus.running) {
-    return "running";
-  }
-  if (hasChanges) {
-    return "review";
-  }
+  if (needsAttention.has(status)) return "attention";
+  if (status === turnStatus.running || status === turnStatus.stopping) return "running";
+  if (hasChanges || awaitingReview.has(status)) return "review";
   return "done";
 }
 
@@ -106,13 +99,14 @@ function resolveBranchLabel(
 
 function enrichSingleThread(
   sess: SessionSummary,
-  telemetry: SessionThreadSummary | undefined,
-  pending: AuthoritativeApprovalRecord | undefined,
-  streamingActive: boolean
+  input: ThreadOverviewInput,
+  pending: AuthoritativeApprovalRecord | undefined
 ): EnrichedThreadItem {
-  const hasPendingApproval = Boolean(sess.pendingApproval || pending);
-  const isRunning = streamingActive || telemetry?.status === turnStatus.running;
-  const status = resolveThreadStatus(isRunning, hasPendingApproval, telemetry);
+  const telemetry = input.telemetryMap.get(sess.id);
+  let fallback = telemetry?.status || turnStatus.done;
+  if (input.streamingBySession[sess.id]) fallback = turnStatus.running;
+  let status = overviewDelivery(sess, input.evidence, fallback);
+  if (sess.pendingApproval || pending) status = turnStatus.waitingApproval;
   const diff = extractThreadDiffInfo(telemetry);
   const isWorktree = sess.worktreeMode === "worktree";
   return {
@@ -124,26 +118,24 @@ function enrichSingleThread(
     ...diff,
     pendingApprovalId: pending?.id,
     pendingApprovalTitle: pending?.title,
-    isRunning,
+    isRunning: status === turnStatus.running,
     isWorktree,
     isArchived: Boolean(sess.archived),
   };
 }
 
-export function buildEnrichedThreads(input: {
+interface ThreadOverviewInput {
+  readonly evidence?: ProjectEvidence;
   readonly threads: readonly SessionSummary[];
   readonly telemetryMap: ReadonlyMap<string, SessionThreadSummary>;
   readonly streamingBySession: Readonly<Record<string, boolean>>;
   readonly approvalsById: Readonly<Record<string, AuthoritativeApprovalRecord>>;
-}): readonly EnrichedThreadItem[] {
+}
+
+export function buildEnrichedThreads(input: ThreadOverviewInput): readonly EnrichedThreadItem[] {
   const pendingBySession = indexPendingApprovals(input.approvalsById);
   return input.threads.map((sess) =>
-    enrichSingleThread(
-      sess,
-      input.telemetryMap.get(sess.id),
-      pendingBySession.get(sess.id),
-      Boolean(input.streamingBySession[sess.id])
-    )
+    enrichSingleThread(sess, input, pendingBySession.get(sess.id))
   );
 }
 

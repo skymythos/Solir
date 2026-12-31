@@ -1,3 +1,4 @@
+import { EMPTY_ARTIFACT_SELECTION } from "./projectMemory";
 import { EMPTY_LIBRARY } from "./browserLibrary";
 import { DEFAULT_SHORTCUTS } from "./workspaceShortcuts";
 import type { ProjectThreadView } from "../types/threadPanel";
@@ -71,12 +72,7 @@ export const INITIAL_P2P_STATE = {
 };
 
 export const INITIAL_ARTIFACT_BROWSER_STATE = {
-  selectedArtifactPath: null,
-  selectedArtifactContent: null,
-  selectedArtifactMediaType: null,
-  selectedArtifactTruncated: false,
-  selectedArtifactLoading: false,
-  selectedArtifactError: null,
+  ...EMPTY_ARTIFACT_SELECTION,
   ptySessionsById: {},
   activePtySessionId: null,
   terminalSources: new Map(),

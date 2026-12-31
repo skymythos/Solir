@@ -3,7 +3,7 @@ import type { SessionView } from "./viewTypes";
 import type { StaveState, StaveStoreApi } from "./types";
 import { isBoundResource } from "./resourceTabs";
 
-import { toolSession as terminalOwner, toolWorkspace as terminalWorkspace } from "./toolWorkspace";
+import { terminalOwner, toolWorkspace as terminalWorkspace } from "./toolWorkspace";
 export { terminalOwner, terminalWorkspace };
 
 export function currentSources(state: StaveState) {

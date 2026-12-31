@@ -7,7 +7,6 @@ import {
   ReadProjectArtifactResponseSchema,
 } from "@solir/protocol";
 import type { ParsedIntentByKind } from "../intents/parseTypes";
-import type { StaveState } from "../state/types";
 import { formatKnowledgeError, mapArtifact } from "./projectMemoryHelpers";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
@@ -35,7 +34,14 @@ export async function readProjectArtifact(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"project.readArtifact">
 ): Promise<void> {
+  if (ctx.store.getState().activeProjectId !== intent.projectId) return;
+  const artifactRequest = { projectId: intent.projectId, path: intent.path };
+  const selected = () => {
+    const state = ctx.store.getState();
+    return state.activeProjectId === intent.projectId && state.artifactRequest === artifactRequest;
+  };
   ctx.store.setState({
+    artifactRequest,
     selectedArtifactPath: intent.path,
     selectedArtifactContent: null,
     selectedArtifactMediaType: null,
@@ -51,7 +57,7 @@ export async function readProjectArtifact(
       reqInit: { projectId: intent.projectId, path: intent.path },
       resSchema: ReadProjectArtifactResponseSchema,
     });
-    if (ctx.store.getState().selectedArtifactPath !== intent.path) return;
+    if (!selected()) return;
     ctx.store.setState({
       selectedArtifactPath: res.artifact?.path ?? intent.path,
       selectedArtifactContent: res.content,
@@ -61,27 +67,13 @@ export async function readProjectArtifact(
       selectedArtifactError: null,
     });
   } catch (err) {
-    if (ctx.store.getState().selectedArtifactPath !== intent.path) return;
+    if (!selected()) return;
     ctx.store.setState({
       selectedArtifactContent: null,
       selectedArtifactLoading: false,
       selectedArtifactError: formatKnowledgeError(err, "Failed to read artifact"),
     });
   }
-}
-
-function nextSelectedPathAfterDelete(current: string | null, deletedPath: string): string | null {
-  if (current === deletedPath) return null;
-  return current;
-}
-
-function clearIfDeleted<T>(
-  currentSelected: string | null,
-  deletedPath: string,
-  value: T | null
-): T | null {
-  if (currentSelected === deletedPath) return null;
-  return value;
 }
 
 export async function deleteProjectArtifact(
@@ -100,32 +92,12 @@ export async function deleteProjectArtifact(
         ...s.projectArtifactsByProjectId,
         [intent.projectId]: res.artifacts.map(mapArtifact),
       },
-      selectedArtifactPath: nextSelectedPathAfterDelete(s.selectedArtifactPath, intent.path),
-      selectedArtifactContent: clearIfDeleted(
-        s.selectedArtifactPath,
-        intent.path,
-        s.selectedArtifactContent
-      ),
-      selectedArtifactMediaType: clearIfDeleted(
-        s.selectedArtifactPath,
-        intent.path,
-        s.selectedArtifactMediaType
-      ),
+      ...(s.artifactRequest?.projectId === intent.projectId &&
+        s.selectedArtifactPath === intent.path && { artifactRequest: undefined }),
     }));
   });
 }
 
-export function resetArtifactSelectionPatch(): Partial<StaveState> {
-  return {
-    selectedArtifactPath: null,
-    selectedArtifactContent: null,
-    selectedArtifactMediaType: null,
-    selectedArtifactTruncated: false,
-    selectedArtifactLoading: false,
-    selectedArtifactError: null,
-  };
-}
-
 export function clearSelectedArtifact(ctx: ControllerContext): void {
-  ctx.store.setState(resetArtifactSelectionPatch());
+  ctx.store.setState({ artifactRequest: undefined });
 }

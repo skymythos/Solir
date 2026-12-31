@@ -8,6 +8,8 @@ import {
 import { scheduleOnce, type ScheduledHandle } from "../scheduler/clock";
 
 const operationBudgetMs: Partial<Record<ClefOp, number>> = {
+  [ClefOp.COORDINATION_SETTINGS]: 10_000,
+  [ClefOp.COORDINATION_RESOLVE]: 10_000,
   [ClefOp.SESSION_PREDICTION]: 15_000,
   [ClefOp.NAVIGATION_SETTINGS]: 10_000,
   [ClefOp.SESSION_FORK]: 60_000,

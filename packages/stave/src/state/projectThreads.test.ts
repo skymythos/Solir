@@ -11,6 +11,7 @@ import {
   SyncDeltaSchema,
   toBinary,
 } from "@solir/protocol";
+import { projectSettings } from "../testSupport/projectSettings";
 import { setup } from "../testSupport/continuity";
 import { localProjectMain } from "../types/threadPanel";
 
@@ -25,9 +26,13 @@ const project = {
 
 describe("Opening a local project", () => {
   it.each(["project", "session"])("waits for both records when %s arrives first", async (first) => {
-    const { graph, dispatch, emit, state } = await setup({
-      [ClefOp.PROJECT_CREATE]: () => toBinary(ProjectSchema, create(ProjectSchema, project)),
-    });
+    const { graph, dispatch, emit, state } = await setup(
+      {
+        [ClefOp.PROJECT_CREATE]: () => toBinary(ProjectSchema, create(ProjectSchema, project)),
+        [ClefOp.COORDINATION_SETTINGS]: () => projectSettings(project.id, "policy-1"),
+      },
+      true
+    );
     onTestFinished(() => graph.dispose());
     const publish = () =>
       emit(
@@ -56,11 +61,14 @@ describe("Opening a local project", () => {
     });
     if (first === "project") publish();
     expect(localProjectMain(state())?.id).toBe(project.mainSessionId);
-    expect(state().composerMode).toBe("propose");
-    expect(state().summaryOpen).toBe(true);
+    expect(state().composerMode).toBe("workspace");
+    expect(state().summaryOpen).toBe(false);
+    await dispatch({ kind: "project.coordinationRefresh", projectId: project.id });
+    expect(state().composerMode).toBe("workspace");
     await dispatch({ kind: "composer.setMode", mode: "read" });
     await dispatch({ kind: "ui.toggleSummary", open: false });
     publish();
+    await dispatch({ kind: "project.coordinationRefresh", projectId: project.id });
     expect(state().composerMode).toBe("read");
     expect(state().summaryOpen).toBe(false);
   });

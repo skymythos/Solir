@@ -20,6 +20,7 @@ export type ParsedSessionOverrides = {
   };
   readonly "session.mergeVerified": {
     readonly kind: "session.mergeVerified";
+    readonly verificationRunId: NonEmptyTrimmedString;
     readonly sessionId: NonEmptyTrimmedString;
     readonly commit: NonEmptyTrimmedString;
   };
@@ -44,12 +45,11 @@ type SessionParseResult<T> = { readonly ok: true; readonly intent: T } | { reado
 function parseSessionCreate(
   intent: IntentByKind<"session.create">
 ): SessionParseResult<ParsedSessionOverrides["session.create"]> {
-  const title = parseOptionalNonEmptyTrimmed(intent.title) ?? DEFAULT_SESSION_TITLE;
   return {
     ok: true,
     intent: {
       kind: "session.create",
-      title,
+      title: parseOptionalNonEmptyTrimmed(intent.title) ?? DEFAULT_SESSION_TITLE,
       cli: parseOptionalNonEmptyTrimmed(intent.cli),
       projectId: parseOptionalNonEmptyTrimmed(intent.projectId),
       agentProfileId: parseOptionalNonEmptyTrimmed(intent.agentProfileId),
@@ -171,8 +171,12 @@ export const SESSION_INTENT_PARSERS = {
   ): SessionParseResult<ParsedSessionOverrides["session.mergeVerified"]> => {
     const sessionId = parseNonEmptyTrimmed(intent.sessionId);
     const commit = parseNonEmptyTrimmed(intent.commit);
-    if (!sessionId || !commit) return { ok: false };
-    return { ok: true, intent: { kind: "session.mergeVerified", sessionId, commit } };
+    const verificationRunId = parseNonEmptyTrimmed(intent.verificationRunId);
+    if (!sessionId || !commit || !verificationRunId) return { ok: false };
+    return {
+      ok: true,
+      intent: { kind: "session.mergeVerified", sessionId, commit, verificationRunId },
+    };
   },
   "session.setArchived": parseSessionSetArchived,
   "block.toggleBookmark": parseBlockToggleBookmark,

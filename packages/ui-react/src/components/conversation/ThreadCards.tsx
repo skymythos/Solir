@@ -1,7 +1,6 @@
 import {
-  compatibleAssignments,
-  projectBatchSize,
-  readyToStart,
+  canReturnDelivery,
+  currentCoordination,
   threadChoice,
   type ProjectThread,
 } from "@solir/stave";
@@ -9,12 +8,10 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronRight,
-  ChevronsRight,
   Circle,
   CircleDashed,
   CirclePause,
   LoaderCircle,
-  Play,
   ShieldQuestion,
 } from "lucide-react";
 import { useI18n } from "../../i18n";
@@ -23,8 +20,15 @@ import { modelChoiceLabel } from "../../lib/engineLabels";
 import { cn } from "../../lib/utils";
 import { useOpenThread } from "./useProjectThreads";
 import { Button } from "../ui/button";
+import { BatchControls, SelectThread, StartThreads } from "./ThreadStartControls";
+import { useCoordinationRefresh } from "../ui/useProjectRefresh";
 
 const labels = {
+  stopping: ["thread.stopping", CirclePause, "text-muted-foreground"],
+  inspect: ["threads.inspect", AlertCircle, "text-amber-600 dark:text-amber-400"],
+  no_changes: ["threads.noChanges", AlertCircle, "text-destructive"],
+  review: ["threads.needsReview", CircleDashed, "text-primary"],
+  verified: ["threads.verifiedLocal", CheckCircle2, "text-[var(--ok)]"],
   pending: ["threads.pending", CircleDashed, "text-muted-foreground"],
   running: ["threads.running", LoaderCircle, "text-primary motion-safe:animate-spin"],
   completed: ["threads.completed", CheckCircle2, "text-[var(--ok)]"],
@@ -56,49 +60,45 @@ export function ThreadStatus({
   );
 }
 
-export function StartThreads({ rows }: { readonly rows: readonly ProjectThread[] }) {
-  const { t } = useI18n();
-  const dispatch = useDispatch();
-  const viewKey = useSlice((s) => s.sessionViewKey);
-  const locked = useSlice(
-    (s) =>
-      s.composerSending ||
-      s.isStreaming ||
-      !!s.composerReview ||
-      !!s.pendingReceipts[s.activeSessionId]
-  );
-  const busy = locked || !rows.every(readyToStart);
-  const connected = useSlice((s) => s.connected);
-  const pair = rows.length === projectBatchSize;
-  const Icon = (pair && ChevronsRight) || Play;
-  let label = t("threads.start");
-  if (pair) label = t("threads.pair");
-  let title = label;
-  if (busy) title = t("thread.waitTurn");
-  if (!connected) title = t("threads.disconnected");
+function threadDescription(row: ProjectThread) {
+  const assignment = row.suggestion?.prompt || row.child?.title;
+  if (["inspect", "continued", "pending", "no_changes"].includes(row.status)) return assignment;
+  const report = row.activity;
+  if (!report) return assignment;
+  return report.deliveryError || report.summary || report.output || assignment;
+}
+
+export function ThreadProblem({ row }: { readonly row: ProjectThread }) {
+  if (row.status === "inspect" && row.child) return <InspectThread id={row.child.id} />;
+  if (!row.child || row.status !== "failed" || !row.activity?.deliveryError) return null;
   return (
-    <Button
-      type="button"
-      size="sm"
-      variant="outline"
-      data-testid={(pair && "project-start-pair") || "project-start"}
-      className="h-7 shrink-0 gap-1 rounded-lg px-2.5 text-xs shadow-none"
-      disabled={busy || !connected}
-      title={title}
-      onClick={() =>
-        void dispatch({ kind: "project.startThreads", viewKey, ids: rows.map((r) => r.id) })
-      }
-    >
-      <Icon className="size-3" />
-      {label}
-    </Button>
+    <p role="alert" className="px-4 py-3 text-xs wrap-anywhere text-destructive">
+      {row.activity.deliveryError}
+    </p>
   );
 }
 
-function threadDescription(row: ProjectThread) {
-  if (row.status === "pending") return row.suggestion?.prompt;
+function InspectThread({ id }: { readonly id: string }) {
+  const { t } = useI18n();
+  const dispatch = useDispatch();
+  const item = useSlice((s) =>
+    currentCoordination(s)?.inspections.find((entry) => entry.threadIds.includes(id))
+  );
   return (
-    row.activity?.summary || row.activity?.output || row.suggestion?.prompt || row.child?.title
+    <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-4 py-3 text-xs leading-5 text-muted-foreground">
+      <p className="min-w-0 flex-1">
+        {(item?.stopRequired && t("coordination.stopHint")) || t("coordination.resultHint")}
+      </p>
+      {item && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void dispatch({ kind: "nav.setSettingsSection", section: "projects" })}
+        >
+          {t("coordination.inspections")}
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -126,6 +126,9 @@ export function ThreadLink({
 }) {
   const { t } = useI18n();
   const open = useOpenThread();
+  const showStatus = ["inspect", "no_changes", "stopping", "verified", "review"].includes(
+    row.status
+  );
   const pending = row.status === "pending";
   return (
     <button
@@ -142,6 +145,9 @@ export function ThreadLink({
         <ThreadStatus row={row} compact />
       </span>
       <span className="grid min-w-0 flex-1 gap-1">
+        {showStatus && (
+          <span className="text-xs text-muted-foreground">{t(labels[row.status][0])}</span>
+        )}
         <span
           className={cn(
             "break-words text-[13px] leading-[18px] font-medium",
@@ -162,7 +168,7 @@ export function ThreadLink({
       </span>
       {(!pending || compact) && (
         <span className="flex shrink-0 items-center gap-0.5 self-center text-xs text-muted-foreground group-hover:text-foreground">
-          {row.status === "completed" && (
+          {canReturnDelivery(row.status) && (
             <span className={cn(compact && "hidden")}>{t("threads.review")}</span>
           )}
           <ChevronRight className="size-3.5" />
@@ -174,17 +180,27 @@ export function ThreadLink({
 
 export function ThreadCards({ rows }: { readonly rows?: readonly ProjectThread[] }) {
   if (!rows?.length) return null;
+  return <ThreadBatch rows={rows} />;
+}
+
+function ThreadBatch({ rows }: { readonly rows: readonly ProjectThread[] }) {
+  const ids = useSlice((state) => state.projectThreads.selectedStarts);
   const pending = rows.filter((row) => row.status === "pending" && row.suggestion?.proposal);
-  const pair = pending.length === projectBatchSize && compatibleAssignments(pending);
+  const selected = rows.filter((row) => ids?.includes(row.id));
+  const showControls = pending.length > 0 || selected.length > 0;
+  const monitor = useCoordinationRefresh(showControls);
   return (
-    <div data-testid="project-task-cards" className="my-3 grid w-full min-w-0 gap-2">
+    <div ref={monitor} data-testid="project-task-cards" className="my-3 grid w-full min-w-0 gap-2">
       {rows.map((row) => (
         <div
           key={row.id}
           data-testid="project-task"
           data-status={row.status}
-          className="flex min-w-0 items-center gap-2 rounded-xl border border-border/80 bg-card/60"
+          className="flex min-w-0 items-center gap-2 rounded-xl border border-border/80 bg-card/60 has-checked:border-primary/60"
         >
+          {((row.status === "pending" && pending.length > 1) || selected.includes(row)) && (
+            <SelectThread row={row} selected={selected.includes(row)} />
+          )}
           <ThreadLink row={row} />
           {row.status === "pending" && (
             <span className="shrink-0 pr-3">
@@ -193,11 +209,7 @@ export function ThreadCards({ rows }: { readonly rows?: readonly ProjectThread[]
           )}
         </div>
       ))}
-      {pair && (
-        <div className="flex justify-end">
-          <StartThreads rows={pending} />
-        </div>
-      )}
+      {showControls && <BatchControls pending={pending} selected={selected} />}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
   BootstrapResponseSchema,
   ClefOp,
+  CoordinationSettingsResponseSchema,
   create,
   encodeProtoFrame,
   PbExecutionEnvironment,
@@ -73,8 +74,8 @@ function bootstrap() {
   );
 }
 
-async function project() {
-  const env = await setup({ [ClefOp.SESSION_BOOTSTRAP]: bootstrap });
+async function project(desktop = false) {
+  const env = await setup({ [ClefOp.SESSION_BOOTSTRAP]: bootstrap }, desktop);
   onTestFinished(() => env.graph.dispose());
   const { emit, state, requests, dispatch } = env;
   const viewKey = state().sessionViewKey;
@@ -136,6 +137,123 @@ async function project() {
 }
 
 describe("local project conversation", () => {
+  it("projects the actual edit delivery even when the runtime reports successful exit", async () => {
+    const { state, suggest, update, pane, dispatch, viewKey } = await project();
+    const run = { sessionId: childId, runId: "first-edit", status: "done", acceptedSeq: 9n };
+    suggest("edit", "request", {
+      status: completed,
+      childSessionId: childId,
+      childRunId: run.runId,
+    });
+    update(
+      SyncDeltaOp.TURN_COMPLETED,
+      toBinary(TurnEventSchema, create(TurnEventSchema, run)),
+      childId
+    );
+    const activity = {
+      id: childId,
+      parentSessionId: sessionId,
+      childSessionId: childId,
+      runId: run.runId,
+      status: SubagentStatus.FAILED,
+      expectsChanges: true,
+      deliveryError: "No file changes to review",
+      emptyDelivery: true,
+    };
+    update(
+      SyncDeltaOp.SUBAGENT_UPDATED,
+      toBinary(SubagentActivitySchema, create(SubagentActivitySchema, activity))
+    );
+    const rows = () => projectThreads(state());
+    expect(rows()[0]).toMatchObject({
+      status: "no_changes",
+      activity: { deliveryError: activity.deliveryError },
+    });
+    await pane("edit");
+    await dispatch({ kind: "project.returnThread", id: "edit", viewKey });
+    expect(state().composerDraft).toBe("");
+    update(
+      SyncDeltaOp.SUBAGENT_UPDATED,
+      toBinary(
+        SubagentActivitySchema,
+        create(SubagentActivitySchema, {
+          ...activity,
+          status: completed,
+          deliveryError: "",
+          emptyDelivery: false,
+          changedFiles: ["main.go"],
+        })
+      )
+    );
+    expect(rows()[0]?.status).toBe("review");
+    update(
+      SyncDeltaOp.TURN_COMPLETED,
+      toBinary(
+        TurnEventSchema,
+        create(TurnEventSchema, {
+          ...run,
+          acceptedSeq: 12n,
+          runId: "replacement",
+        })
+      ),
+      childId
+    );
+    expect(rows()[0]?.status).toBe("continued");
+    expect(currentAssignment(rows(), "edit")?.status).toBe("inspect");
+  });
+
+  it("keeps a rejected selection and binds the exact larger batch to the refreshed policy", async () => {
+    const { handlers, state, suggest, start, dispatch, viewKey, submissions } = await project(true);
+    let revision = "policy-1";
+    let active = 1;
+    handlers[ClefOp.COORDINATION_SETTINGS] = () => {
+      const limits = { suggestions: 4, starts: 3, concurrency: 3, waves: 5, repairs: 0 };
+      return toBinary(
+        CoordinationSettingsResponseSchema,
+        create(CoordinationSettingsResponseSchema, {
+          projectId,
+          revision,
+          active,
+          effective: limits,
+          overrides: {},
+          inherited: limits,
+          ceiling: limits,
+        })
+      );
+    };
+    const ids = ["read", "edit", "test"];
+    for (const id of ids) {
+      suggest(id);
+      await dispatch({ kind: "project.selectThread", viewKey, id, selected: true });
+    }
+    await dispatch({ kind: "project.coordinationRefresh", projectId });
+    await start(...ids);
+    expect(submissions()).toHaveLength(0);
+    expect(state().projectThreads.selectedStarts).toEqual(ids);
+    revision = "policy-2";
+    active = 0;
+    await dispatch({ kind: "project.coordinationRefresh", projectId });
+    await dispatch({
+      kind: "project.startThreads",
+      viewKey,
+      ids,
+      coordinationRevision: "policy-1",
+    });
+    expect(submissions()).toHaveLength(0);
+    expect(state().projectThreads.selectedStarts).toEqual(ids);
+    await start(...ids);
+    expect(submissions()).toMatchObject([
+      {
+        coordinationRevision: revision,
+        threadStarts: ids.map((proposalId) => ({ proposalId })),
+      },
+    ]);
+    expect(state().projectThreads.selectedStarts).toEqual([]);
+    expect(() =>
+      parseExternalAppIntent({ kind: "project.selectThread", viewKey, id: "edit", selected: true })
+    ).toThrow();
+  });
+
   it("keeps the original prompt and uses the model chosen when confirming a retry", async () => {
     const { state, dispatch, revisions } = await project();
     await dispatch({ kind: "history.action", action: "retry", blockId: "answer" });
@@ -151,7 +269,7 @@ describe("local project conversation", () => {
         toolId,
         model: "other",
         effort: "high",
-        workspaceMode: "propose",
+        workspaceMode: "read",
         keepResponses: true,
         replaceBlockId: "question",
         prompt: "original question",
@@ -394,6 +512,8 @@ describe("local project conversation", () => {
   it("suggests only from the current local project main and keeps foreign threads inaccessible", async () => {
     const { state, graph, dispatch, submissions } = await project();
     expect(localProjectMain(state())?.id).toBe(sessionId);
+    expect(state().composerMode).toBe("workspace");
+    await dispatch({ kind: "composer.setMode", mode: "propose" });
     expect(state().composerMode).toBe("propose");
     expect(projectThreads(state()).map((r) => r.id)).toEqual([childId]);
     for (const id of ["other-project", "remote", "archived", "sibling"])
@@ -469,12 +589,12 @@ describe("local project conversation", () => {
     suggest("one");
     suggest("two", "later");
     suggest("expired", "first", { epoch: 1n });
+    suggest("archived-child", "first", { childSessionId: "archived" });
     suggest("claimed", "first", { status: completed, childSessionId: childId });
-    expect(
-      projectThreads(state())
-        .filter(readyToStart)
-        .map((r) => r.id)
-    ).toEqual(["one", "two"]);
+    const rows = projectThreads(state());
+    expect(rows.find((r) => r.id === "expired")?.status).toBe("unavailable");
+    expect(rows.find((r) => r.id === "archived-child")?.status).toBe("unavailable");
+    expect(rows.filter(readyToStart).map((r) => r.id)).toEqual(["one", "two"]);
     for (const ids of [
       [],
       ["pending"],
@@ -483,6 +603,7 @@ describe("local project conversation", () => {
       ["one", "one"],
       ["claimed"],
       ["expired"],
+      ["archived-child"],
     ])
       await start(...ids);
     await dispatch({ kind: "project.startThreads", viewKey: "other", ids: ["one"] });
@@ -500,6 +621,93 @@ describe("local project conversation", () => {
       parseExternalAppIntent({ kind: "project.startThreads", viewKey, ids: ["two"] })
     ).toThrow();
     expect(graph.getState().activeSessionId).toBe(sessionId);
+  });
+
+  it("returns the new answer after a read-only assignment without reusing the worker report", async () => {
+    const { state, suggest, update, dispatch, viewKey, submissions, pane } = await project();
+    const task = "review";
+    const assignment = { childSessionId: childId, status: completed, childRunId: "original" };
+    suggest(task, "request", assignment);
+    update(
+      SyncDeltaOp.SESSION_UPDATED,
+      toBinary(
+        SessionSchema,
+        create(SessionSchema, {
+          ...child,
+          worktreeMode: "direct",
+        })
+      ),
+      childId
+    );
+    update(
+      SyncDeltaOp.SUBAGENT_UPDATED,
+      toBinary(
+        SubagentActivitySchema,
+        create(SubagentActivitySchema, {
+          id: childId,
+          parentSessionId: sessionId,
+          childSessionId: childId,
+          runId: "original",
+          status: completed,
+          output: "Old result",
+          role: child.title,
+        })
+      )
+    );
+    await pane(task);
+    await dispatch({ kind: "composer.edit", viewKey, text: "Retain draft" });
+    const answer = (turnId: string, content: string, eventSeq: bigint) =>
+      update(
+        SyncDeltaOp.ITEM_COMPLETED,
+        toBinary(
+          StreamBlockSchema,
+          create(StreamBlockSchema, {
+            id: turnId,
+            sessionId: childId,
+            content,
+            role: PbStreamBlockRole.ASSISTANT,
+            kind: PbStreamBlockKind.TEXT,
+            meta: { turnId, eventSeq },
+          })
+        ),
+        childId
+      );
+    answer("original", "Old result", 7n);
+    const run = { sessionId: childId, runId: "follow-up", acceptedSeq: 8n };
+    update(
+      SyncDeltaOp.TURN_STARTED,
+      toBinary(
+        TurnEventSchema,
+        create(TurnEventSchema, {
+          ...run,
+          status: "running",
+        })
+      ),
+      childId
+    );
+    update(
+      SyncDeltaOp.TURN_COMPLETED,
+      toBinary(
+        TurnEventSchema,
+        create(TurnEventSchema, {
+          ...run,
+          status: "done",
+        })
+      ),
+      childId
+    );
+    const rows = projectThreads(state());
+    expect(rows.find((r) => r.id === task)?.status).toBe("continued");
+    expect(currentAssignment(rows, task)).toMatchObject({ id: childId, status: "completed" });
+    expect(currentAssignment(rows, task)?.activity).toBeUndefined();
+    const stage = () => dispatch({ kind: "project.returnThread", id: childId, viewKey });
+    await stage();
+    expect(state().composerDraft).toBe("Retain draft");
+    answer("follow-up", "Current answer", 9n);
+    await stage();
+    await stage();
+    expect(state().composerDraft).toMatch(/^Retain draft\n\n.+Data path.+\nCurrent answer$/u);
+    expect(submissions()).toHaveLength(0);
   });
 
   it("returns only a finished reply from the open child and appends once without submitting", async () => {

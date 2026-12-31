@@ -73,6 +73,7 @@ function applyResult(ctx: ControllerContext, item: SessionSummary) {
 function goalTarget(s: StaveState, attachments: string[]) {
   let workspaceMode = s.composerMode;
   if (!s.activeProjectId) workspaceMode = "discuss";
+  if (workspaceMode === "coordinate" || workspaceMode === "workspace") workspaceMode = "propose";
   return {
     toolId: s.selectedCli,
     model: s.selectedModel,
@@ -81,7 +82,7 @@ function goalTarget(s: StaveState, attachments: string[]) {
     agentProfileId: s.composerRoleId,
     collaborationMode: s.collaborationMode,
     mountedSkills: [...s.composerMountedSkills],
-    mountedMcps: composerMcps(s),
+    mountedMcps: (workspaceMode === "propose" && []) || composerMcps(s),
     attachments,
     attachmentNames: attachmentNames(s, s.composerAttachments),
   };

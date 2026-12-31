@@ -16,6 +16,7 @@ export interface ThreadChoice extends ThreadModel {
 export interface ProjectThreadView {
   readonly pane: ProjectPane;
   readonly selectedId: string;
+  readonly selectedStarts?: readonly string[];
   readonly defaults?: ThreadModel & { readonly toolId: string };
   readonly choices: Readonly<Record<string, ThreadChoice>>;
 }
@@ -47,6 +48,55 @@ export function isLocalSession(
   item: Pick<SessionSummary, "executionEnv" | "sshHostId" | "archived">
 ) {
   return !item.archived && (!item.executionEnv || item.executionEnv === "local") && !item.sshHostId;
+}
+
+function localRoot(
+  session: SessionSummary | undefined,
+  projectId: string
+): session is SessionSummary {
+  return Boolean(
+    session &&
+    session.projectId === projectId &&
+    !session.parentSessionId &&
+    !session.sideChat &&
+    !session.clusterId &&
+    isLocalSession(session)
+  );
+}
+
+function validRoot(root: SessionSummary, project: WorkspaceProject) {
+  if (root.id === project.mainSessionId) {
+    return (
+      !root.workspaceId &&
+      !root.worktreePath &&
+      root.worktreeMode !== "linked" &&
+      root.worktreeMode !== "worktree"
+    );
+  }
+  return Boolean(
+    root.workspaceId === root.id &&
+    root.worktreeMode === "worktree" &&
+    root.worktreePath &&
+    root.branch
+  );
+}
+
+function workspaceOwner(state: ProjectLocation, session: SessionSummary) {
+  if (!session.workspaceId || session.workspaceId === session.id) return session;
+  if (session.worktreeMode !== "linked" || session.worktreePath || session.branch) return;
+  return state.sessions.find((s) => s.id === session.workspaceId);
+}
+
+export function projectWorkspaceRoot(
+  state: ProjectLocation,
+  session = state.sessions.find((s) => s.id === state.activeSessionId)
+) {
+  const project = state.projects.find((p) => p.id === state.activeProjectId);
+  if (!project?.dir || project.clusterId || !isLocalSession(project)) return;
+  if (!localRoot(session, project.id)) return;
+  const root = workspaceOwner(state, session);
+  if (!localRoot(root, project.id) || !validRoot(root, project)) return;
+  return root;
 }
 
 export function localProjectMain(state: ProjectLocation) {

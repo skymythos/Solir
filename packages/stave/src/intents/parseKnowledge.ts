@@ -42,3 +42,25 @@ export function parseProjectArtifact(
   if (!projectId || !path) return { ok: false };
   return { ok: true, intent: { kind: intent.kind, projectId, path } };
 }
+
+export function parseProjectCreate(intent: IntentByKind<"project.create">): ParsedIntentResult {
+  const name = parseNonEmptyTrimmed(intent.name);
+  const dir = parseNonEmptyTrimmed(intent.dir);
+  const coordinatorCli = parseNonEmptyTrimmed(intent.coordinatorCli);
+  const managedWorkspace = intent.managedWorkspace === true;
+  if (!name || !coordinatorCli || managedWorkspace === Boolean(dir)) return { ok: false };
+  if (managedWorkspace && (intent.dir !== "" || intent.dirs?.length)) return { ok: false };
+  const initialGoal = parseOptionalNonEmptyTrimmed(intent.initialGoal);
+  return {
+    ok: true,
+    intent: {
+      kind: "project.create",
+      name,
+      dir: dir ?? "",
+      dirs: intent.dirs,
+      coordinatorCli,
+      managedWorkspace,
+      initialGoal,
+    },
+  };
+}

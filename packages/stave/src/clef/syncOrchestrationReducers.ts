@@ -12,14 +12,15 @@ import {
   type SubagentActivityItem,
   type SyncDelta,
 } from "@solir/protocol";
+import { mapDagSnapshot } from "./dagMappers";
 import {
   mapGuardianPolicy,
   mapAuditReceipt,
-  mapDagSnapshot,
   mapPlanGoal,
   mapQueuedMessage,
   mapSubagentActivity,
-} from "../clef/orchestrationMappers";
+} from "./orchestrationMappers";
+import { dagSnapshotPatch } from "../state/orchestrationState";
 import type { StaveState } from "../state/types";
 
 const MAX_AUDIT_RECEIPTS = 200;
@@ -86,13 +87,7 @@ function applyPlanUpdated(state: StaveState, delta: SyncDelta): Partial<StaveSta
 
 function applyDagUpdated(state: StaveState, delta: SyncDelta): Partial<StaveState> {
   const snap = mapDagSnapshot(fromBinary(DagSnapshotSchema, delta.payload));
-  if (!snap.projectId) return {};
-  return {
-    dagByProjectId: {
-      ...state.dagByProjectId,
-      [snap.projectId]: snap,
-    },
-  };
+  return dagSnapshotPatch(state, snap);
 }
 
 function applyAuditRecorded(state: StaveState, delta: SyncDelta): Partial<StaveState> {

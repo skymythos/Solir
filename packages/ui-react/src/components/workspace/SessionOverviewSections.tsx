@@ -12,11 +12,17 @@ import {
 } from "../ui/dropdown-menu";
 import { cn } from "../../lib/utils";
 import { formatThreadRuntimeBadge } from "../../lib/threadOverviewModel";
+import { ThreadStatusBadge } from "../ui/ThreadStatusBadge";
 
 const DOT_TONES: Record<string, string> = {
   running: "bg-[var(--ok)]",
   failed: "bg-destructive",
   stopped: "bg-[var(--warn)]",
+  stopping: "bg-[var(--warn)]",
+  inspect: "bg-[var(--warn)]",
+  no_changes: "bg-destructive",
+  verified: "bg-[var(--ok)]",
+  review: "bg-primary",
 };
 
 export function FlatOverviewRow({
@@ -179,7 +185,10 @@ export function ThreadsFooterSection({
                 <span className="truncate">{th.title}</span>
               </span>
               <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] text-muted-foreground tabular-nums">
-                {<ThreadActivity thread={th} />}
+                {th.status !== turnStatus.done && th.status !== turnStatus.running && (
+                  <ThreadStatusBadge status={th.status} />
+                )}
+                <ThreadActivity thread={th} />
                 <ChevronRight className="size-3 text-muted-foreground/60" />
               </span>
             </button>

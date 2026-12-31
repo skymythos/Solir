@@ -6,6 +6,11 @@ import type {
   SessionThreadSummary,
 } from "@solir/protocol";
 import type { StaveState } from "./types";
+import {
+  overviewDelivery,
+  projectEvidence,
+  type ThreadDeliveryState,
+} from "../types/threadDelivery";
 
 const toolPrefix = "mcp__";
 
@@ -26,7 +31,8 @@ export type SessionOverviewInput = Pick<
   | "composerMountedMcps"
   | "mcpServers"
   | "threadsBySession"
->;
+> &
+  ThreadDeliveryState;
 
 interface McpAccumulator {
   callCount: number;
@@ -154,6 +160,23 @@ function resolveOverviewThreads(state: SessionOverviewInput): readonly SessionTh
       Boolean(state.streamingBySession[s.id])
     );
     if (mapped) byId.set(mapped.id, mapped);
+  }
+  return projectThreadStatuses(state, mainId, byId);
+}
+
+function projectThreadStatuses(
+  state: SessionOverviewInput,
+  mainId: string | undefined,
+  byId: Map<string, SessionThreadSummary>
+) {
+  const main = state.sessions.find((s) => s.id === mainId && s.projectId === state.activeProjectId);
+  if (!main) return Array.from(byId.values());
+  const evidence = projectEvidence(main, state);
+  for (const child of state.sessions) {
+    const thread = byId.get(child.id);
+    if (!thread) continue;
+    const status = overviewDelivery(child, evidence, thread.status);
+    if (status !== thread.status) byId.set(child.id, { ...thread, status });
   }
   return Array.from(byId.values());
 }

@@ -19,6 +19,8 @@ export function matchesWorkspace(state: StaveState, projectId: string, sessionId
   if (state.activeProjectId !== projectId) return false;
   if (sessionId) return sessionId === state.activeSessionId;
   const active = state.sessions.find((s) => s.id === state.activeSessionId);
+  if (active?.workspaceId)
+    return active.workspaceId === state.projects.find((p) => p.id === projectId)?.mainSessionId;
   return !active?.worktreePath;
 }
 

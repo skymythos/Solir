@@ -114,7 +114,7 @@ function ArtifactListRow({
 }: {
   readonly artifact: ProjectArtifactSummary;
   readonly onPreview: () => void;
-  readonly onDelete: () => void;
+  readonly onDelete?: () => void;
 }) {
   const { t } = useI18n();
   const producer = artifact.producerTitle || artifact.producerThreadId;
@@ -145,35 +145,45 @@ function ArtifactListRow({
           </div>
         </div>
       </button>
-      <div className="flex shrink-0 items-center gap-1.5">
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={onPreview}
-          className="h-7 gap-1 px-2.5 text-xs"
-        >
-          <Eye className="size-3" />
-          <span>{t("projectKnowledge.previewArtifact")}</span>
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-label={t("sidebar.deleteChat")}
-          onClick={onDelete}
-          className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-        >
-          <Trash2 className="size-3.5" />
-        </Button>
-      </div>
+      {onDelete && (
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={onPreview}
+            className="h-7 gap-1 px-2.5 text-xs"
+          >
+            <Eye className="size-3" />
+            <span>{t("projectKnowledge.previewArtifact")}</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={t("sidebar.deleteChat")}
+            onClick={onDelete}
+            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+          >
+            <Trash2 className="size-3.5" />
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
 
-export function ProjectArtifactsPanel({ project }: { readonly project: WorkspaceProject }) {
+export function ProjectArtifactsPanel({
+  project,
+  compact,
+}: {
+  readonly project: WorkspaceProject;
+  readonly compact?: boolean;
+}) {
   const dispatch = useDispatch();
   const { t } = useI18n();
   const artifacts = useSlice((s) => s.projectArtifactsByProjectId[project.id] ?? EMPTY_ARTIFACTS);
-  const selectedPath = useSlice((s) => s.selectedArtifactPath);
+  const selectedPath = useSlice(
+    (s) => s.artifactRequest?.projectId === project.id && s.selectedArtifactPath
+  );
   const selectedContent = useSlice((s) => s.selectedArtifactContent);
   const selectedMediaType = useSlice((s) => s.selectedArtifactMediaType);
   const selectedTruncated = useSlice((s) => s.selectedArtifactTruncated);
@@ -237,12 +247,15 @@ export function ProjectArtifactsPanel({ project }: { readonly project: Workspace
                   path: art.path,
                 })
               }
-              onDelete={() =>
-                void dispatch({
-                  kind: "project.deleteArtifact",
-                  projectId: project.id,
-                  path: art.path,
-                })
+              onDelete={
+                (!compact &&
+                  (() =>
+                    void dispatch({
+                      kind: "project.deleteArtifact",
+                      projectId: project.id,
+                      path: art.path,
+                    }))) ||
+                undefined
               }
             />
           ))}

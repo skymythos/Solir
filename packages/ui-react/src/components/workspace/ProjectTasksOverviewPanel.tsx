@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { projectEvidence } from "@solir/stave";
 import { Plus } from "lucide-react";
 import type {
   ProjectArtifactSummary,
@@ -13,7 +14,7 @@ import { ScrollArea } from "../ui/primitives";
 import { OpenInHostMenu } from "../OpenInHostMenu";
 import { ProjectArtifactsPanel } from "./ProjectArtifactsPanel";
 import { ProjectDagBoardPanel } from "./ProjectDagBoardPanel";
-import { ProjectMemoryPanel } from "./ProjectMemoryPanel";
+import { ProjectMemoryPanel } from "../ui/ProjectMemoryPanel";
 import { OverviewSectionTabList, ThreadFilterBar, ViewModeSwitch } from "./ProjectOverviewHeader";
 import { ProjectThreadsSection } from "./ProjectThreadsSection";
 import {
@@ -98,6 +99,9 @@ export function ProjectTasksOverviewPanel({ project }: { project: WorkspaceProje
   const sessions = useSlice((s) => s.sessions);
   const activeSessionId = useSlice((s) => s.activeSessionId);
   const streamingBySession = useSlice((s) => s.streamingBySession);
+  const stopBySession = useSlice((s) => s.stopBySession);
+  const subagentsBySession = useSlice((s) => s.subagentsBySession);
+  const projectConfig = useSlice((s) => s.projectConfig);
   const threadsBySession = useSlice((s) => s.threadsBySession);
   const approvalsById = useSlice((s) => s.approvalsById);
   const artifacts = useSlice((s) => s.projectArtifactsByProjectId[project.id] ?? EMPTY_ARTIFACTS);
@@ -112,6 +116,16 @@ export function ProjectTasksOverviewPanel({ project }: { project: WorkspaceProje
   const telemetryMap = resolveTelemetryLookup(threadsBySession, mainSession, activeSessionId);
   const enriched = buildEnrichedThreads({
     threads: allThreads,
+    evidence:
+      mainSession &&
+      projectEvidence(mainSession, {
+        sessions,
+        stopBySession,
+        subagentsBySession,
+        approvalsById,
+        streamingBySession,
+        projectConfig,
+      }),
     telemetryMap,
     streamingBySession,
     approvalsById,

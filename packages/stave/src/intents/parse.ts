@@ -17,6 +17,7 @@ import {
   parseWorktreeSelect,
 } from "./parseWorkspace";
 import {
+  parseProjectCreate,
   parseProjectLoadArtifacts,
   parseProjectLoadMemory,
   parseProjectArtifact,
@@ -76,6 +77,7 @@ function parseChatSend(intent: IntentByKind<"chat.send">): ParsedIntentResult {
     intent: {
       kind: "chat.send",
       ...(intent.verifyScriptSha256 && { verifyScriptSha256: intent.verifyScriptSha256 }),
+      ...(intent.coordinationRevision && { coordinationRevision: intent.coordinationRevision }),
       isolated: intent.isolated,
       sessionId,
       prompt,
@@ -97,17 +99,6 @@ function parseSideChatSend(intent: IntentByKind<"sidechat.send">): ParsedIntentR
   return {
     ok: true,
     intent: { kind: "sidechat.send", prompt, idempotencyKey },
-  };
-}
-
-function parseProjectCreate(intent: IntentByKind<"project.create">): ParsedIntentResult {
-  const name = parseNonEmptyTrimmed(intent.name);
-  const dir = parseNonEmptyTrimmed(intent.dir);
-  const coordinatorCli = parseNonEmptyTrimmed(intent.coordinatorCli);
-  if (!name || !dir || !coordinatorCli) return { ok: false };
-  return {
-    ok: true,
-    intent: { kind: "project.create", name, dir, dirs: intent.dirs, coordinatorCli },
   };
 }
 

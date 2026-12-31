@@ -14,6 +14,11 @@ export function setProjectDraft(
   ctx.store.setState((s) => ({
     newProjectName: intent.name ?? s.newProjectName,
     newProjectDir: intent.dir ?? s.newProjectDir,
+    ...(intent.dir !== undefined &&
+      intent.dir !== s.newProjectDir && {
+        projectRootPreview: null,
+        projectDraftRevision: s.projectDraftRevision + 1,
+      }),
   }));
 }
 
@@ -48,7 +53,13 @@ export async function pickProjectDirectory(ctx: ControllerContext): Promise<void
     ctx.showToast("Directory picker is only available in the Desktop app");
     return;
   }
+  const revision = ctx.store.getState().projectDraftRevision;
   const picked = await ctx.native.desktop.file.pickDirectory();
-  if (!picked) return;
-  ctx.store.setState({ newProjectDir: picked, newProjectDirs: [picked], projectRootPreview: null });
+  if (!picked || revision !== ctx.store.getState().projectDraftRevision) return;
+  ctx.store.setState({
+    projectDraftRevision: revision + 1,
+    newProjectDir: picked,
+    newProjectDirs: [picked],
+    projectRootPreview: null,
+  });
 }

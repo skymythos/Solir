@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { ScrollArea } from "../ui/primitives";
 import { GroupedThreadRow } from "./ProjectThreadsGroupedRow";
-import { COLUMN_META } from "./ThreadStatusBadge";
+import { COLUMN_META } from "../ui/ThreadStatusBadge";
 import { groupThreadsByColumn, KANBAN_COLUMNS } from "../../lib/threadOverviewModel";
 
 function GroupedStatusBucket({

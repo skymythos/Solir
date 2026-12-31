@@ -3,7 +3,7 @@ import { RefreshCw, Save } from "lucide-react";
 import type { WorkspaceProject } from "@solir/protocol";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
-import { Button } from "../ui/button";
+import { Button } from "./button";
 
 function resolveSaveLabel(
   saving: boolean,
@@ -13,12 +13,24 @@ function resolveSaveLabel(
   return t("projectKnowledge.saveMemory");
 }
 
-function resolveRevisionCaption(
-  revision: string,
-  t: (k: "projectKnowledge.memoryRevision", vars?: Record<string, string>) => string
-): string {
-  if (!revision) return "";
-  return t("projectKnowledge.memoryRevision", { revision });
+type Draft = { value: string; base: string };
+
+function memoryEditor(
+  draft: Draft | undefined,
+  entry: {
+    content: string;
+    revision: string;
+    saving?: boolean;
+    loading?: boolean;
+    error?: string | null;
+  }
+) {
+  const content = draft?.value ?? entry.content;
+  const dirty = content !== entry.content;
+  const conflict = dirty && draft?.base !== entry.revision;
+  const base = ((dirty && draft) || { base: entry.revision }).base;
+  const busy = Boolean(entry.saving || entry.loading);
+  return { content, dirty, conflict, base, busy };
 }
 
 export function ProjectMemoryPanel({ project }: { readonly project: WorkspaceProject }) {
@@ -26,20 +38,18 @@ export function ProjectMemoryPanel({ project }: { readonly project: WorkspacePro
   const dispatch = useDispatch();
   const { t } = useI18n();
   const entry = useSlice((s) => s.projectMemoryByProjectId[projectId]);
-  const [draft, setDraft] = useState<string>();
+  const [draft, setDraft] = useState<{ value: string; base: string }>();
   if (!entry) return null;
-  const { revision, error } = entry;
+  const { error } = entry;
+  const { content, dirty, conflict, base, busy } = memoryEditor(draft, entry);
   const saving = Boolean(entry.saving);
-  const busy = saving || Boolean(entry.loading);
-  const content = draft ?? entry.content;
-  const dirty = content !== entry.content;
 
   const handleSave = () => {
     void dispatch({
       kind: "project.saveMemory",
       projectId,
       content,
-      expectedRevision: revision,
+      expectedRevision: base || "absent",
     });
   };
 
@@ -48,8 +58,7 @@ export function ProjectMemoryPanel({ project }: { readonly project: WorkspacePro
     void dispatch({ kind: "project.loadMemory", projectId });
   };
 
-  const saveDisabled = busy || !dirty;
-  const revText = resolveRevisionCaption(revision, t);
+  const saveDisabled = busy || !dirty || conflict;
 
   return (
     <div className="space-y-3 rounded-2xl border border-border/80 bg-card/75 p-4">
@@ -64,12 +73,14 @@ export function ProjectMemoryPanel({ project }: { readonly project: WorkspacePro
           <Button
             size="sm"
             variant="outline"
-            disabled={busy || dirty}
+            disabled={busy}
             onClick={handleReload}
             className="h-7 gap-1 px-2.5 text-xs"
           >
             <RefreshCw className="size-3" />
-            <span>{t("projectKnowledge.reloadMemory")}</span>
+            <span>
+              {t((dirty && "projectKnowledge.discard") || "projectKnowledge.reloadMemory")}
+            </span>
           </Button>
           <Button
             size="sm"
@@ -83,9 +94,9 @@ export function ProjectMemoryPanel({ project }: { readonly project: WorkspacePro
         </div>
       </div>
 
-      {error && (
+      {(error || conflict) && (
         <div className="rounded-lg border border-destructive/35 bg-destructive/8 px-3 py-2 text-xs text-destructive">
-          {error}
+          {error || t("projectKnowledge.conflict")}
         </div>
       )}
 
@@ -93,13 +104,12 @@ export function ProjectMemoryPanel({ project }: { readonly project: WorkspacePro
         data-testid="solir-project-memory-editor"
         value={content}
         disabled={busy}
-        onChange={(e) => setDraft(e.target.value)}
+        aria-label={t("projectKnowledge.memoryTitle")}
+        onChange={(e) => setDraft({ value: e.target.value, base })}
         placeholder={t("projectKnowledge.memoryPlaceholder")}
-        rows={12}
-        className="min-h-[240px] w-full resize-y rounded-xl border border-border bg-background/85 p-3 font-mono text-xs leading-relaxed text-foreground outline-none focus:border-primary/60"
+        rows={5}
+        className="min-h-[120px] w-full resize-y rounded-xl border border-border bg-background/85 p-3 text-[13px] leading-relaxed text-foreground outline-none focus:border-primary/60"
       />
-
-      {revText && <p className="font-mono text-[11px] text-muted-foreground">{revText}</p>}
     </div>
   );
 }

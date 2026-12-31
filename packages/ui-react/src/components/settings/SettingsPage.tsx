@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
 import { hasPredictionRuntime, type SettingsSection } from "@solir/stave";
 import { useI18n } from "../../i18n";
+import { sectionAvailable } from "../../lib/settingsSections";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/primitives";
@@ -18,12 +19,14 @@ import {
   P2PSettingsSection,
 } from "./general/SettingsGeneralSections";
 import { CodeNavigationSettings } from "./CodeNavigationSettings";
+import { CoordinationSettings } from "./CoordinationSettings";
 import { SettingsSidebarNav } from "./SettingsSidebarNav";
 
 const SECTION_RENDERERS: Record<SettingsSection, () => ReactNode> = {
   maas: () => <MaasSettingsSection />,
   appearance: () => <AppearanceSettingsSection />,
   navigation: () => <CodeNavigationSettings />,
+  projects: () => <CoordinationSettings />,
   archive: () => <ArchiveSettingsSection />,
   isolation: () => <IsolationSettingsSection />,
   audit: () => <AuditTelemetrySettingsSection />,
@@ -52,7 +55,7 @@ export function SettingsPage() {
   const predictions = useSlice(hasPredictionRuntime);
   const desktop = useSlice((s) => s.capabilities.supportsLocalPty);
   const section = useSlice((s) => {
-    if (!desktop && s.settingsSection === "navigation") return "appearance";
+    if (!sectionAvailable(s.settingsSection, desktop)) return "appearance";
     return s.settingsSection;
   });
   const activeProjectId = useSlice((s) => s.activeProjectId);

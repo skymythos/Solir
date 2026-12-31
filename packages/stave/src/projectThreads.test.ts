@@ -35,8 +35,9 @@ import {
   toBinary,
 } from "@solir/protocol";
 import { DELTA_REDUCERS } from "./controllers/syncReducers";
-import { restoreRuns } from "./controllers/syncTurnReducers";
+import { restoreRuns } from "./clef/runProjection";
 import { createObjectGraph } from "./index";
+import { projectSettings } from "./testSupport/projectSettings";
 
 function createProjectThreadsTestEnv() {
   const listeners = new Set<(frame: ArrayBuffer) => void>();
@@ -185,6 +186,8 @@ function createProjectThreadsTestEnv() {
       );
       return;
     }
+    if (op === ClefOp.COORDINATION_SETTINGS)
+      return replyOk(reqId, projectSettings("proj-1", "policy-1"));
     if (op === ClefOp.PROJECT_CONFIG_GET) {
       const cfg = create(ProjectConfigResponseSchema, {
         projectId: "proj-1",
@@ -417,11 +420,17 @@ describe("Project Main Chat & Multi-Thread Worktree Lifecycle", () => {
 
   it("binds the displayed project check to a single coordinator submission", async () => {
     const env = createProjectThreadsTestEnv();
-    const graph = createObjectGraph({ native: env.native, capabilities: env.capabilities });
+    const graph = createObjectGraph({
+      native: env.native,
+      capabilities: { ...env.capabilities, supportsLocalPty: true },
+    });
     const { dispatch } = graph.dispatcher;
     await dispatch({ kind: "session.bootstrap" });
     await dispatch({ kind: "session.select", sessionId: "sess-main-1" });
+    await dispatch({ kind: "project.coordinationRefresh", projectId: "proj-1" });
     await dispatch({ kind: "composer.setMode", mode: "coordinate" });
+    expect(graph.getState().composerMode).toBe("coordinate");
+    await dispatch({ kind: "projectConfig.get", projectId: "proj-1" });
     const script = graph.getState().projectConfig?.namedScripts[0];
     expect(script?.command).toBe("make test");
     await dispatch({
@@ -431,11 +440,13 @@ describe("Project Main Chat & Multi-Thread Worktree Lifecycle", () => {
       cli: "claude",
       idempotencyKey: "wave",
       verifyScriptSha256: script?.contentSha256,
+      coordinationRevision: "policy-1",
     });
     const req = env.requests.find((r) => r.op === ClefOp.SESSION_SEND);
     expect(fromBinary(SendPromptRequestSchema, payloadOf(req))).toMatchObject({
       workspaceMode: "coordinate",
       verifyScriptSha256: "a".repeat(64),
+      coordinationRevision: "policy-1",
     });
     graph.dispose();
   });

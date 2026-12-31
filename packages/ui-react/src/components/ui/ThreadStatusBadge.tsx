@@ -1,31 +1,46 @@
 import { turnStatus } from "@solir/protocol";
 import type { MessageKey } from "../../i18n";
 import { useI18n } from "../../i18n";
-import { Badge } from "../ui/badge";
+import { Badge } from "./badge";
 import type {
   EnrichedThreadItem,
   KanbanColumnId,
   ThreadFilterCategory,
 } from "../../lib/threadOverviewModel";
 
-const THREAD_STATUS_CONFIG = {
-  waiting_approval: {
-    labelKey: "projectTabs.statusWaitingApproval",
-    className: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  },
-  failed: {
-    labelKey: "projectTabs.statusFailed",
-    className: "border-destructive/40 bg-destructive/10 text-destructive",
-  },
-  stopped: {
-    labelKey: "projectTabs.statusStopped",
-    className: "border-border text-muted-foreground",
-  },
-  interrupted: {
-    labelKey: "projectTabs.statusInterrupted",
-    className: "border-amber-500/40 text-amber-600",
-  },
-} as const;
+const attentionClass = "border-amber-500/40 text-amber-700 dark:text-amber-300";
+const THREAD_STATUS_CONFIG: Readonly<Record<string, { labelKey: MessageKey; className: string }>> =
+  {
+    stopping: { labelKey: "thread.stopping", className: "border-border text-muted-foreground" },
+    inspect: { labelKey: "threads.inspect", className: attentionClass },
+    unknown: { labelKey: "threads.inspect", className: attentionClass },
+    no_changes: {
+      labelKey: "threads.noChanges",
+      className: "border-destructive/40 text-destructive",
+    },
+    review: { labelKey: "threads.needsReview", className: "border-primary/40 text-primary" },
+    verified: {
+      labelKey: "threads.verifiedLocal",
+      className: "border-emerald-500/40 text-emerald-600",
+    },
+    pending: { labelKey: "threads.pending", className: "border-border text-muted-foreground" },
+    waiting_approval: {
+      labelKey: "projectTabs.statusWaitingApproval",
+      className: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+    },
+    failed: {
+      labelKey: "projectTabs.statusFailed",
+      className: "border-destructive/40 bg-destructive/10 text-destructive",
+    },
+    stopped: {
+      labelKey: "projectTabs.statusStopped",
+      className: "border-border text-muted-foreground",
+    },
+    interrupted: {
+      labelKey: "projectTabs.statusInterrupted",
+      className: "border-amber-500/40 text-amber-600",
+    },
+  } as const;
 
 export const COLUMN_META: Readonly<
   Record<
@@ -68,14 +83,6 @@ export const FILTER_LABEL_KEYS: Readonly<Record<ThreadFilterCategory, MessageKey
   archived: "projectOverview.filterArchived",
 };
 
-function getThreadStatusConfig(status: string) {
-  if (status === turnStatus.waitingApproval) return THREAD_STATUS_CONFIG.waiting_approval;
-  if (status === turnStatus.failed) return THREAD_STATUS_CONFIG.failed;
-  if (status === turnStatus.stopped) return THREAD_STATUS_CONFIG.stopped;
-  if (status === turnStatus.interrupted) return THREAD_STATUS_CONFIG.interrupted;
-  return null;
-}
-
 export function ThreadStatusBadge({ status }: { readonly status: string }) {
   const { t } = useI18n();
   if (status === turnStatus.running) {
@@ -86,7 +93,7 @@ export function ThreadStatusBadge({ status }: { readonly status: string }) {
       </Badge>
     );
   }
-  const custom = getThreadStatusConfig(status);
+  const custom = Object.hasOwn(THREAD_STATUS_CONFIG, status) && THREAD_STATUS_CONFIG[status];
   if (custom) {
     return (
       <Badge variant="outline" className={custom.className}>

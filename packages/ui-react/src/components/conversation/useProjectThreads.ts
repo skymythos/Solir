@@ -1,3 +1,4 @@
+import { workerRun, working } from "../portal/workerTasks";
 import { projectThreads, localProjectMain, type ProjectThread } from "@solir/stave";
 import { useMemo } from "react";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
@@ -9,6 +10,10 @@ export function useProjectThreads() {
   const projects = useSlice((s) => s.projects);
   const sessions = useSlice((s) => s.sessions);
   const subagentsBySession = useSlice((s) => s.subagentsBySession);
+  const projectConfig = useSlice((s) => s.projectConfig);
+  const streamingBySession = useSlice((s) => s.streamingBySession);
+  const stopBySession = useSlice((s) => s.stopBySession);
+  const approvalsById = useSlice((s) => s.approvalsById);
   return useMemo(() => {
     if (!main) return [];
     return projectThreads({
@@ -17,8 +22,21 @@ export function useProjectThreads() {
       projects,
       sessions,
       subagentsBySession,
+      projectConfig,
+      streamingBySession,
+      stopBySession,
+      approvalsById,
     });
-  }, [main, projects, sessions, subagentsBySession]);
+  }, [
+    main,
+    projects,
+    sessions,
+    subagentsBySession,
+    projectConfig,
+    streamingBySession,
+    stopBySession,
+    approvalsById,
+  ]);
 }
 
 export function threadListRows(rows: readonly ProjectThread[]) {
@@ -33,6 +51,18 @@ export function useOpenThread() {
   const dispatch = useDispatch();
   const viewKey = useSlice((s) => s.sessionViewKey);
   return (id?: string) => void dispatch({ kind: "project.threads", viewKey, pane: "threads", id });
+}
+
+function liveWorker(row: ProjectThread) {
+  if (row.status === "continued" || !row.activity || !row.child || !working(row.activity))
+    return false;
+  const run = workerRun(row.activity);
+  return Boolean(run && (!row.child.latestRun?.runId || row.child.latestRun.runId === run));
+}
+
+function docked(row: ProjectThread, activeBatches: ReadonlySet<string>) {
+  if (!row.child || row.status === "continued" || row.status === "pending") return false;
+  return activeBatches.has(row.requestRunId);
 }
 
 export function threadAnchors(
@@ -52,7 +82,9 @@ export function threadAnchors(
     const turn = turns.get(node.blockId);
     if (turn) anchors.set(turn, node.blockId);
   }
+  const activeBatches = new Set(rows.filter(liveWorker).map((row) => row.requestRunId));
   for (const row of rows) {
+    if (docked(row, activeBatches)) continue;
     const anchor = anchors.get(row.requestRunId);
     if (!anchor) continue;
     const group = groups.get(anchor) ?? [];

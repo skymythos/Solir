@@ -1,4 +1,5 @@
-import { dagPatch } from "../state/orchestrationState";
+import { dagPatch, dagSnapshotPatch } from "../state/orchestrationState";
+import { isClefRpcError } from "../clef/errors";
 import {
   ClefOp,
   DagDispatchRequestSchema,
@@ -9,7 +10,7 @@ import {
   DagSnapshotSchema,
   DecisionGateSchema,
 } from "@solir/protocol";
-import { mapDagSnapshot, mapDagTask, mapDecisionGate } from "../clef/orchestrationMappers";
+import { mapDagSnapshot, mapDagTask, mapDecisionGate } from "../clef/dagMappers";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { runWithErrorToast, type ControllerContext } from "./types";
 
@@ -31,10 +32,8 @@ export async function handleDagRefresh(ctx: ControllerContext, projectId: string
         resSchema: DagSnapshotSchema,
       })
     );
-    const resolvedId = snap.projectId || projectId;
-    ctx.store.setState((s) => ({
-      dagByProjectId: { ...s.dagByProjectId, [resolvedId]: snap },
-    }));
+    if (snap.projectId !== projectId) return;
+    ctx.store.setState((s) => dagSnapshotPatch(s, snap));
   });
 }
 
@@ -71,11 +70,28 @@ async function handleDagDispatch(
   });
 }
 
+async function commitGate(
+  ctx: ControllerContext,
+  projectId: string,
+  fallback: string,
+  action: () => Promise<void>
+) {
+  await runWithErrorToast(ctx, fallback, async () => {
+    try {
+      await action();
+    } catch (err) {
+      if (isClefRpcError(err) && err.reason === "DECISION_GATE_CONFLICT")
+        await handleDagRefresh(ctx, projectId);
+      throw err;
+    }
+  });
+}
+
 async function handleGateCreate(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"orchestration.gateCreate">
 ): Promise<void> {
-  await runWithErrorToast(ctx, "Failed to create decision gate", async () => {
+  await commitGate(ctx, intent.projectId, "Failed to create decision gate", async () => {
     const gate = mapDecisionGate(
       await ctx.clef.call({
         op: ClefOp.ORCHESTRATION_GATE_CREATE,
@@ -98,7 +114,7 @@ async function handleGateResolve(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"orchestration.gateResolve">
 ): Promise<void> {
-  await runWithErrorToast(ctx, "Failed to resolve decision gate", async () => {
+  await commitGate(ctx, intent.projectId, "Failed to resolve decision gate", async () => {
     const gate = mapDecisionGate(
       await ctx.clef.call({
         op: ClefOp.ORCHESTRATION_GATE_RESOLVE,
@@ -113,7 +129,7 @@ async function handleGateResolve(
       })
     );
     ctx.store.setState(dagPatch(intent.projectId, { gate }));
-    if (intent.approved) {
+    if (gate.approved) {
       ctx.showToast("Decision gate approved");
       return;
     }

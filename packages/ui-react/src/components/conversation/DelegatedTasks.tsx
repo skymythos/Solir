@@ -1,11 +1,14 @@
-import { TaskMeter, rank } from "./TaskMeter";
+import { withDecisions, workerRun } from "../portal/workerTasks";
+import { openTurn } from "../../lib/turnTab";
+import { receiptWorkspace } from "../WorkspaceReceipt";
+import { TaskMeter, rank, compactCells } from "./TaskMeter";
 import { useState, useSyncExternalStore, useCallback } from "react";
 import {
-  AlertTriangle,
+  ShieldCheck,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  ListChecks,
+  Workflow,
   CircleX,
   Loader2,
 } from "lucide-react";
@@ -14,7 +17,6 @@ import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { useDispatch, useSlice, useStaveGraph } from "../../primitives/StaveContext";
 import { CliBrandIcon, resolveCliDisplayName } from "../CliBrandIcon";
-import { permissionLabels } from "../AgentPermissions";
 
 import { SUBAGENT_STATUS_META } from "./SubagentInspectorSections";
 
@@ -30,7 +32,15 @@ function TaskResult({
   const graph = useStaveGraph();
   const sessionId = item.childSessionId;
   async function inspect() {
-    if (graph.getState().activeSessionId !== item.parentSessionId) return;
+    const state = graph.getState();
+    if (state.activeSessionId !== item.parentSessionId) return;
+    const child = state.sessions.find((row) => row.id === sessionId);
+    if (!child || child.parentSessionId !== item.parentSessionId) return;
+    if (child.workspaceId) {
+      const id = workerRun(item);
+      if (!id || id !== child.latestRun?.runId || !receiptWorkspace(state, child)) return;
+      return openTurn(dispatch, t, { sessionId, id });
+    }
     await dispatch({ kind: "session.select", sessionId });
     if (graph.getState().activeSessionId !== sessionId) return;
     await dispatch({ kind: "ui.setWorkbenchTab", tab: "diff" });
@@ -41,7 +51,7 @@ function TaskResult({
         type="button"
         data-testid={"diff-" + item.id}
         onClick={() => void inspect()}
-        className="flex w-24 cursor-pointer items-center justify-center gap-1.5 rounded-md bg-secondary py-1.5 text-xs hover:bg-foreground/10"
+        className="flex cursor-pointer items-center justify-end gap-1.5 text-xs text-emerald-600 hover:underline dark:text-emerald-400"
       >
         <CheckCircle2 className="size-3.5 text-emerald-600" />
         {t("perm.diff")}
@@ -60,71 +70,54 @@ function TaskState({
   let status = item.status;
   if (waiting) status = "waiting_approval";
   if (status === "pending")
-    return (
-      <div className="w-24 text-center text-xs text-muted-foreground">{t("meter.queued")}</div>
-    );
+    return <div className="text-right text-xs text-muted-foreground">{t("meter.queued")}</div>;
   return (
     <div
       className={cn(
-        "flex w-24 items-center justify-center gap-1.5 text-xs",
+        "flex shrink-0 items-center justify-end gap-1.5 text-xs",
         waiting && "text-[var(--warn)]",
+        status === "completed" && "text-emerald-600 dark:text-emerald-400",
         (status === "failed" || status === "interrupted") && "text-rose-400"
       )}
     >
       {status === "running" && <Loader2 className="size-3.5 motion-safe:animate-spin" />}
-      {waiting && <AlertTriangle className="size-3.5" />}
+      {waiting && <ShieldCheck className="size-3.5" />}
+      {status === "completed" && <CheckCircle2 className="size-3.5" />}
       {t(SUBAGENT_STATUS_META[status].labelKey)}
     </div>
   );
 }
 
 function TaskRow({ item }: { readonly item: SubagentActivityItem }) {
-  const { t } = useI18n();
   const dispatch = useDispatch();
   const sessionId = item.childSessionId;
   const waiting = item.status === "waiting_approval";
-  const fileList = item.changedFiles?.join(", ");
-  const summary = fileList || item.summary;
+  const label = item.role || item.summary;
   return (
-    <div className="border-b border-border/60 last:border-b-0">
-      <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[13px]">
-        <button
-          className="flex w-44 cursor-pointer items-center gap-2.5 text-left"
-          type="button"
-          onClick={() => void dispatch({ kind: "session.select", sessionId })}
-        >
+    <div
+      data-testid={"delegated-task-" + item.id}
+      className="flex min-h-[34px] items-center gap-3 text-[13px]"
+    >
+      <button
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+        type="button"
+        onClick={() => void dispatch({ kind: "session.select", sessionId })}
+      >
+        <span className="flex w-2/5 max-w-[148px] items-center gap-2">
           <CliBrandIcon cliId={item.toolId} className="size-4 shrink-0" />
-          <span className="grid min-w-0 gap-0.5">
-            <span className="truncate font-medium hover:underline">{item.role}</span>
-            <span className="text-xs text-muted-foreground">
-              {resolveCliDisplayName(item.toolId)}
-            </span>
-          </span>
-        </button>
-        <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className={cn("truncate text-xs", fileList && "font-mono")} title={summary}>
-            {summary}
+          <span className="truncate font-medium hover:underline">
+            {resolveCliDisplayName(item.toolId)}
           </span>
         </span>
-        {item.permission && (
-          <span className="text-xs text-muted-foreground">
-            {t(permissionLabels[item.permission])}
-          </span>
-        )}
-        {waiting && (
-          <button
-            className="cursor-pointer hover:underline"
-            type="button"
-            onClick={() => void dispatch({ kind: "session.select", sessionId })}
-          >
-            <TaskResult item={item} waiting />
-          </button>
-        )}
-        {!waiting && <TaskResult item={item} waiting={false} />}
-      </div>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground" title={label}>
+          {label}
+        </span>
+      </button>
+      <TaskResult item={item} waiting={waiting} />
     </div>
   );
 }
+
 function useCompletionNotice(
   tasks: readonly SubagentActivityItem[],
   finished: boolean,
@@ -193,63 +186,81 @@ function TaskSummary({ tasks }: { readonly tasks: readonly SubagentActivityItem[
     );
   return <span>{t("meter.queueCount", { count: total("pending") })}</span>;
 }
-export function DelegatedTasks({ tasks }: { readonly tasks: readonly SubagentActivityItem[] }) {
+
+const maxAgentIcons = 3;
+
+function AgentIcons({ items }: { readonly items: readonly SubagentActivityItem[] }) {
+  const agents = [...new Set(items.map((item) => item.toolId))].slice(0, maxAgentIcons);
+  return (
+    <span aria-hidden className="ml-auto hidden shrink-0 items-center gap-2 pl-2 @[340px]:flex">
+      {agents.map((id) => (
+        <CliBrandIcon key={id} cliId={id} className="size-4" />
+      ))}
+    </span>
+  );
+}
+
+function TaskCount({ count }: { readonly count: number }) {
   const { t } = useI18n();
+  if (count === 1) return t("meter.single");
+  return t("meter.group", { count });
+}
+
+export function DelegatedTasks({ tasks }: { readonly tasks: readonly SubagentActivityItem[] }) {
   const [open, setOpen] = useState(false);
   const approvals = useSlice((s) => s.approvalsById);
-  const sessions = new Set(
-    Object.values(approvals)
-      .filter((a) => a.status === "pending")
-      .map((a) => a.sessionId)
-  );
-  const items = tasks.map((task): SubagentActivityItem => {
-    if (sessions.has(task.childSessionId)) return { ...task, status: "waiting_approval" };
-    return task;
-  });
+  const projectId = useSlice((s) => s.activeProjectId);
+  const items = withDecisions(tasks, Object.values(approvals), projectId);
   const finished = items.filter((a) => a.status === "completed").length;
   const hidden = useCompletionNotice(items, finished === items.length, open);
   if (hidden) return null;
+  const compact = items.length <= compactCells;
+  let rows = items;
+  if (!compact) rows = items.toSorted((a, b) => rank[a.status] - rank[b.status]);
   return (
-    <div className="solir-thread-column shrink-0 pb-2">
+    <div className="solir-thread-column @container shrink-0 pb-2">
       <section
         data-testid="delegated-tasks"
-        className="@container rounded-2xl border border-border/75 bg-card/75"
-      >
-        {open && (
-          <div className="max-h-[min(33vh,270px)] overflow-y-auto overscroll-contain border-b border-border/80 px-3.5">
-            {items
-              .toSorted((a, b) => rank[a.status] - rank[b.status])
-              .map((item) => (
-                <TaskRow key={item.id} item={item} />
-              ))}
-          </div>
+        className={cn(
+          "mx-auto border border-border/75 bg-card",
+          open && "rounded-2xl",
+          !open && "w-fit max-w-full rounded-full"
         )}
+      >
         <button
           type="button"
-          aria-expanded={open}
+          data-testid="worker-dock-toggle"
           onKeyDown={(event) => {
             if (event.key === "Escape") setOpen(false);
           }}
+          aria-expanded={open}
           onClick={() => setOpen((prev) => !prev)}
-          className="grid min-h-11 w-full cursor-pointer grid-cols-[auto_1fr_16px] items-center gap-x-3 gap-y-2 rounded-2xl px-3.5 py-2 text-xs tabular-nums hover:bg-foreground/[0.03] @[530px]:grid-cols-[128px_minmax(0,1fr)_144px_16px]"
+          className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-2xl px-4 py-2 text-xs tabular-nums hover:bg-foreground/[0.03]"
         >
-          <span className="flex shrink-0 items-center gap-2">
-            <ListChecks className="size-4 text-muted-foreground" />
-            <span className="text-[13px] font-medium">{t("meter.tasks")}</span>
-            <span className="font-medium">
-              {finished}
-              <span className="text-muted-foreground"> / {items.length}</span>
-            </span>
+          <Workflow className="size-4 shrink-0 rotate-90 text-muted-foreground" />
+          <span className="shrink-0 text-[13px] font-medium">
+            <TaskCount count={items.length} />
           </span>
-          <span className="col-span-full row-start-2 flex justify-center @[530px]:col-span-1 @[530px]:row-start-auto">
+          <span className={cn("ml-1 flex min-w-0", compact && "w-20", !compact && "w-40")}>
             <TaskMeter tasks={items} />
           </span>
-          <span className="flex justify-end">
+          <span className="shrink-0 text-muted-foreground">
+            {finished} / {items.length}
+          </span>
+          <span className="sr-only">
             <TaskSummary tasks={items} />
           </span>
+          <AgentIcons items={items} />
           {open && <ChevronDown className="size-4 shrink-0 text-muted-foreground" />}
           {!open && <ChevronUp className="size-4 shrink-0 text-muted-foreground" />}
         </button>
+        {open && (
+          <div className="max-h-[min(23dvh,240px)] overflow-y-auto overscroll-contain border-t border-border/80 px-4 py-1.5">
+            {rows.map((item) => (
+              <TaskRow key={item.id} item={item} />
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

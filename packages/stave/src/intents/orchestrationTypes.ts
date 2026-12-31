@@ -6,6 +6,7 @@ import type {
   TrustEntryKindName,
   TurnForkWorktreeMode,
 } from "@solir/protocol";
+import type { AgentPermissionChange } from "../types/agentPermission";
 import type { JsonObject } from "../types/json";
 import type {
   OrchestrationReviewAppIntent,
@@ -98,14 +99,7 @@ export type OrchestrationAppIntent =
       readonly limit?: number;
       readonly sessionId?: string;
     } & JsonObject)
-  | ({
-      readonly kind: "governance.setAgentPermission";
-      readonly toolId: string;
-      readonly sessionId?: string;
-      readonly mode: "auto" | "ask" | "full" | "inherit";
-      readonly confirmFull: boolean;
-      readonly revision: number;
-    } & JsonObject)
+  | ({ readonly kind: "governance.setAgentPermission" } & AgentPermissionChange & JsonObject)
   | ({
       readonly kind: "governance.setGuardianPolicy";
       readonly enabled: boolean;

@@ -165,6 +165,7 @@ export function createInitialState(capabilities: Capabilities): StaveState {
     workbenchTab: null,
     spotlightOpen: false,
     newProjectDialogOpen: false,
+    projectDraftRevision: 0,
     newProjectName: "",
     newProjectDir: "",
     newProjectDirs: [],

@@ -68,7 +68,7 @@ export type FileClose = {
   readonly viewKey: string;
 };
 
-export type WorkspaceMode = "read" | "write" | "discuss" | "coordinate" | "propose";
+export type WorkspaceMode = "read" | "write" | "discuss" | "coordinate" | "propose" | "workspace";
 
 export interface ComposerReview {
   readonly id: string;

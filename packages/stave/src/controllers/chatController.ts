@@ -3,6 +3,10 @@ import { assertInv08StateSafety } from "../state/causalEnvelope";
 import { toggleSessionBookmark } from "../state/sessionBookmarks";
 import { upsertSessionBlockDescriptor } from "../state/blockDescriptors";
 import { isClefRpcError } from "../clef/errors";
+import { automaticRevision, projectModePending } from "../types/projectExecution";
+import { agentWorkspace, isPermissionRuntime } from "../types/agentPermission";
+import { localProjectMain } from "../types/threadPanel";
+import { refreshCoordinationSettings } from "../clef/coordinationSettings";
 import { sendWithReceipt, rollbackRejected } from "./sendReceipt";
 import { inspectSend, validateReview } from "./sendReview";
 import { uploadForSend } from "./composerController";
@@ -54,10 +58,24 @@ function needsDispatch(initial: State, intent: Send, use: boolean, confirm?: Con
   return !initial.composerReview;
 }
 
+function checkProjectMode(ctx: ControllerContext, state: State, intent: Send) {
+  if (
+    state.composerMode === "workspace" &&
+    (!agentWorkspace(state) || !isPermissionRuntime(intent.cli))
+  )
+    throw new Error(ctx.i18n.t("web:thread.draftChanged"));
+  if (!localProjectMain(state)) return;
+  if (state.composerMode !== "coordinate" && !intent.coordinationRevision) return;
+  if (projectModePending(state)) throw new Error(ctx.i18n.t("web:coordination.waiting"));
+  if (!intent.coordinationRevision || intent.coordinationRevision !== automaticRevision(state))
+    throw new Error(ctx.i18n.t("web:coordination.changed"));
+}
+
 async function handleChatSend(ctx: ControllerContext, intent: Send, confirmation?: Confirmation) {
   const initial = ctx.store.getState();
   const { request, useComposer } = buildSendRequest(initial, intent);
   if (!needsDispatch(initial, intent, useComposer, confirmation)) return;
+  if (useComposer) checkProjectMode(ctx, initial, intent);
   assertTargetModel(ctx, intent.sessionId, request, useComposer);
   let draftKey = initial.sessionViewKey;
   if (useComposer)
@@ -139,6 +157,7 @@ async function submitSend(
       ...request,
       expectedRevision: initial.sessions.find((s) => s.id === sessionId)?.revision,
       verifyScriptSha256: intent.verifyScriptSha256,
+      coordinationRevision: intent.coordinationRevision,
       ...workspaceOptions(initial, useComposer, confirmation),
     });
     if (useComposer) clearSentDraft(ctx.store, initial, draftKey);
@@ -160,6 +179,11 @@ async function reviewChangedReceiver(
   draftKey: string,
   error: unknown
 ) {
+  if (isClefRpcError(error) && error.reason === "COORDINATION_REVISION_CHANGED") {
+    const project = submission.initial.activeProjectId;
+    if (project) await refreshCoordinationSettings(ctx, project);
+    throw new Error(ctx.i18n.t("web:coordination.changed"));
+  }
   if (!submission.useComposer || !isClefRpcError(error) || error.reason !== "HANDOFF_REQUIRED")
     throw error;
   const composerReview = await inspectSend(ctx, submission.initial, submission.intent, true);

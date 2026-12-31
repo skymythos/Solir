@@ -146,7 +146,7 @@ function endpoints() {
   };
   return handlers;
 }
-export async function setup(overrides: ReturnType<typeof endpoints> = {}) {
+export async function setup(overrides: ReturnType<typeof endpoints> = {}, desktop = false) {
   const handlers = { ...endpoints(), ...overrides };
   const sent: RpcRequest[] = [];
   const listeners = new Set<(bytes: ArrayBuffer) => void>();
@@ -170,6 +170,7 @@ export async function setup(overrides: ReturnType<typeof endpoints> = {}) {
       return () => listeners.delete(cb);
     },
   });
+  if (desktop) host.capabilities = { ...host.capabilities, supportsLocalPty: true };
   const graph = createObjectGraph(host);
   const dispatch = graph.dispatcher.dispatch;
   const requests = (op: ClefOp) => sent.filter((r) => r.op === op);

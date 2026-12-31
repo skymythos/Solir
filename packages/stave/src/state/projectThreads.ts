@@ -1,75 +1,53 @@
-import { turnStatus, type SessionSummary, type SubagentActivityItem } from "@solir/protocol";
+import type { SessionSummary, SubagentActivityItem } from "@solir/protocol";
 import {
-  localProjectMain,
-  isLocalSession,
-  type ProjectThreadView,
-  type ThreadChoice,
-  type ProjectLocation,
-} from "../types/threadPanel";
+  activityRun,
+  canReturnDelivery,
+  projectDelivery,
+  projectEvidence,
+  type ProjectEvidence,
+  type ThreadDeliveryState,
+} from "../types/threadDelivery";
+import { localProjectMain, isLocalSession, type ProjectLocation } from "../types/threadPanel";
+import type { ProjectThread } from "../types/threadAssignment";
 import type { StaveState } from "./types";
 
-export const projectBatchSize = 2;
-export const threadNoteLimit = 4096;
-export interface ProjectThread {
-  readonly id: string;
-  readonly title: string;
-  readonly requestRunId: string;
-  readonly activity?: SubagentActivityItem;
-  readonly suggestion?: SubagentActivityItem;
-  readonly child?: SessionSummary;
-  readonly status: SubagentActivityItem["status"] | "unavailable" | "idle" | "continued";
-}
-
-const runStatus: Readonly<Record<string, ProjectThread["status"]>> = {
-  [turnStatus.done]: "completed",
-  [turnStatus.failed]: "failed",
-  [turnStatus.waitingApproval]: "waiting_approval",
-  [turnStatus.unknown]: "interrupted",
-  [turnStatus.interrupted]: "interrupted",
-  [turnStatus.stopped]: "interrupted",
-};
-
-function threadStatus(
-  child: SessionSummary | undefined,
-  activity?: SubagentActivityItem
-): ProjectThread["status"] {
-  if (!child && activity?.childSessionId) return "unavailable";
-  if (!child) return activity?.status ?? "idle";
-  return childStatus(child, activity);
-}
-
-function childStatus(
-  child: SessionSummary,
-  activity?: SubagentActivityItem
-): ProjectThread["status"] {
-  if (child.pendingApproval) return "waiting_approval";
-  const status = child.latestRun?.status;
-  if (status) return runStatus[status] ?? "running";
-  return activity?.status ?? "idle";
-}
-
-function threadRow(child: SessionSummary, activity?: SubagentActivityItem): ProjectThread {
+function threadRow(child: SessionSummary, context: ProjectEvidence): ProjectThread {
+  const activity = context.activities.get(child.id);
   return {
-    id: activity?.id ?? child.id,
+    id: child.id,
     title: activity?.role || child.title,
     requestRunId: activity?.runId ?? "",
     child,
     activity,
-    status: threadStatus(child, activity),
+    status: projectDelivery(child, context),
   };
 }
 
-function suggestionRow(
-  main: SessionSummary,
+function continued(
   task: SubagentActivityItem,
-  child: SessionSummary | undefined,
+  child: SessionSummary,
   activity: SubagentActivityItem
+) {
+  const original = task.proposal?.childRunId;
+  if (!original) return false;
+  const run = activityRun(activity);
+  if (run && original !== run) return true;
+  return (
+    !!child.latestRun?.runId && original !== child.latestRun.runId && activity.status !== "running"
+  );
+}
+
+function suggestionRow(
+  context: ProjectEvidence,
+  task: SubagentActivityItem,
+  child: SessionSummary | undefined
 ): ProjectThread | undefined {
   const proposal = task.proposal;
-  if (!proposal || task.parentSessionId !== main.id) return;
-  let status = threadStatus(child, activity);
-  if (status === "pending" && proposal.epoch !== main.epoch) status = "unavailable";
-  if (child && activity !== task && proposal.childRunId && activity.runId !== proposal.childRunId) {
+  if (!proposal || task.parentSessionId !== context.main.id) return;
+  let activity = context.activities.get(task.childSessionId) ?? task;
+  let status = suggestionStatus(task, context.main, child);
+  if (child) status = projectDelivery(child, context);
+  if (child && continued(task, child, activity)) {
     status = "continued";
     activity = task;
   }
@@ -84,10 +62,20 @@ function suggestionRow(
   };
 }
 
+function suggestionStatus(
+  task: SubagentActivityItem,
+  main: SessionSummary,
+  child?: SessionSummary
+): ProjectThread["status"] {
+  if (task.childSessionId && !child) return "unavailable";
+  if (task.status === "pending" && task.proposal?.epoch !== main.epoch) return "unavailable";
+  return task.status;
+}
+
 const emptyActivities: readonly SubagentActivityItem[] = [];
 
 export function projectThreads(
-  state: ProjectLocation & Pick<StaveState, "subagentsBySession">
+  state: ProjectLocation & ThreadDeliveryState & Pick<StaveState, "subagentsBySession">
 ): ProjectThread[] {
   const main = localProjectMain(state);
   if (!main) return [];
@@ -100,22 +88,18 @@ export function projectThreads(
       !s.sideChat
   );
   const index = new Map(children.map((s) => [s.id, s]));
-  const linked = new Map(
-    tasks
-      .filter((task) => task.runId && task.childSessionId && !task.proposal)
-      .map((task) => [task.childSessionId, task])
-  );
+  const context = projectEvidence(main, state);
   const rows: ProjectThread[] = [];
   const assigned = new Set<string>();
   for (const task of tasks) {
     const child = index.get(task.childSessionId);
-    const row = suggestionRow(main, task, child, linked.get(task.childSessionId) ?? task);
+    const row = suggestionRow(context, task, child);
     if (!row) continue;
     rows.push(row);
     if (row.status !== "continued") assigned.add(task.childSessionId);
   }
   for (const child of children) {
-    if (!assigned.has(child.id)) rows.push(threadRow(child, linked.get(child.id)));
+    if (!assigned.has(child.id)) rows.push(threadRow(child, context));
   }
   return rows;
 }
@@ -125,8 +109,8 @@ export function threadResult(
   row: ProjectThread
 ) {
   const child = row.child;
-  if (!child || row.status !== "completed" || state.streamingBySession[child.id]) return "";
-  const runId = child.latestRun?.runId;
+  if (!child || !canReturnDelivery(row.status) || state.streamingBySession[child.id]) return "";
+  const runId = child.latestRun?.runId || activityRun(row.activity);
   const blocks = state.blockDescriptorsBySession[child.id] ?? [];
   const answer = blocks.findLast(
     (entry) =>
@@ -143,31 +127,4 @@ export function threadResult(
 function fallbackReport(row: ProjectThread, runId?: string) {
   if (runId) return "";
   return row.activity?.output?.trim() ?? "";
-}
-
-export function currentAssignment(rows: readonly ProjectThread[], id: string) {
-  const row = rows.find((r) => r.id === id);
-  if (row?.status !== "continued" || !row.child) return row;
-  return rows.find((r) => r.child?.id === row.child?.id && r.status !== "continued");
-}
-
-export function compatibleAssignments(rows: readonly ProjectThread[]) {
-  if (!rows.length || rows.length > projectBatchSize) return false;
-  if (new Set(rows.map((row) => row.requestRunId)).size !== 1) return false;
-  const targets = rows.map((row) => row.suggestion?.proposal?.targetSessionId).filter(Boolean);
-  return new Set(targets).size === targets.length;
-}
-
-export function readyToStart(row: ProjectThread) {
-  const task = row.suggestion;
-  return row.status === "pending" && !!task?.runId && task.runId === row.requestRunId;
-}
-
-export function threadChoice(view: ProjectThreadView, task: SubagentActivityItem): ThreadChoice {
-  const override = view.choices[task.id];
-  if (override) return override;
-  const defaults = view.defaults;
-  if (!task.proposal?.targetSessionId && defaults && defaults.toolId === task.toolId)
-    return { model: defaults.model, effort: defaults.effort, note: "" };
-  return { model: task.model, effort: task.proposal?.effort ?? "", note: "" };
 }

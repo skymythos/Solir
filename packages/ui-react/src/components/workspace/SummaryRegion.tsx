@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
+import { ProjectArtifactsPanel } from "./ProjectArtifactsPanel";
 import { ProjectThreadPanel } from "../conversation/ProjectThreadPanel";
 import { SessionOverviewCard } from "./SessionOverviewCard";
 import { localProjectMain, PANEL_LIMITS } from "@solir/stave";
@@ -46,9 +47,15 @@ function SummaryBody({
   readonly compact?: boolean;
 }) {
   const main = useSlice(localProjectMain);
-  if (!main) return <SessionOverviewCard onNavigate={onNavigate} compact={compact} />;
+  const project = useSlice((s) => s.projects.find((item) => item.id === s.activeProjectId));
+  if (!main || !project) return <SessionOverviewCard onNavigate={onNavigate} compact={compact} />;
   return (
-    <ProjectThreadPanel onNavigate={onNavigate} compact={compact}>
+    <ProjectThreadPanel
+      key={project.id}
+      onNavigate={onNavigate}
+      compact={compact}
+      artifacts={<ProjectArtifactsPanel compact project={project} />}
+    >
       <SessionOverviewCard onNavigate={onNavigate} embedded />
     </ProjectThreadPanel>
   );

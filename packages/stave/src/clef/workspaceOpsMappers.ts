@@ -153,6 +153,8 @@ export function mapProjectConfigResponse(pb: ProjectConfigResponse): ProjectConf
     projectId: pb.projectId,
     configPath: pb.configPath,
     found: pb.found,
+    verificationRunId: pb.verificationRunId,
+    verifiedCommit: pb.verifiedCommit,
     setupScripts: pb.setupScripts.map((entry) => mapProjectConfigScript(entry, "setup")),
     archiveScripts: pb.archiveScripts.map((entry) => mapProjectConfigScript(entry, "archive")),
     namedScripts: pb.namedScripts.map((entry) => mapProjectConfigScript(entry, "scripts")),

@@ -1,19 +1,25 @@
 import type { StaveState } from "./types";
-function isRemote(value?: { executionEnv?: string; sshHostId?: string }) {
-  return Boolean(value?.sshHostId || (value?.executionEnv && value.executionEnv !== "local"));
-}
+import { isLocalSession, projectWorkspaceRoot } from "../types/threadPanel";
 
-function localProject(state: StaveState, sessionId: string) {
-  const project = state.projects.find((p) => p.id === state.activeProjectId);
-  return (
-    !!project && !isRemote(project) && !project.archived && project.mainSessionId !== sessionId
-  );
+function toolOwner(state: StaveState) {
+  const session = state.sessions.find((s) => s.id === state.activeSessionId);
+  if (session?.workspaceId && !session.parentSessionId) return projectWorkspaceRoot(state, session);
+  return session;
 }
 
 export function toolSession(state: StaveState) {
-  const current = state.sessions.find((s) => s.id === state.activeSessionId);
-  if (!current?.baselineRevision || !current.branch || !toolWorkspace(state)) return "";
-  if (!isRemote(current) && localProject(state, current.id)) return current.id;
+  const project = state.projects.find((p) => p.id === state.activeProjectId);
+  if (!project || !isLocalSession(project)) return "";
+  const owner = toolOwner(state);
+  if (!owner?.baselineRevision || !owner.branch || !owner.worktreePath || !isLocalSession(owner))
+    return "";
+  if (owner.projectId !== project.id || owner.id === project.mainSessionId) return "";
+  return owner.id;
+}
+
+export function terminalOwner(state: StaveState) {
+  const owner = toolSession(state);
+  if (owner === state.activeSessionId) return owner;
   return "";
 }
 

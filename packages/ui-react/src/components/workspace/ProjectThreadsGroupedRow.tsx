@@ -3,7 +3,7 @@ import { ArrowUpRight, GitBranch, MessageSquare, ShieldAlert } from "lucide-reac
 import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
-import { ThreadDiffSummaryPill, ThreadStatusBadge } from "./ThreadStatusBadge";
+import { ThreadDiffSummaryPill, ThreadStatusBadge } from "../ui/ThreadStatusBadge";
 import {
   formatCompactTime,
   formatThreadRuntimeBadge,

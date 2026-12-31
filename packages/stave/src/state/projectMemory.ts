@@ -27,3 +27,22 @@ export function memoryPatch(projectId: string, result: MemoryResult) {
     },
   });
 }
+
+export const EMPTY_ARTIFACT_SELECTION = {
+  artifactRequest: undefined,
+  selectedArtifactPath: null,
+  selectedArtifactContent: null,
+  selectedArtifactMediaType: null,
+  selectedArtifactTruncated: false,
+  selectedArtifactLoading: false,
+  selectedArtifactError: null,
+} as const;
+
+export function retainProjectArtifact(next: StaveState): StaveState {
+  if (
+    next.selectedArtifactPath === null ||
+    next.artifactRequest?.projectId === next.activeProjectId
+  )
+    return next;
+  return { ...next, ...EMPTY_ARTIFACT_SELECTION };
+}

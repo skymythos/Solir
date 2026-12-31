@@ -11,6 +11,10 @@ export function useSessionOverview() {
   const composerMountedMcps = useSlice((s) => s.composerMountedMcps);
   const mcpServers = useSlice((s) => s.mcpServers);
   const threadsBySession = useSlice((s) => s.threadsBySession);
+  const stopBySession = useSlice((s) => s.stopBySession);
+  const subagentsBySession = useSlice((s) => s.subagentsBySession);
+  const projectConfig = useSlice((s) => s.projectConfig);
+  const approvalsById = useSlice((s) => s.approvalsById);
   return deriveSessionOverview({
     activeSessionId,
     activeProjectId,
@@ -21,5 +25,9 @@ export function useSessionOverview() {
     composerMountedMcps,
     mcpServers,
     threadsBySession,
+    stopBySession,
+    subagentsBySession,
+    projectConfig,
+    approvalsById,
   });
 }

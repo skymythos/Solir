@@ -6,6 +6,8 @@ import {
   FRAME_KIND,
   fromBinary,
   ProjectMemoryResponseSchema,
+  ProjectSchema,
+  ReadProjectArtifactResponseSchema,
   RpcResponseSchema,
   SetProjectMemoryRequestSchema,
   toBinary,
@@ -99,4 +101,92 @@ it("preserves external field errors and update-only reconsent", () => {
   expect(
     parseIntentAtBoundary({ kind: "plugins.update", ...fields, reconsentApproved: true })
   ).toMatchObject({ ok: true, intent: { kind: "plugins.update", reconsentApproved: true } });
+});
+
+function artifactResult(content: string) {
+  return toBinary(
+    ReadProjectArtifactResponseSchema,
+    create(ReadProjectArtifactResponseSchema, { content })
+  );
+}
+
+it("does not let a previous preview replace a reopened artifact with the same path", async () => {
+  const { dispatch, state, paused, requests, reply } = await setup();
+  paused.add(ClefOp.PROJECT_ARTIFACT_READ);
+  const read = (projectId: string) =>
+    dispatch({ kind: "project.readArtifact", projectId, path: "report.md" });
+  await read("unrelated");
+  const first = read("project");
+  await dispatch({ kind: "project.clearSelectedArtifact" });
+  expect(state()).toMatchObject({ selectedArtifactPath: null, selectedArtifactLoading: false });
+  const second = read("project");
+  const reads = requests(ClefOp.PROJECT_ARTIFACT_READ);
+  expect(reads).toHaveLength(2);
+  reply(reads[1]!.reqId, artifactResult("new"));
+  await second;
+  reply(reads[0]!.reqId, artifactResult("old"));
+  await first;
+  expect(state().selectedArtifactContent).toBe("new");
+  expect(state().selectedArtifactLoading).toBe(false);
+});
+
+it("requires an explicit private workspace without any supplied roots", () => {
+  const request = {
+    kind: "project.create",
+    name: "Safari",
+    dir: "",
+    managedWorkspace: true,
+    initialGoal: " Ask first ",
+    coordinatorCli: "claude",
+  } as const;
+  expect(parseIntentAtBoundary(request)).toMatchObject({
+    ok: true,
+    intent: { initialGoal: "Ask first" },
+  });
+  expect(parseIntentAtBoundary({ ...request, dir: "/repo" })).toEqual({ ok: false });
+  expect(parseIntentAtBoundary({ ...request, dirs: ["/repo"] })).toEqual({ ok: false });
+  expect(parseIntentAtBoundary({ ...request, managedWorkspace: false })).toEqual({ ok: false });
+});
+
+it("requires an absent revision on the first save", async () => {
+  const { dispatch, requests } = await setup({
+    [ClefOp.PROJECT_MEMORY_SET]: () => snapshot("confirmed", "one"),
+  });
+  await dispatch({ kind: "project.saveMemory", projectId: "project", content: "confirmed" });
+  const [request] = requests(ClefOp.PROJECT_MEMORY_SET);
+  expect(fromBinary(SetProjectMemoryRequestSchema, request!.payload).expectedRevision).toBe(
+    "absent"
+  );
+});
+
+it("keeps a late successful creation in the list without taking over a reopened dialog", async () => {
+  const { dispatch, state, paused, requests, reply } = await setup();
+  paused.add(ClefOp.PROJECT_CREATE);
+  const dialog = (open: boolean) => dispatch({ kind: "ui.setNewProjectDialog", open });
+  await dialog(true);
+  const pending = dispatch({
+    kind: "project.create",
+    name: "Safari",
+    dir: "",
+    managedWorkspace: true,
+    coordinatorCli: "claude",
+  });
+  await dialog(false);
+  await dialog(true);
+  await dispatch({ kind: "project.setDraft", name: "Checkout" });
+  const [request] = requests(ClefOp.PROJECT_CREATE);
+  reply(
+    request!.reqId,
+    toBinary(
+      ProjectSchema,
+      create(ProjectSchema, { id: "new", name: "Safari", dir: "/private/project" })
+    )
+  );
+  await pending;
+  expect(state().projects.some((p) => p.id === "new")).toBe(true);
+  expect(state()).toMatchObject({
+    newProjectName: "Checkout",
+    newProjectDialogOpen: true,
+    activeProjectId: "project",
+  });
 });

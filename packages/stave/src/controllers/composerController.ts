@@ -6,7 +6,10 @@ import {
   UploadAttachmentRequestSchema,
   UploadAttachmentResponseSchema,
 } from "@solir/protocol";
-import { refreshProjectConfigQuiet } from "./workspaceOpsController";
+import type { StaveState } from "../state/types";
+import { currentCoordination, projectExecutionMode } from "../types/projectExecution";
+import { localProjectMain } from "../types/threadPanel";
+import { sendCoordination } from "../clef/coordinationSettings";
 import type { PendingAttachment } from "../types/composer";
 import { editDraft, updateSessionView, canChangeMode } from "../state/sessionView";
 import type { ParsedIntentRegistry, ParsedIntentByKind } from "../intents/parseTypes";
@@ -42,15 +45,50 @@ function toggleItem(list: readonly string[], item: string): readonly string[] {
   return [...list, clean];
 }
 
+type Mode = ParsedIntentByKind<"composer.setMode">["mode"];
+
+function applySelectedMode(ctx: ControllerContext, state: StaveState, mode: Mode) {
+  const current = ctx.store.getState();
+  if (
+    current.sessionViewKey !== state.sessionViewKey ||
+    current.composerMode !== state.composerMode
+  )
+    return;
+  if (current.coordinationRequest?.status !== "ready" || projectExecutionMode(current) !== mode)
+    return;
+  if (canChangeMode(current, mode)) ctx.store.setState({ composerMode: mode });
+}
+
+async function persistMode(ctx: ControllerContext, mode: "coordinate" | "propose") {
+  const state = ctx.store.getState();
+  const config = currentCoordination(state);
+  const saved = projectExecutionMode(state);
+  if (!config || !saved) {
+    if (mode === "propose") ctx.store.setState({ composerMode: mode });
+    return;
+  }
+  if (state.coordinationRequest?.status !== "ready") return;
+  if (saved === mode) return ctx.store.setState({ composerMode: mode });
+  await sendCoordination(ctx, config.projectId, {
+    kind: "project.coordinationMode",
+    projectId: config.projectId,
+    expectedRevision: config.revision,
+    mode: (mode === "coordinate" && "automatic") || "manual",
+  });
+  applySelectedMode(ctx, state, mode);
+}
+
+function selectMode(ctx: ControllerContext, mode: Mode) {
+  const state = ctx.store.getState();
+  if (!canChangeMode(state, mode)) return;
+  if ((mode === "coordinate" || mode === "propose") && localProjectMain(state))
+    return persistMode(ctx, mode);
+  ctx.store.setState({ composerMode: mode });
+}
+
 export function createComposerHandlers(ctx: ControllerContext): ComposerHandlers {
   return {
-    "composer.setMode": ({ mode }) => {
-      const state = ctx.store.getState();
-      if (!canChangeMode(state, mode)) return;
-      ctx.store.setState({ composerMode: mode });
-      if (mode === "coordinate" && state.activeProjectId)
-        return refreshProjectConfigQuiet(ctx, state.activeProjectId);
-    },
+    "composer.setMode": ({ mode }) => selectMode(ctx, mode),
     "composer.setRole": ({ agentProfileId }) =>
       ctx.store.setState((state) => {
         if (state.composerSending || state.composerReview) return state;

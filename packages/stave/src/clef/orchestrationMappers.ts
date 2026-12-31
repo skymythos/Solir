@@ -1,5 +1,4 @@
 import {
-  DagTaskStatus as PbDagTaskStatus,
   GuardianDecisionKind as PbGuardianDecisionKind,
   PlanStepStatus as PbPlanStepStatus,
   QueueMutationKind as PbQueueMutationKind,
@@ -8,15 +7,6 @@ import {
   TrustEntryStatus as PbTrustEntryStatus,
   type AuditReceipt,
   type AuditReceiptItem,
-  type DagSnapshot,
-  type DagSnapshotSummary,
-  type DagTask,
-  type DagTaskItem,
-  type DagTaskStatusName,
-  type DecisionGate,
-  type DecisionGateItem,
-  type DurableExitProof,
-  type DurableExitProofSummary,
   type GuardianDecisionName,
   type GuardianPolicy,
   type GuardianPolicyState,
@@ -52,15 +42,6 @@ const PLAN_STEP_STATUS_MAP: Readonly<Record<number, PlanStepStatusName>> = {
   [PbPlanStepStatus.IN_PROGRESS]: "in_progress",
   [PbPlanStepStatus.COMPLETED]: "completed",
   [PbPlanStepStatus.BLOCKED]: "blocked",
-};
-
-const DAG_TASK_STATUS_MAP: Readonly<Record<number, DagTaskStatusName>> = {
-  [PbDagTaskStatus.BLOCKED]: "blocked",
-  [PbDagTaskStatus.READY]: "ready",
-  [PbDagTaskStatus.RUNNING]: "running",
-  [PbDagTaskStatus.WAITING_GATE]: "waiting_gate",
-  [PbDagTaskStatus.COMPLETED]: "completed",
-  [PbDagTaskStatus.FAILED]: "failed",
 };
 
 const TRUST_ENTRY_KIND_MAP: Readonly<Record<number, TrustEntryKindName>> = {
@@ -134,18 +115,16 @@ function optStringList(items: readonly string[]): readonly string[] | undefined 
   return [...items];
 }
 
+function mapProposal(proposal: NonNullable<SubagentActivity["proposal"]>) {
+  const { requestRunId, childRunId, effort, useWorktree, targetSessionId, epoch } = proposal;
+  return { requestRunId, childRunId, effort, useWorktree, targetSessionId, epoch: Number(epoch) };
+}
+
 export function mapSubagentActivity(pb: SubagentActivity): SubagentActivityItem {
   return {
     id: pb.id,
     parentSessionId: pb.parentSessionId,
-    proposal: pb.proposal && {
-      requestRunId: pb.proposal.requestRunId,
-      childRunId: pb.proposal.childRunId,
-      effort: pb.proposal.effort,
-      useWorktree: pb.proposal.useWorktree,
-      targetSessionId: pb.proposal.targetSessionId,
-      epoch: Number(pb.proposal.epoch),
-    },
+    proposal: pb.proposal && mapProposal(pb.proposal),
     childSessionId: pb.childSessionId,
     role: pb.role,
     toolId: pb.toolId,
@@ -163,6 +142,10 @@ export function mapSubagentActivity(pb: SubagentActivity): SubagentActivityItem 
     permission: parseAgentMode(pb.permission),
     runId: pb.runId || undefined,
     changedFiles: optStringList(pb.changedFiles),
+    expectsChanges: pb.expectsChanges,
+    needsInspection: pb.needsInspection,
+    emptyDelivery: pb.emptyDelivery,
+    deliveryError: pb.deliveryError || undefined,
   };
 }
 
@@ -176,57 +159,6 @@ export function mapPlanGoal(pb: PlanGoalState): PlanGoalSnapshot {
     objective: pb.objective,
     steps: pb.steps.map(mapPlanStep),
     updatedAt: pb.updatedAt || new Date().toISOString(),
-  };
-}
-
-function mapOptionalExitProof(pb?: DurableExitProof): DurableExitProofSummary | undefined {
-  if (!pb) return undefined;
-  return {
-    exitCode: pb.exitCode,
-    outputSha256: pb.outputSha256,
-    finishedAtUnixMs: Number(pb.finishedAtUnixMs),
-    proven: pb.proven,
-  };
-}
-
-export function mapDagTask(pb: DagTask): DagTaskItem {
-  return {
-    id: pb.id,
-    projectId: pb.projectId,
-    title: pb.title,
-    prompt: pb.prompt,
-    sessionId: pb.sessionId,
-    toolId: pb.toolId,
-    dependsOn: [...pb.dependsOn],
-    gateId: pb.gateId,
-    status: DAG_TASK_STATUS_MAP[pb.status] ?? "blocked",
-    worktreeDrifted: pb.worktreeDrifted,
-    baseCommit: pb.baseCommit,
-    useWorktree: Boolean(pb.useWorktree),
-    exitProof: mapOptionalExitProof(pb.exitProof),
-    updatedAt: pb.updatedAt || new Date().toISOString(),
-  };
-}
-
-export function mapDecisionGate(pb: DecisionGate): DecisionGateItem {
-  return {
-    id: pb.id,
-    projectId: pb.projectId,
-    title: pb.title,
-    prompt: pb.prompt,
-    resolved: pb.resolved,
-    approved: pb.approved,
-    resolvedBy: pb.resolvedBy,
-    resolvedAt: pb.resolvedAt,
-  };
-}
-
-export function mapDagSnapshot(pb: DagSnapshot): DagSnapshotSummary {
-  return {
-    projectId: pb.projectId,
-    tasks: pb.tasks.map(mapDagTask),
-    gates: pb.gates.map(mapDecisionGate),
-    revision: Number(pb.revision),
   };
 }
 

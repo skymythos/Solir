@@ -65,9 +65,16 @@ export type ThreadPanelAction =
       readonly note?: string;
     } & JsonObject)
   | ({
+      readonly kind: "project.selectThread";
+      readonly viewKey: string;
+      readonly id: string;
+      readonly selected: boolean;
+    } & JsonObject)
+  | ({
       readonly kind: "project.startThreads";
       readonly viewKey: string;
       readonly ids: readonly string[];
+      readonly coordinationRevision?: string;
     } & JsonObject)
   | ({
       readonly kind: "project.returnThread";
