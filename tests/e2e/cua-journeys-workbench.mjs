@@ -87,7 +87,10 @@ export async function runWorkbenchJourney(ctx) {
     (els) =>
       !findElement(els, NEW_TAB) &&
       findElement(els, OPEN_WORKBENCH) &&
-      findElement(els, { role: "AXComboBox", text: "Project access" })
+      findElement(els, {
+        role: "AXButton",
+        text: /^Conversation permissions · /,
+      })
   );
   takeShot(ctx, "10c-workbench-closed");
   return {

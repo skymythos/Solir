@@ -15,7 +15,8 @@ import {
   TURN_GATE,
   WORKER_TITLE,
 } from "./cua-fixtures.mjs";
-import { selectedAccess } from "./cua-journeys-core.mjs";
+import { selectedAccess } from "./cua-access.mjs";
+import { reviewProjectLimits } from "./cua-coordination.mjs";
 import { typeDraft } from "./cua-journeys-runtime.mjs";
 
 const SEND = { role: "AXButton", text: /^Send message$/ };
@@ -39,7 +40,7 @@ function hasText(els, text) {
 function runningMain(els) {
   const picker = findElement(els, PICKER);
   return Boolean(
-    selectedAccess(els, "Suggest") &&
+    selectedAccess(els, "Manual") &&
     findElement(els, STOP) &&
     picker?.label ===
       "Select model · Next turn · Sonnet 4.6 · High · Running with Sonnet 4.6 · High"
@@ -83,7 +84,7 @@ async function queueSuggestion(ctx) {
 export function suggestedCard(els) {
   return Boolean(
     hasText(els, "Review proposed with " + PAIR) &&
-    findElement(els, { role: "AXHeading", text: /^Ready to start 1$/ }) &&
+    findElement(els, { role: "AXHeading", text: /^Suggested 1$/ }) &&
     findAllElements(els, { role: "AXStaticText", text: FOLLOW_UP }).length === 1 &&
     !hasText(els, /^Queued follow-ups$/) &&
     findElement(els, PICKER)?.label === READY &&
@@ -172,12 +173,13 @@ function unsentDraft(main, draft) {
   return Boolean(
     findElement(main, SEND) &&
     !hasText(conversation, CHILD_RESPONSE) &&
-    selectedAccess(main, "Suggest") &&
+    selectedAccess(main, "Manual") &&
     findElement(main, PICKER)?.label === READY
   );
 }
 
 export async function runProjectSuggestionsJourney(ctx) {
+  await reviewProjectLimits(ctx);
   await queueSuggestion(ctx);
   await inspectSuggestion(ctx);
   await followUp(ctx);

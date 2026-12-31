@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { requireBackgroundApp } from "./cua-dock.mjs";
 
 const SIDECAR_PATH_LIMIT = 96;
 
@@ -12,18 +13,34 @@ export function sessionHome(root, group) {
   return home;
 }
 
-export function readFrontmostPid() {
-  const out = execFileSync(
-    "osascript",
-    [
-      "-l",
-      "JavaScript",
-      "-e",
-      'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier',
-    ],
-    { encoding: "utf8", timeout: 5000 }
-  ).trim();
-  const pid = Number(out);
+export function readFrontmostPid(appPid) {
+  if (appPid !== undefined && (!Number.isSafeInteger(appPid) || appPid <= 0))
+    throw new Error("Missing test process identity");
+  const probe = `
+    ObjC.import("AppKit");
+    const pid = ${appPid ?? 0};
+    const front = $.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    const info = { front };
+    if (pid) {
+      const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+      info.identifier = ObjC.unwrap(app.bundleIdentifier);
+      info.policy = app.activationPolicy;
+      info.active = front === pid;
+    }
+    JSON.stringify(info);
+  `;
+  const out = execFileSync("osascript", ["-l", "JavaScript", "-e", probe], {
+    encoding: "utf8",
+    timeout: 5000,
+  }).trim();
+  return parseProcessProbe(out, appPid);
+}
+
+export function parseProcessProbe(out, appPid) {
+  const info = JSON.parse(out);
+  if (info.policy === "1") info.policy = 1;
+  if (appPid !== undefined) requireBackgroundApp(info);
+  const pid = info.front;
   if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("Cannot verify foreground process");
   return pid;
 }
@@ -37,13 +54,18 @@ export function findChildPid(parentPid, binaryName) {
   return Number(first);
 }
 
-export function createSampleRepo(home) {
+export function createSampleRepo(home, { docsCheck = false } = {}) {
   const repoDir = join(home, "sample-repo");
   mkdirSync(join(repoDir, "src"), { recursive: true });
   mkdirSync(join(repoDir, "data"), { recursive: true });
   writeFileSync(join(repoDir, "README.md"), "# Sample Repo\n");
   writeFileSync(join(repoDir, "src", "hello.ts"), 'export const greeting = "hello";\n');
   writeFileSync(join(repoDir, "data", "items.csv"), "id,name\n1,alpha\n2,beta\n");
+  if (docsCheck)
+    writeFileSync(
+      join(repoDir, "Makefile"),
+      "docs-check:\n\t@grep -q Sample README.md\n\t@echo checked >> docs-proof.txt\n"
+    );
   const gitEnv = { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", HOME: home };
   const git = (args) => execFileSync("git", args, { cwd: repoDir, env: gitEnv, timeout: 5000 });
   git(["init", "-q", "-b", "main"]);
@@ -51,7 +73,8 @@ export function createSampleRepo(home) {
   git(["config", "user.email", "qa@solir.local"]);
   git(["add", "."]);
   git(["commit", "-qm", "chore: seed sample repository"]);
-  writeFileSync(join(repoDir, "src", "hello.ts"), 'export const greeting = "hello solir";\n');
+  if (!docsCheck)
+    writeFileSync(join(repoDir, "src", "hello.ts"), 'export const greeting = "hello solir";\n');
   return repoDir;
 }
 

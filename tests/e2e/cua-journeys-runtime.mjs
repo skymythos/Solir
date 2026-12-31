@@ -6,17 +6,27 @@ import {
   waitForView,
   waitPress,
 } from "./cua-ax-helpers.mjs";
-import { ensureClaudeRuntime, PROJECT_ACCESS, selectedAccess } from "./cua-journeys-core.mjs";
+import { ensureClaudeRuntime } from "./cua-journeys-core.mjs";
+import { PROJECT_ACCESS } from "./cua-access.mjs";
 import { SKILL_NAME, WORKER_TITLE } from "./cua-fixtures.mjs";
 
 export { runEmbeddedBrowserJourney } from "./cua-journeys-browser.mjs";
 
 const COMPOSER = { role: ["AXTextArea", "AXTextField"], text: /Ask anything|Ask Solir/i };
 const OVERVIEW = { role: ["AXButton", "AXCheckBox"], text: /^Tasks Overview$/i };
-const DISPATCH_OPTION = {
-  role: "AXStaticText",
-  text: /^Auto-dispatch(?:\s+Each agent uses its own permissions\. Resolve requests here\.)?$/i,
-};
+const permissionChoice = (text) => ({ role: ["AXCheckBox", "AXButton"], text });
+const fullAccess = permissionChoice(/^Full Access(?:\s|$)/);
+const confirmAccess = permissionChoice(/^Confirm full access$/);
+const autoAccess = permissionChoice(/^Auto(?:\s|$)/);
+export function selectedPermission(els, mode) {
+  if (permissionChoices(els) || findElement(els, confirmAccess)) return null;
+  return findElement(els, {
+    ...PROJECT_ACCESS,
+    text: new RegExp("^Conversation permissions · " + mode + "$"),
+  });
+}
+
+const policySelected = (mode) => (els) => selectedPermission(els, mode);
 
 export async function typeDraft(ctx, text) {
   const input = await waitForView(ctx, "Composer input", (els) => findElement(els, COMPOSER));
@@ -63,7 +73,7 @@ export async function runSkillsAndChatJourney(ctx) {
 function coordinatorActive(els) {
   return (
     findElement(els, { role: "AXHeading", text: /^sample-repo$/i }) &&
-    findElement(els, { role: "AXStaticText", text: /^Coordinator$/i }) &&
+    findElement(els, { role: "AXStaticText", text: /^Original folder$/i }) &&
     findElement(els, PROJECT_ACCESS)
   );
 }
@@ -83,16 +93,37 @@ async function selectCoordinator(ctx) {
   }
 }
 
-export function dispatchOption(els) {
-  const list = findElement(els, { role: "AXList" });
-  if (!list || findElement(els, PROJECT_ACCESS)) return null;
-  const option = els[els.indexOf(list) + 1];
-  if (!option) return null;
-  return findElement([option], DISPATCH_OPTION);
+export function permissionChoices(els) {
+  return findElement(els, autoAccess) && findElement(els, fullAccess);
 }
 
-export function autoDispatchSelected(els) {
-  return selectedAccess(els, "Auto-dispatch");
+export async function confirmFullAccess(ctx) {
+  await waitPress(ctx, fullAccess, "Review Full Access", (els) => findElement(els, confirmAccess));
+  takeShot(ctx, "permission-confirm");
+  await waitPress(ctx, confirmAccess, "Confirm scoped Full Access", policySelected("Full Access"));
+  takeShot(ctx, "permission-full");
+}
+
+async function checkPermissionMenu(ctx) {
+  await waitForView(ctx, "Unified Auto permission", policySelected("Auto"));
+  takeShot(ctx, "permission-auto");
+  await waitPress(ctx, PROJECT_ACCESS, "Conversation permissions", permissionChoices);
+  takeShot(ctx, "20b-mode-menu-open");
+  await waitPress(ctx, fullAccess, "Review Full Access", (els) => findElement(els, confirmAccess));
+  takeShot(ctx, "permission-confirm-cancel");
+  await waitPress(
+    ctx,
+    permissionChoice(/^Cancel$/),
+    "Cancel Full Access",
+    (els) =>
+      permissionChoices(els) &&
+      findElement(els, { ...PROJECT_ACCESS, text: /^Conversation permissions · Auto$/ })
+  );
+  takeShot(ctx, "permission-cancelled");
+  await confirmFullAccess(ctx);
+  await waitPress(ctx, PROJECT_ACCESS, "Open active permission", permissionChoices);
+  await waitPress(ctx, autoAccess, "Return to Auto", policySelected("Auto"));
+  takeShot(ctx, "permission-restored");
 }
 
 export function workerOpenButton(els) {
@@ -127,11 +158,7 @@ async function inspectWorker(ctx) {
 
 export async function runSuperAgentJourney(ctx) {
   await selectCoordinator(ctx);
-  await waitPress(ctx, PROJECT_ACCESS, "Project coordinator mode", dispatchOption);
-  takeShot(ctx, "20b-mode-menu-open");
-  const option = await waitForView(ctx, "Select Auto-dispatch", dispatchOption);
-  ctx.win.press(option.result.row);
-  await waitForView(ctx, "Auto-dispatch selected", autoDispatchSelected);
+  await checkPermissionMenu(ctx);
   await ensureClaudeRuntime(ctx);
   await sendAndRead(
     ctx,

@@ -2,6 +2,9 @@ import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { withVirtualDisplay } from "../../scripts/solir-virtual-display.mjs";
 import { withAppSession } from "./cua-session.mjs";
+import { prepareTestApp } from "./cua-dock.mjs";
+import { runPermissionJourney } from "./cua-permissions.mjs";
+import { runProjectDeliveryJourney } from "./cua-coordination.mjs";
 import { runProjectSuggestionsJourney } from "./cua-journeys-suggestions.mjs";
 import { runPlan, saveReport } from "./cua-plan.mjs";
 import { startLocalBrowserFixture } from "./cua-fixtures.mjs";
@@ -58,7 +61,10 @@ const drivers = {
   modelManagement: runModelManagementJourney,
   skillsAndChat: verifySkills,
   superAgent: runSuperAgentJourney,
+  permissionAuto: (ctx) => runPermissionJourney(ctx, "Auto"),
+  permissionFull: (ctx) => runPermissionJourney(ctx, "Full Access"),
   projectSuggestions: runProjectSuggestionsJourney,
+  projectDelivery: runProjectDeliveryJourney,
   embeddedBrowser: verifyBrowser,
 };
 
@@ -83,6 +89,7 @@ async function prepareSession(ctx, info) {
   const needsProject =
     info.group === "threads" ||
     info.group === "proposals" ||
+    info.group === "delivery" ||
     (info.group === "project" && !info.active.includes("projectOnboarding"));
   if (!needsProject) return;
   info.setup = await project(ctx);
@@ -90,6 +97,7 @@ async function prepareSession(ctx, info) {
 }
 
 async function executeSuite(scope) {
+  prepareTestApp(scope.home);
   report.bounds = scope.bounds;
   report.displayId = Number(process.env.SOLIR_QA_DISPLAY_ID);
   await runPlan(report, (info, run) => runSession(scope, info, run), save);

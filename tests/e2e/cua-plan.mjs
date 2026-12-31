@@ -9,11 +9,14 @@ const groups = {
   navigation: ["destinations"],
   project: ["projectOnboarding", "workbench"],
   threads: ["chatControls", "superAgent"],
+  auto: ["permissionAuto"],
+  full: ["permissionFull"],
   proposals: ["projectSuggestions"],
   desktop: ["computerUse"],
   providers: ["modelManagement"],
   skills: ["skillsAndChat"],
   browser: ["embeddedBrowser"],
+  delivery: ["projectDelivery"],
 };
 const names = Object.values(groups).flat();
 const pendingFile = "cua-desktop-pending.json";
@@ -112,11 +115,20 @@ function captured(dir, path) {
   return Array.isArray(elements) && elements.length > 0;
 }
 
+function isolatedSession(session) {
+  return (
+    session.accessoryAtLaunch === true &&
+    session.accessoryAtFinish === true &&
+    session.closed === true &&
+    session.runtimeGroupReleased === true
+  );
+}
+
 function verifiedStep(dir, report, name) {
   const group = Object.keys(groups).find((key) => groups[key].includes(name));
   const session = report.sessions[group];
   if (!session?.active.includes(name) || session.error) return false;
-  if (session.closed !== true || session.solirdExitedWithParent !== true) return false;
+  if (!isolatedSession(session)) return false;
   const step = report.journeys[name];
   if (step.status !== "PASS" || !step.screenshots?.length) return false;
   return step.screenshots.every((path) => captured(join(dir, group), path));

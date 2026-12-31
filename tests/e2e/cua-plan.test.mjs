@@ -36,10 +36,12 @@ function suite(t, filter) {
       sessionDir = join(dir, session.group);
       mkdirSync(sessionDir);
       try {
+        session.accessoryAtLaunch = true;
         await run(action);
+        session.accessoryAtFinish = true;
       } finally {
         events.push("close " + session.group);
-        session.solirdExitedWithParent = true;
+        session.runtimeGroupReleased = true;
         session.closed = true;
       }
     };
@@ -54,7 +56,10 @@ function suite(t, filter) {
 test("only a complete run with independent cleanup can publish a full ledger", async (t) => {
   const run = suite(t);
   await run.execute();
-  assert.equal(Object.keys(run.report.journeys).length, 10);
+  assert.equal(Object.keys(run.report.journeys).length, 13);
+  assert.deepEqual(run.report.sessions.auto.active, ["permissionAuto"]);
+  assert.deepEqual(run.report.sessions.full.active, ["permissionFull"]);
+  assert.deepEqual(run.report.sessions.delivery.active, ["projectDelivery"]);
   assert.deepEqual(run.report.sessions.proposals.active, ["projectSuggestions"]);
   assert.equal(existsSync(join(run.dir, "cua-desktop-summary.json")), false);
   assert.equal(finishReport(run.dir, true, true), true);
@@ -128,6 +133,18 @@ test("a missing view cannot suppress a session cleanup failure", async (t) => {
 
 for (const [reason, breakProof] of [
   [
+    "missing launch policy",
+    (run) => {
+      delete run.report.sessions.navigation.accessoryAtLaunch;
+    },
+  ],
+  [
+    "lost background policy",
+    (run) => {
+      run.report.sessions.navigation.accessoryAtFinish = false;
+    },
+  ],
+  [
     "missing screenshot",
     (run) => {
       run.report.journeys.destinations.screenshots = [];
@@ -142,7 +159,7 @@ for (const [reason, breakProof] of [
   [
     "lost sidecar",
     (run) => {
-      run.report.sessions.navigation.solirdExitedWithParent = false;
+      run.report.sessions.navigation.runtimeGroupReleased = false;
     },
   ],
   [

@@ -1,3 +1,4 @@
+import { checkDraftAccess, selectedAccess } from "./cua-access.mjs";
 import { realpathSync } from "node:fs";
 import { findElement, MissingView, takeShot, waitForView, waitPress } from "./cua-ax-helpers.mjs";
 
@@ -55,22 +56,13 @@ function folderField(els) {
   return findElement(els, { role: "AXTextField", text: "Folder Path" });
 }
 
-export const PROJECT_ACCESS = { role: "AXComboBox", text: /^Project access$/i };
-
-export function selectedAccess(els, mode) {
-  const trigger = findElement(els, PROJECT_ACCESS);
-  if (!trigger) return false;
-  const caption = els[els.indexOf(trigger) + 1];
-  return caption?.role === "AXStaticText" && isExactName(caption, mode);
-}
-
 export function projectOpened(els) {
   return Boolean(
-    selectedAccess(els, "Suggest") &&
-    findElement(els, { role: "AXHeading", text: /^Working in sample-repo$/ }) &&
+    selectedAccess(els, "Auto") &&
+    findElement(els, { role: "AXHeading", text: /^sample-repo$/ }) &&
     findElement(els, { role: "AXButton", text: /^sample-repo$/ }) &&
-    findElement(els, { role: "AXStaticText", text: /^Coordinator$/ }) &&
-    findElement(els, { role: "AXHeading", text: /^No threads yet$/ }) &&
+    findElement(els, { role: "AXHeading", text: /^Working in the original folder$/ }) &&
+    findElement(els, { role: "AXStaticText", text: /^Original folder$/ }) &&
     !folderField(els)
   );
 }
@@ -154,6 +146,12 @@ function isCoordinatorOpen(els) {
 }
 
 async function verifyCoordinatorExcludes(ctx, missingNames, shotName) {
+  await waitPress(
+    ctx,
+    { role: "AXButton", text: /^Advanced settings$/ },
+    "Show project options",
+    (els) => findElement(els, { role: "AXComboBox", text: "Default Assistant" })
+  );
   const triggerSnap = await waitForView(ctx, "New project Coordinator selector", (els) =>
     findElement(els, { role: "AXComboBox", text: "Default Assistant" })
   );
@@ -197,7 +195,7 @@ function tab(text) {
 export async function runChatControlsJourney(ctx) {
   const summary = { text: /^Background processes$/i };
   const toggle = { role: "AXCheckBox", text: /^Summary$/ };
-  await waitPress(ctx, tab(/^Files$/), "Project files", (els) =>
+  await waitPress(ctx, tab(/^Context$/), "Project files", (els) =>
     findElement(els, { role: "AXButton", text: /^Browse project files$/ })
   );
   takeShot(ctx, "11-project-files");
@@ -212,7 +210,7 @@ export async function runChatControlsJourney(ctx) {
       !findElement(els, tab(/^Threads$/)) &&
       !findElement(els, { role: "AXSlider", text: /^Resize summary$/ }) &&
       isSidebarReady(els) &&
-      selectedAccess(els, "Suggest")
+      selectedAccess(els, "Auto")
   );
   takeShot(ctx, "11b-summary-closed");
   await waitPress(ctx, toggle, "Summary reopen", projectOpened);
@@ -231,16 +229,17 @@ export async function runChatControlsJourney(ctx) {
     { role: "AXButton", text: /^New Thread$/ },
     "New project thread",
     (els) =>
-      selectedAccess(els, "Read only") &&
+      selectedAccess(els, "Plan") &&
       findElement(els, { role: "AXPopUpButton", text: "sample-repo" }) &&
       !findElement(els, { role: "AXStaticText", text: /^Coordinator$/ })
   );
   takeShot(ctx, "13-project-thread");
+  await checkDraftAccess(ctx);
   ctx.gaps.push(
     "Sidebar Search is covered headlessly because the macOS input indicator can leave the leased display."
   );
   return {
     status: "PASS",
-    controls: ["Files", "Project", "Threads", "Summary", "New Chat", "New project thread"],
+    controls: ["Context", "Project", "Threads", "Summary", "New Chat", "New project thread"],
   };
 }

@@ -1,48 +1,50 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { docsApproval } from "./cua-permissions.mjs";
+import { parseProcessProbe } from "./cua-runtime-checks.mjs";
 import { FOLLOW_UP, WORKER_TITLE } from "./cua-fixtures.mjs";
+import { emptyEdit } from "./cua-coordination.mjs";
 import { fixtureLink, loadedPage } from "./cua-journeys-browser.mjs";
 import { findElement } from "./cua-ax-helpers.mjs";
-import { projectOpened, selectedAccess } from "./cua-journeys-core.mjs";
+import { projectOpened } from "./cua-journeys-core.mjs";
+import { selectedAccess } from "./cua-access.mjs";
 import {
   resultStaged,
   reviewReady,
   suggestedCard,
   suggestionQueued,
 } from "./cua-journeys-suggestions.mjs";
-import { autoDispatchSelected, dispatchOption, workerOpenButton } from "./cua-journeys-runtime.mjs";
+import {
+  permissionChoices,
+  selectedPermission,
+  workerOpenButton,
+} from "./cua-journeys-runtime.mjs";
 
 function control(role, label, enabled = true) {
   return { role, label, enabled, value: "" };
 }
 
-test("an opened project needs a fresh coordinator in Suggest with no active threads", () => {
-  const access = control("AXComboBox", "Project access");
-  const suggest = control("AXStaticText", "Suggest");
-  const read = control("AXStaticText", "Read only");
+test("an opened project needs a fresh coordinator in Auto with no active threads", () => {
+  const automatic = control("AXButton", "Conversation permissions · Auto");
+  const read = control("AXButton", "Conversation permissions · Plan");
   const main = [
-    control("AXHeading", "Working in sample-repo"),
+    control("AXHeading", "sample-repo"),
     control("AXButton", "sample-repo"),
-    control("AXStaticText", "Coordinator"),
-    control("AXHeading", "No threads yet"),
+    control("AXHeading", "Working in the original folder"),
+    control("AXStaticText", "Original folder"),
   ];
-  const ready = [...main, access, suggest];
+  const ready = [...main, automatic];
   assert.equal(projectOpened(ready), true);
   for (const element of ready) {
     assert.equal(projectOpened(ready.filter((item) => item !== element)), false);
   }
   assert.equal(projectOpened([...ready, control("AXTextField", "Folder Path")]), false);
-  assert.equal(projectOpened([...main, access, read, suggest]), false);
-  assert.equal(
-    projectOpened([...main, access, control("AXStaticText", "Auto-dispatch"), suggest]),
-    false
-  );
-  assert.equal(selectedAccess([access, read], "Read only"), true);
-  assert.equal(selectedAccess([access, suggest, read], "Read only"), false);
-  assert.equal(selectedAccess([access, control("AXButton", "Suggest")], "Suggest"), false);
+  assert.equal(projectOpened([...main, read]), false);
+  assert.equal(selectedAccess([read], "Plan"), true);
+  assert.equal(selectedAccess([automatic, control("AXButton", "Manual")], "Manual"), false);
 });
 
-const accessMode = [control("AXComboBox", "Project access"), control("AXStaticText", "Suggest")];
+const accessMode = [control("AXButton", "Conversation permissions · Auto · Manual")];
 const mainModel = control("AXPopUpButton", "Select model · Sonnet 4.6 · High");
 const workerModel = control("AXPopUpButton", "Select model · Opus 4.6 · Max");
 const stop = control("AXButton", "Stop generating");
@@ -75,7 +77,7 @@ test("a proposal needs exactly one delivered follow-up and a pending, unstarted 
   const prompt = control("AXStaticText", FOLLOW_UP);
   const card = [
     control("AXStaticText", "Review proposed with claude-sonnet-4-6 high"),
-    control("AXHeading", "Ready to start 1"),
+    control("AXHeading", "Suggested 1"),
     prompt,
     mainModel,
     review,
@@ -135,30 +137,33 @@ test("the returned draft preserves prior text and stages the latest answer exact
   assert.equal(resultStaged([{ ...draft, value: value + answer.label }, ...tail]), false);
 });
 
-test("the coordinator menu exposes its hint as part of the Auto-dispatch option", () => {
-  const list = control("AXList", "");
-  const hint = control(
-    "AXStaticText",
-    "Auto-dispatch Each agent uses its own permissions. Resolve requests here."
+test("permission checks require a closed disclosure with the selected setting on a pressable button", () => {
+  const label = "Conversation permissions · Auto";
+  const trigger = control("AXButton", label);
+  assert.equal(selectedPermission([trigger], "Auto"), trigger);
+  assert.equal(selectedPermission([trigger], "Full Access"), null);
+  assert.equal(selectedPermission([control("AXPopUpButton", label)], "Auto"), null);
+  assert.equal(selectedPermission([control("AXButton", label, false)], "Auto"), null);
+  assert.equal(
+    selectedPermission([trigger, control("AXButton", "Confirm full access")], "Auto"),
+    null
   );
-  const access = control("AXComboBox", "Project access");
-  const sidebar = control("AXButton", "Auto-dispatch");
-  assert.equal(dispatchOption([sidebar, list, hint]), hint);
-  assert.equal(dispatchOption([hint]), null);
-  assert.equal(dispatchOption([access, list, hint]), null);
-  assert.equal(dispatchOption([list, sidebar, hint]), null);
-  assert.equal(dispatchOption([list, control("AXStaticText", "Auto-dispatch disabled")]), null);
-  assert.equal(autoDispatchSelected([access, hint]), false);
+  assert.equal(
+    selectedPermission(
+      [trigger, control("AXCheckBox", "Auto"), control("AXCheckBox", "Full Access")],
+      "Auto"
+    ),
+    null
+  );
 });
 
-test("Auto-dispatch must be selected on Project access, not merely present in a menu", () => {
-  const access = control("AXComboBox", "Project access");
-  const dispatch = control("AXStaticText", "Auto-dispatch");
-  const read = control("AXStaticText", "Read only");
-  assert.equal(autoDispatchSelected([]), false);
-  assert.equal(autoDispatchSelected([dispatch]), false);
-  assert.equal(autoDispatchSelected([access, read, dispatch]), false);
-  assert.equal(autoDispatchSelected([access, dispatch]), true);
+test("the permission menu requires both active choices", () => {
+  const auto = control("AXCheckBox", "Auto");
+  const full = control("AXButton", "Full Access");
+  assert.equal(permissionChoices([auto, full]), full);
+  assert.equal(permissionChoices([full]), null);
+  assert.equal(permissionChoices([auto, control("AXButton", "Full Access", false)]), null);
+  assert.equal(permissionChoices([auto, control("AXButton", "Automatic")]), null);
 });
 
 test("only the matching task card in the active overview can open a worker", () => {
@@ -211,4 +216,54 @@ test("an embedded navigation needs a fresh loopback request and matching rendere
   assert.equal(loadedPage([address, title], fixture, 0), false);
   assert.equal(loadedPage([title, reload], fixture, 0), false);
   assert.equal(loadedPage([address, title, reload], fixture, 0), true);
+});
+
+test("an empty edit needs the right detail panel and cannot offer a result or merge", () => {
+  const label = control("AXStaticText", "No changes delivered");
+  const title = control("AXHeading", "Fix the greeting");
+  const reply = control("AXStaticText", "The greeting is fixed.");
+  const detail = [back, title, label, reply];
+  assert.equal(emptyEdit(detail), true);
+  assert.equal(emptyEdit([label, back, title, reply]), false);
+  for (const remove of detail) {
+    assert.equal(emptyEdit(detail.filter((item) => item !== remove)), false);
+  }
+  for (const action of ["Confirm merge", "Bring to main chat"]) {
+    assert.equal(emptyEdit([...detail, control("AXButton", action)]), false);
+  }
+});
+
+test("JXA accessory policy accepts only the exact numeric or string enum", () => {
+  const probe = { identifier: "ai.solir.desktop.cua", active: false, front: 12 };
+  const read = (patch) => parseProcessProbe(JSON.stringify({ ...probe, ...patch }), 34);
+  assert.equal(read({ policy: "1" }), 12);
+  assert.equal(read({ policy: 1 }), 12);
+  for (const policy of [null, true, "01", "1 ", "0", "2", [1]]) {
+    assert.throws(() => read({ policy }), /background isolation/);
+  }
+  assert.throws(() => read({ policy: "1", active: true }), /background isolation/);
+  assert.throws(() => read({ policy: "1", identifier: "other" }), /background isolation/);
+});
+
+test("native approval requires exactly one matching worker command and one bound action", () => {
+  const target = control("AXStaticText", "make docs-check");
+  const detail = control("AXStaticText", "Claude requests Bash execution");
+  const reject = control("AXButton", "Reject");
+  const allow = control("AXButton", "Allow once");
+  const active = [target, detail, reject, allow];
+  assert.equal(docsApproval(active), allow);
+  for (const entry of active)
+    assert.equal(docsApproval(active.filter((item) => item !== entry)), null);
+  for (const extra of [target, allow, control("AXButton", "Always allow")]) {
+    assert.equal(docsApproval([...active, extra]), null);
+  }
+  assert.equal(docsApproval([detail, reject, target, allow]), null);
+  assert.equal(
+    docsApproval([target, detail, reject, control("AXPopUpButton", "Allow once")]),
+    null
+  );
+  assert.equal(
+    docsApproval([control("AXStaticText", "make docs-check-alt"), detail, reject, allow]),
+    null
+  );
 });

@@ -6,6 +6,8 @@ export const SKILL_NAME = "solir-qa-notes";
 export const WORKER_TITLE = "Audit sample-repo modules";
 export const FIRST_QUESTION = "Describe the sample repository layout.";
 export const FOLLOW_UP = "Suggest a read-only review of the greeting.";
+export const DELIVERY_REVIEW = "Research complete. The proposed fix has no file changes to review.";
+export const DELIVERY_REQUEST = "Locate the greeting and propose a separate edit to fix it.";
 export const SIDE_QUESTION = "Which file defines the greeting?";
 export const TURN_GATE = ".qa-release";
 const SKILL_BODY = "Include the QA notebook reference in the summary.";
@@ -73,7 +75,7 @@ const FAKE_CLAUDE_SCRIPT = [
   '        "prompt": prompt,',
   "        **options,",
   '        "cli": "claude",',
-  '        "use_worktree": False,',
+  '        "use_worktree": options.get("use_worktree", False),',
   '        "wait": False,',
   "    })",
   "    subprocess.run(",
@@ -120,7 +122,11 @@ const FAKE_CLAUDE_SCRIPT = [
   "    has_body = skill_name in names and skill_body in combined_sys",
   "    if not mounted and has_body:",
   "        mounted = skill_name",
-  "    if " + JSON.stringify(FIRST_QUESTION) + " in prompt:",
+  '    if "automatic completion notification wakeup" in prompt and "The greeting is fixed." in prompt:',
+  "        if not all(value in prompt for value in ['\"status\":\"blocked\"', '\"expects_changes\":true', 'No file changes to review']):",
+  '            raise RuntimeError("Missing empty edit evidence")',
+  "        reply = " + JSON.stringify(DELIVERY_REVIEW),
+  "    elif " + JSON.stringify(FIRST_QUESTION) + " in prompt:",
   '        with open("' + TURN_GATE + '", "rb", buffering=0) as gate:',
   '            if gate.read(1) != b"1":',
   '                raise RuntimeError("Turn gate closed without release")',
@@ -128,10 +134,30 @@ const FAKE_CLAUDE_SCRIPT = [
   "    elif " + JSON.stringify(FOLLOW_UP) + " in prompt:",
   '        request_thread("project_propose_thread", "Review the greeting in hello.ts.", model="claude-opus-4-6", effort="max")',
   '        reply = "Review proposed with " + pair',
+  "    elif " + JSON.stringify(DELIVERY_REQUEST) + " in prompt:",
+  '        request_thread("project_propose_thread", "Locate the greeting source.", title="Locate the greeting")',
+  '        request_thread("project_propose_thread", "Fix the greeting in the source.", title="Fix the greeting", use_worktree=True)',
+  '        reply = "Proposed research and a separate fix."',
+  '    elif "Locate the greeting source." in prompt:',
+  '        reply = "Located the greeting in src/hello.ts."',
+  '    elif "Fix the greeting in the source." in prompt:',
+  '        reply = "The greeting is fixed."',
   "    elif " + JSON.stringify(SIDE_QUESTION) + " in prompt:",
   '        reply = "The greeting is in src/hello.ts. Checked with " + pair',
   '    elif "Review the greeting in hello.ts." in prompt:',
   '        reply = "Greeting reviewed with " + pair',
+  '    elif "VERIFY_DELEGATION:" in prompt and has_coordinator_cfg() and "automatic completion notification wakeup" not in prompt:',
+  '        request_thread("project_dispatch_thread", "CHECK_WORKTREE_DOCS", title="Check documentation", use_worktree=True)',
+  '        reply = "SOLIR_DOCS_DISPATCHED"',
+  '    elif "CHECK_WORKTREE_DOCS" in prompt and not has_coordinator_cfg():',
+  '        emit_json({"type":"control_request","request_id":"docs-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make docs-check"}}})',
+  '        answer=json.loads(sys.stdin.readline())["response"]',
+  '        if answer["request_id"] != "docs-1" or answer["response"]["behavior"] != "allow":',
+  '            raise RuntimeError("Documentation check denied")',
+  '        subprocess.run(["/usr/bin/make", "docs-check"], check=True, capture_output=True)',
+  '        reply = "SOLIR_DOCS_DONE"',
+  '    elif "automatic completion notification wakeup" in prompt and "SOLIR_DOCS_DONE" in prompt:',
+  '        reply = "SOLIR_DOCS_REVIEWED"',
   '    elif "SUPER_AGENT_DISPATCH:" in prompt and has_coordinator_cfg():',
   '        request_thread("project_dispatch_thread", "WORKER_TASK: inspect README and hello.ts")',
   "        reply = " + JSON.stringify("SOLIR_COORDINATOR_DISPATCHED: " + WORKER_TITLE),

@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { startTestProcess } from "../../scripts/verification-scope.mjs";
+import { testBinaries } from "./cua-dock.mjs";
 import { MissingView, takeShot, waitForView } from "./cua-ax-helpers.mjs";
 import {
   createFakeClaudeBinary,
@@ -19,9 +20,7 @@ import {
   sessionHome,
 } from "./cua-runtime-checks.mjs";
 
-const binaries = resolve(import.meta.dirname, "../../dist/Solir.app/Contents/MacOS");
-
-function launchEnvironment(home, bounds) {
+function launchEnvironment(home, bounds, binaries) {
   const host = createTestHost(home);
   seedIsolatedSandboxPolicy(home);
   return {
@@ -51,20 +50,15 @@ async function awaitProcess(signal, label, observe) {
   throw new Error(label);
 }
 
-function observeSidecar(appPid, home) {
+function observeSidecar(info, home) {
   if (!existsSync(join(home, "run")) || !listRunSockets(home).length) return null;
   try {
-    return findChildPid(appPid, "solird");
+    info.hostPid = findChildPid(info.appPid, "Solir");
+    return findChildPid(info.hostPid, "solird");
   } catch (error) {
     if (error.status === 1) return null;
     throw error;
   }
-}
-
-function checkFocus(appPid) {
-  const pid = readFrontmostPid();
-  if (pid === appPid) throw new Error("The background application took foreground focus");
-  return pid;
 }
 
 async function attachWindow(scope, info, home) {
@@ -79,11 +73,12 @@ async function attachWindow(scope, info, home) {
     }
   );
   info.solirdPid = await awaitProcess(scope.signal, "Missing solird child or private socket", () =>
-    observeSidecar(appPid, home)
+    observeSidecar(info, home)
   );
   info.socket = checkSocketMode(home);
-  info.tcpListeners = checkTcpListeners(appPid, info.solirdPid);
-  checkFocus(appPid);
+  info.tcpListeners = checkTcpListeners([appPid, info.hostPid].join(","), info.solirdPid);
+  readFrontmostPid(appPid);
+  info.accessoryAtLaunch = true;
   return scope.attach(appPid, info.windowId);
 }
 
@@ -94,11 +89,8 @@ async function closeParent(signal, info, child) {
     throw new Error("Test application exited before teardown");
   await awaitProcess(signal, "Test application did not exit", () => !isProcessAlive(info.appPid));
   if (!info.solirdPid) return;
-  info.solirdExitedWithParent = await awaitProcess(
-    signal,
-    "Sidecar survived application exit",
-    () => !isProcessAlive(info.solirdPid)
-  );
+  if (!isProcessAlive(info.hostPid) || !isProcessAlive(info.solirdPid))
+    throw new Error("Native runtime did not survive desktop disconnect");
 }
 
 async function closeSession(scope, info, proc, home) {
@@ -107,18 +99,24 @@ async function closeSession(scope, info, proc, home) {
   } finally {
     await proc.stop();
   }
+  info.runtimeGroupReleased = await awaitProcess(
+    scope.signal,
+    "Runtime survived group cleanup",
+    () => !isProcessAlive(info.hostPid) && !isProcessAlive(info.solirdPid)
+  );
   rmSync(home, { recursive: true, force: true });
   info.closed = !existsSync(home);
 }
 
 export async function withAppSession(scope, info, dir, run) {
+  const binaries = testBinaries(scope.home);
   const home = sessionHome(scope.home, info.group);
   const evidenceDir = join(dir, info.group);
   mkdirSync(evidenceDir, { mode: 0o700 });
   mkdirSync(home, { mode: 0o700 });
   info.frontmostBefore = readFrontmostPid();
   const proc = startTestProcess(scope, join(binaries, "Solir"), ["-AppleLanguages", "(en-US)"], {
-    env: launchEnvironment(home, scope.bounds),
+    env: launchEnvironment(home, scope.bounds, binaries),
     stdio: "ignore",
   });
   info.appPid = proc.child.pid;
@@ -127,7 +125,8 @@ export async function withAppSession(scope, info, dir, run) {
     ctx.win = await attachWindow(scope, info, home);
     await waitForView(ctx, "Initial sidebar", isSidebarReady);
     await run(ctx);
-    info.frontmostAfter = checkFocus(info.appPid);
+    info.frontmostAfter = readFrontmostPid(info.appPid);
+    info.accessoryAtFinish = true;
   } catch (error) {
     writeFileSync(
       join(evidenceDir, "failure-diagnostics.json"),
@@ -143,7 +142,7 @@ export async function withAppSession(scope, info, dir, run) {
       ) + "\n"
     );
     if (error instanceof MissingView && ctx.win) {
-      checkFocus(info.appPid);
+      readFrontmostPid(info.appPid);
       takeShot(ctx, "failed-view");
     }
     throw error;
