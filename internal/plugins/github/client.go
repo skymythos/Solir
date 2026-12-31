@@ -58,18 +58,22 @@ type PRComment struct {
 }
 
 type PRStatus struct {
-	URL            string    `json:"url"`
-	Title          string    `json:"title"`
-	State          string    `json:"state"`
-	Merged         bool      `json:"merged"`
-	Mergeable      string    `json:"mergeable"`
-	ReviewDecision string    `json:"reviewDecision,omitempty"`
-	HeadRef        string    `json:"headRef"`
-	BaseRef        string    `json:"baseRef"`
-	HeadSHA        string    `json:"headSha"`
-	Checks         []PRCheck `json:"checks,omitempty"`
-	ChecksState    string    `json:"checksState"`
-	Signature      string    `json:"signature"`
+	draft           *bool
+	crossRepository *bool
+	inMergeQueue    bool
+	autoMerge       bool
+	URL             string    `json:"url"`
+	Title           string    `json:"title"`
+	State           string    `json:"state"`
+	Merged          bool      `json:"merged"`
+	Mergeable       string    `json:"mergeable"`
+	ReviewDecision  string    `json:"reviewDecision,omitempty"`
+	HeadRef         string    `json:"headRef"`
+	BaseRef         string    `json:"baseRef"`
+	HeadSHA         string    `json:"headSha"`
+	Checks          []PRCheck `json:"checks,omitempty"`
+	ChecksState     string    `json:"checksState"`
+	Signature       string    `json:"signature"`
 }
 
 type PRDetails struct {
@@ -218,12 +222,7 @@ func (c *Client) GetPRStatus(ctx context.Context, ref PRRef, token string) (PRSt
 	return c.getPRStatusREST(ctx, ref, token)
 }
 
-func (c *Client) getPRStatusGraphQL(ctx context.Context, ref PRRef, token string) (PRStatus, error) {
-	const q = `query($owner:String!, $repo:String!, $num:Int!) {
-  repository(owner:$owner, name:$repo) {
-    pullRequest(number:$num) {
-      url title state merged mergeable reviewDecision headRefName baseRefName headRefOid
-      commits(last:1) {
+const prCommitChecks = `      commits(last:1) {
         nodes { commit {
           oid statusCheckRollup {
             state
@@ -240,7 +239,15 @@ func (c *Client) getPRStatusGraphQL(ctx context.Context, ref PRRef, token string
             }
           }
         } }
-      }
+      }`
+
+func (c *Client) getPRStatusGraphQL(ctx context.Context, ref PRRef, token string) (PRStatus, error) {
+	const q = `query($owner:String!, $repo:String!, $num:Int!) {
+  repository(owner:$owner, name:$repo) {
+    pullRequest(number:$num) {
+      url title state merged mergeable reviewDecision headRefName baseRefName headRefOid
+      isDraft isInMergeQueue isCrossRepository autoMergeRequest { enabledAt }
+` + prCommitChecks + `
     }
   }
 }`
@@ -265,37 +272,47 @@ type gqlPRStatusRepo struct {
 	PullRequest *gqlPRStatusNode `json:"pullRequest"`
 }
 
+type gqlPRCommits struct {
+	Nodes []struct {
+		Commit struct {
+			OID               string          `json:"oid"`
+			StatusCheckRollup *gqlCheckRollup `json:"statusCheckRollup"`
+		} `json:"commit"`
+	} `json:"nodes"`
+}
+
 type gqlPRStatusNode struct {
-	URL            string `json:"url"`
-	Title          string `json:"title"`
-	State          string `json:"state"`
-	Merged         bool   `json:"merged"`
-	Mergeable      string `json:"mergeable"`
-	ReviewDecision string `json:"reviewDecision"`
-	HeadRefName    string `json:"headRefName"`
-	BaseRefName    string `json:"baseRefName"`
-	HeadRefOid     string `json:"headRefOid"`
-	Commits        struct {
-		Nodes []struct {
-			Commit struct {
-				OID               string          `json:"oid"`
-				StatusCheckRollup *gqlCheckRollup `json:"statusCheckRollup"`
-			} `json:"commit"`
-		} `json:"nodes"`
-	} `json:"commits"`
+	IsCrossRepository *bool
+	IsDraft           *bool        `json:"isDraft"`
+	IsInMergeQueue    bool         `json:"isInMergeQueue"`
+	AutoMergeRequest  *struct{}    `json:"autoMergeRequest"`
+	URL               string       `json:"url"`
+	Title             string       `json:"title"`
+	State             string       `json:"state"`
+	Merged            bool         `json:"merged"`
+	Mergeable         string       `json:"mergeable"`
+	ReviewDecision    string       `json:"reviewDecision"`
+	HeadRefName       string       `json:"headRefName"`
+	BaseRefName       string       `json:"baseRefName"`
+	HeadRefOid        string       `json:"headRefOid"`
+	Commits           gqlPRCommits `json:"commits"`
 }
 
 func (n *gqlPRStatusNode) toPRStatus(ref PRRef) PRStatus {
 	st := PRStatus{
-		URL:            fallbackString(n.URL, ref.URL),
-		Title:          n.Title,
-		State:          n.State,
-		Merged:         n.Merged,
-		Mergeable:      n.Mergeable,
-		ReviewDecision: n.ReviewDecision,
-		HeadRef:        n.HeadRefName,
-		BaseRef:        n.BaseRefName,
-		HeadSHA:        n.HeadRefOid,
+		draft:           n.IsDraft,
+		crossRepository: n.IsCrossRepository,
+		inMergeQueue:    n.IsInMergeQueue,
+		autoMerge:       n.AutoMergeRequest != nil,
+		URL:             fallbackString(n.URL, ref.URL),
+		Title:           n.Title,
+		State:           n.State,
+		Merged:          n.Merged,
+		Mergeable:       n.Mergeable,
+		ReviewDecision:  n.ReviewDecision,
+		HeadRef:         n.HeadRefName,
+		BaseRef:         n.BaseRefName,
+		HeadSHA:         n.HeadRefOid,
 	}
 	st.ChecksState = checksUnknown
 	if len(n.Commits.Nodes) == 1 {

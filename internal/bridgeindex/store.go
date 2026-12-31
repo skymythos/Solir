@@ -110,6 +110,7 @@ func ensureAllBuckets(db *bbolt.DB) error {
 		bucketCardNonces,
 		bucketPRRefs,
 		bucketObservations,
+		bucketRepairReceipts,
 	}
 	return db.Update(func(tx *bbolt.Tx) error {
 		for _, name := range buckets {

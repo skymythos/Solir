@@ -43,7 +43,10 @@ type RuntimeConfig struct {
 	Client              *Client
 	ResolveCLIToken     func(ctx context.Context, host string) (string, bool)
 	OnSessionPRsChanged func(sessionID string, prURLs []string)
+	ObserveThread       func(sessionID string) ThreadObserver
 	OnPRWatchEvent      func(ev PRWatchEvent) error
+	RepairEnabled       func(sessionID, url, head string) bool
+	OnRepairCandidate   func(context.Context, RepairCandidate) error
 	OnPRMerged          func(sessionID string, ref PRRef, baseBranch string)
 	OnStatusChanged     func()
 }
@@ -60,6 +63,7 @@ type Runtime struct {
 	lastError        string
 	lastState        clefpb.PluginConnectionState
 	mergedDispatched map[string]bool
+	repairEpoch      uint64
 
 	pollGate   chan struct{}
 	refresh    chan struct{}
@@ -109,6 +113,9 @@ func (r *Runtime) Reconfigure(ctx context.Context, cfg map[string]string, getSec
 
 func (r *Runtime) applyConfig(cfg map[string]string, getSecret func(string) (string, bool)) {
 	r.mu.Lock()
+	if r.config["pr_watch_mode"] != cfg["pr_watch_mode"] || r.config["default_host"] != cfg["default_host"] {
+		r.repairEpoch++
+	}
 	r.config = maps.Clone(cfg)
 	if getSecret != nil {
 		r.getSecret = getSecret
@@ -144,6 +151,9 @@ func (r *Runtime) stopWatchLoop() {
 	if cancel != nil {
 		cancel()
 	}
+	r.mu.Lock()
+	r.repairEpoch++
+	r.mu.Unlock()
 	r.loopWG.Wait()
 }
 
@@ -391,4 +401,25 @@ func classifyAuthOrError(err error) clefpb.PluginConnectionState {
 		return clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_AUTH_ERROR
 	}
 	return clefpb.PluginConnectionState_PLUGIN_CONNECTION_STATE_ERROR
+}
+
+const prMergeSyncCooldown = 10 * time.Second
+
+type MergeSyncLimiter struct {
+	mu       sync.Mutex
+	lastSync map[string]time.Time
+}
+
+func (l *MergeSyncLimiter) Allow(projectDir string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.lastSync == nil {
+		l.lastSync = make(map[string]time.Time)
+	}
+	now := time.Now()
+	if prev, ok := l.lastSync[projectDir]; ok && now.Sub(prev) < prMergeSyncCooldown {
+		return false
+	}
+	l.lastSync[projectDir] = now
+	return true
 }

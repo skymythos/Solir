@@ -28,8 +28,11 @@ const (
 )
 
 type watchSweep struct {
-	reads   map[watchReadKey]watchRead
-	purpose refreshPurpose
+	observers map[string]ThreadObserver
+	reads     map[watchReadKey]watchRead
+	purpose   refreshPurpose
+	repairs   map[watchReadKey]repairRead
+	epoch     uint64
 }
 
 func (r *Runtime) PollOnce(ctx context.Context) (int, error) {
@@ -50,7 +53,11 @@ func (r *Runtime) pollWatches(ctx context.Context, purpose refreshPurpose) (int,
 	if err != nil {
 		return 0, err
 	}
-	sweep := watchSweep{reads: make(map[watchReadKey]watchRead), purpose: purpose}
+	sweep := watchSweep{
+		reads: make(map[watchReadKey]watchRead), purpose: purpose,
+		observers: r.threadObservers(refs),
+		repairs:   make(map[watchReadKey]repairRead), epoch: r.repairGeneration(),
+	}
 	updated := 0
 	var failures []error
 	for _, sub := range refs {
@@ -87,7 +94,7 @@ func (r *Runtime) pollSubscriber(ctx context.Context, sweep watchSweep, sub brid
 	if read.err != nil {
 		return false, read.err
 	}
-	return r.reconcileSubscriber(ctx, key, sub, read.status, sweep.purpose)
+	return r.reconcileSubscriber(ctx, key, sub, read.status, sweep)
 }
 
 func (r *Runtime) authorizeWatch(ctx context.Context, key watchReadKey) error {
@@ -104,7 +111,7 @@ func (r *Runtime) authorizeWatch(ctx context.Context, key watchReadKey) error {
 	return nil
 }
 
-func (r *Runtime) reconcileSubscriber(ctx context.Context, key watchReadKey, sub bridgeindex.PRSessionRef, st PRStatus, purpose refreshPurpose) (bool, error) {
+func (r *Runtime) reconcileSubscriber(ctx context.Context, key watchReadKey, sub bridgeindex.PRSessionRef, st PRStatus, sweep watchSweep) (bool, error) {
 	delivered := false
 	for r.cfg.OnPRWatchEvent != nil && (sub.Watch.Pending != nil || sub.Watch.DeliveredSignature != st.Signature) {
 		if err := r.authorizeWatch(ctx, key); err != nil {
@@ -127,20 +134,34 @@ func (r *Runtime) reconcileSubscriber(ctx context.Context, key watchReadKey, sub
 		}
 		delivered = true
 	}
-	if purpose == observeOnly {
-		return delivered, nil
+	if err := r.observeThread(ctx, key, sub, st, sweep.observers[sub.SessionID]); err != nil {
+		return delivered, err
 	}
-	return delivered, r.syncObservedMerge(ctx, key, sub, st, purpose)
+	return delivered, r.afterObservation(ctx, key, sub, st, sweep)
+}
+
+func (r *Runtime) afterObservation(ctx context.Context, key watchReadKey, sub bridgeindex.PRSessionRef, st PRStatus, sweep watchSweep) error {
+	if sweep.purpose == observeOnly {
+		return nil
+	}
+	if sweep.purpose == scheduledRefresh && !st.Merged {
+		return r.offerRepair(ctx, key, sub, st, sweep)
+	}
+	return r.syncObservedMerge(ctx, key, sub, st, sweep.purpose)
+}
+
+func (r *Runtime) currentWatch(ctx context.Context, key watchReadKey, sub bridgeindex.PRSessionRef) (bool, error) {
+	if err := r.authorizeWatch(ctx, key); err != nil {
+		return false, err
+	}
+	return r.cfg.BridgeIndex.PRWatchCurrent(sub)
 }
 
 func (r *Runtime) syncObservedMerge(ctx context.Context, key watchReadKey, sub bridgeindex.PRSessionRef, st PRStatus, purpose refreshPurpose) error {
 	if !st.Merged || !r.autoSyncMerged() || r.cfg.OnPRMerged == nil {
 		return nil
 	}
-	if err := r.authorizeWatch(ctx, key); err != nil {
-		return err
-	}
-	valid, err := r.cfg.BridgeIndex.PRWatchCurrent(sub)
+	valid, err := r.currentWatch(ctx, key, sub)
 	if err != nil || !valid {
 		return err
 	}
@@ -175,4 +196,22 @@ func (r *Runtime) deliverNotice(ctx context.Context, ref PRRef, sub bridgeindex.
 		return sub, false, err
 	}
 	return r.cfg.BridgeIndex.ConfirmPRNotice(sub)
+}
+
+func (ev PRWatchEvent) Message() string {
+	state := ev.CurrentStatus.State
+	if ev.CurrentStatus.Merged {
+		state = githubMerged
+	}
+	return fmt.Sprintf(
+		"PR Watch [%s]: %s/%s#%d (%s) state=%s mergeable=%s review=%s remote-head=%s remote-checks=%s",
+		ev.Mode,
+		ev.Ref.Owner,
+		ev.Ref.Repo,
+		ev.Ref.Number,
+		ev.Ref.URL,
+		state,
+		ev.CurrentStatus.Mergeable,
+		ev.CurrentStatus.ReviewDecision, ev.CurrentStatus.HeadSHA, ev.CurrentStatus.ChecksState,
+	)
 }
