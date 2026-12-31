@@ -60,7 +60,6 @@ export function formalScope() {
     "packages/stave/src/state/tabSafety.ts",
     "packages/stave/src/types/workspace.ts",
     "packages/stave/src/scheduler/clock.ts",
-    "packages/stave/src/controllers/sendReceipt.ts",
     "packages/stave/src/types/fileDocument.ts",
     "packages/stave/src/state/fileDocuments.ts",
     "packages/stave/src/state/approvals.ts",
@@ -68,15 +67,31 @@ export function formalScope() {
     assert.deepEqual(modelTargets([file]), ["model-clef"], file);
   }
   assert.deepEqual(modelTargets(["crates/native-modules/src/store.rs"]), ["model-i18n"]);
-  assert.deepEqual(modelTargets(["internal/clef/coordination_wakeup.go"]), [
-    "model-clef",
-    "model-coordination",
-  ]);
-  assert.deepEqual(modelTargets(["internal/clef/handlers_orchestration.go"]), [
-    "model-clef",
-    "model-coordination",
-  ]);
-  assert.deepEqual(modelTargets(["formal/clef/CoordinationWave.tla"]), ["model-coordination"]);
+  for (const file of [
+    "internal/clef/coordination_wakeup.go",
+    "internal/clef/handlers_orchestration.go",
+    "internal/clef/orchestration/repair.go",
+    "internal/bridgeindex/github.go",
+    "internal/plugins/github/pr_watch.go",
+    "internal/sessionlog/log.go",
+    "packages/stave/src/controllers/sendReceipt.ts",
+    "packages/stave/src/clef/projectConfig.ts",
+    "proto/solir/clef/v1/workspace.proto",
+  ]) {
+    assert.deepEqual(modelTargets([file]), ["model-clef", "model-coordination"], file);
+  }
+  for (const file of [
+    "formal/clef/CoordinationWave.tla",
+    "formal/clef/ProjectReply.tla",
+    "formal/clef/Projects.lean",
+    "formal/clef/project_checks.py",
+    "packages/stave/src/types/threadDelivery.ts",
+    "packages/ui-react/src/components/VerifiedChangeBar.tsx",
+    "packages/ui-react/src/components/settings/CoordinationLimits.tsx",
+  ]) {
+    assert.deepEqual(modelTargets([file]), ["model-coordination"], file);
+  }
+  assert.deepEqual(modelTargets(["packages/ui-react/src/components/TopGlassBar.tsx"]), []);
   assert.deepEqual(modelTargets(["packages/i18n/locales/en-US/web.json"]), ["model-i18n"]);
   assert.deepEqual(modelTargets(["internal/clef/verification.go", "internal/sandbox/policy.go"]), [
     "model-clef",

@@ -59,6 +59,8 @@ inductive ClefOp where
   | orchestrationDagDispatch
   | orchestrationGateCreate
   | orchestrationGateResolve
+  | coordinationSettings
+  | coordinationResolve
   | trustLedgerList
   | trustLedgerSet
   | auditReceiptsList
@@ -190,6 +192,8 @@ def opTrustTier : ClefOp → OpTrustTier
   | .orchestrationDagDispatch => .trustLocalHostOnly
   | .orchestrationGateCreate  => .trustLocalHostOnly
   | .orchestrationGateResolve => .trustLocalHostOnly
+  | .coordinationSettings     => .trustLocalHostOnly
+  | .coordinationResolve      => .trustLocalHostOnly
   | .trustLedgerList          => .trustPairedDevice
   | .trustLedgerSet           => .trustLocalHostOnly
   | .auditReceiptsList        => .trustPairedDevice
@@ -1141,10 +1145,17 @@ def isGovernanceOrDagMutationOp : ClefOp → Bool
   | .orchestrationDagDispatch => true
   | .orchestrationGateCreate  => true
   | .orchestrationGateResolve => true
+  | .coordinationSettings     => true
+  | .coordinationResolve      => true
   | .trustLedgerSet           => true
   | .guardianSetPolicy        => true
   | .guardianOverride         => true
   | _                         => false
+
+theorem coordination_requires_local_ipc (peer : PeerTransport) :
+    (authorizeOp peer .coordinationSettings = true ↔ peer = .localIPC) ∧
+    (authorizeOp peer .coordinationResolve = true ↔ peer = .localIPC) := by
+  cases peer <;> simp [authorizeOp, opTrustTier]
 
 theorem paired_device_cannot_mutate_governance_or_dag
     (op : ClefOp)

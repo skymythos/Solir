@@ -617,6 +617,15 @@ VerifiedMerge(tier, reviewed, passed, current) ==
   /\ worktreeMutationPeers' = worktreeMutationPeers \cup {tier}
   /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, governanceVars, dagVars, a2uiVars>>
 
+CoordinationSettingsOrResolve(tier) ==
+  /\ CanActivateDomain(governanceDomainActive)
+  /\ tier \in PeerTiers
+  /\ AuthorizeLocalOnly(tier)
+  /\ tier \notin governanceMutationPeers
+  /\ governanceMutationPeers' = governanceMutationPeers \cup {tier}
+  /\ UNCHANGED <<guardianEnabled, guardianAllowedRedline, hookTrustedHashes, hookExecutedHashes, hookMutationPeers, agentEnvSecrets, relayLeasesIssued, pluginTrustedCaps, pluginAutoAppliedGrowth>>
+  /\ UNCHANGED <<syncVars, sandboxVars, secretVars, computerUseVars, approvalVars, ptyVars, browserVars, worktreeVars, dagVars, a2uiVars>>
+
 SetGuardianPolicy(tier) ==
   /\ CanActivateDomain(governanceDomainActive)
   /\ tier \in PeerTiers
@@ -744,6 +753,7 @@ Next ==
   \/ \E tier \in PeerTiers, p \in AllWorktreeTargets : WorktreeCreate(tier, p)
   \/ \E tier \in PeerTiers : WorktreeDelete(tier)
   \/ \E tier \in PeerTiers, r,p,c \in BOOLEAN : VerifiedMerge(tier,r,p,c)
+  \/ \E tier \in PeerTiers : CoordinationSettingsOrResolve(tier)
   \/ \E tier \in PeerTiers : SetGuardianPolicy(tier)
   \/ \E ac \in GuardianActionClasses : GuardianTriage(ac)
   \/ \E tier \in PeerTiers, h \in HookHashes : TrustHookHash(tier, h)
@@ -795,6 +805,7 @@ TrustTierEnforcement ==
   /\ "paired_p2p" \notin maasPeers
   /\ "paired_p2p" \notin discoveryPeers
   /\ "paired_p2p" \notin computerUsePeers
+  /\ "paired_p2p" \notin governanceMutationPeers
   /\ (CanAttachComputerUse(FALSE) => (computerUseEnabled /\ computerUseHostActive))
 
 ComputerUseAdmissionGated ==

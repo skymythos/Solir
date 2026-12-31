@@ -1,6 +1,6 @@
 {
   "model-clef": [
-    "^formal/clef/(?!CoordinationWave)",
+    "^formal/clef/(?!CoordinationWave|Project|project_checks)",
     "^internal/(clef|clefclient|auth|bridgeindex|bus|identifier|sandbox|statefile|supervisor|isolation|pty|projects|hooks|tools|runtime|plugins|daemon|connector|ws|sessionlog|remote|mcp|localenv)/",
     "^proto/",
     "^crates/pqc-updater/src/",
@@ -10,10 +10,11 @@
     "^apps/(desktop/(src-tauri/src|native)|canvas/src/bootstrap)/"
   ],
   "model-coordination": [
-    "^formal/clef/CoordinationWave",
-    "^internal/clef/(coordina|verif|quality_gate|handlers_orchestration|orchestration)",
-    "^proto/.*(orchestration|sessions)",
-    "^packages/stave/src/.*(coordina|orchestration)"
+    "^formal/clef/($|CoordinationWave|Project|project_checks)",
+    "^internal/clef/(coordina|verif|quality_gate|handlers_orchestration|orchestration|project_proposal|proposal_dispatch|session_send|session_goal|goal_execution|queue_recovery|state_persist|gateway_approval|trust_policy|turn_execution|run_lifecycle|agent_permissions|decision_gate|github_bridge|im_approval|follow_up|handlers_plugins|handlers_workspace|handlers_project_script|projection/agent_activity)",
+    "^internal/(plugins/github/|bridgeindex/github|projects/(verification|worktree)|sessionlog/(history|replay|log)[.]go)",
+    "^proto/.*(orchestration|sessions|workspace|ops)",
+    "^packages/(stave|ui-react)/src/.*([Cc]oordina|[Oo]rchestration|dagMappers|[Pp]rojectThread|[Tt]hread(Overview|Card|Start|Delivery|Status)|[Vv]erif|[Dd]ecisionGate|sessionController|parseSession|workspaceOpsController|workspaceOpsMappers|projectConfig|chatController|sendReceipt|useComposerController|useComposerHooks|useBatchConsent|[Pp]rojectRefresh)"
   ],
   "model-i18n": [
     "^formal/i18n/",

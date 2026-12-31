@@ -102,7 +102,7 @@ fix:
 	pnpm codegen:i18n
 	@echo "FIX OK: Mechanical formatting, go.mod, depaware, Protobuf, and i18n synced."
 
-.PHONY: check-runner check-workflow check-nightly check-nilaway test-go model-clef model-coordination model-i18n check-tlc check-lean
+.PHONY: check-runner check-workflow check-nightly check-nilaway test-go model-clef model-coordination model-coordination-faults model-i18n check-tlc check-lean
 check-runner:
 	python3 -B scripts/test-solir-quality.py
 
@@ -136,12 +136,17 @@ check-lean:
 model-clef: check-tlc check-lean
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers auto -cleanup -config formal/clef/ClefSync.cfg formal/clef/ClefSync.tla
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers 2 -cleanup -config formal/clef/RunLifecycle.cfg formal/clef/RunLifecycle.tla
+	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers 2 -cleanup -config formal/clef/DesktopUpdate.cfg formal/clef/DesktopUpdate.tla
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers 2 -cleanup -config formal/clef/ResponseHistory.cfg formal/clef/ResponseHistory.tla
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers 2 -cleanup -config formal/clef/PromptPrediction.cfg formal/clef/PromptPrediction.tla
 	"$(LEAN_BIN)" formal/clef/ClefInvariants.lean
 
-model-coordination: check-tlc
-	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers auto -cleanup -config formal/clef/CoordinationWave.cfg formal/clef/CoordinationWave.tla
+model-coordination: check-tlc check-lean
+	python3 -B formal/clef/project_checks.py "$(TLA2TOOLS_JAR)"
+	"$(LEAN_BIN)" -DwarningAsError=true formal/clef/Projects.lean
+
+model-coordination-faults: check-tlc
+	python3 -B formal/clef/project_checks.py "$(TLA2TOOLS_JAR)" --faults
 
 model-i18n: check-tlc check-lean
 	java -XX:+UseParallelGC -cp "$(TLA2TOOLS_JAR)" tlc2.TLC -workers auto -cleanup -config formal/i18n/SolirI18nOta.cfg formal/i18n/SolirI18nOta.tla
