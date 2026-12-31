@@ -17,8 +17,9 @@ const (
 )
 
 type ThreadPatch struct {
-	Paths []string
-	Diff  string
+	ReviewRevision string
+	Paths          []string
+	Diff           string
 }
 
 type verificationIndex struct {
@@ -35,6 +36,19 @@ func (i verificationIndex) git(ctx context.Context, input, operation string, arg
 		return "", fmt.Errorf("verification %s: %w", operation, err)
 	}
 	return string(out), nil
+}
+
+func ReviewThread(ctx context.Context, dir, base string) (ThreadPatch, error) {
+	version, err := ReadReviewVersion(ctx, dir, base)
+	if err != nil {
+		return ThreadPatch{}, err
+	}
+	patch, err := SnapshotThread(ctx, dir, base)
+	if err != nil {
+		return ThreadPatch{}, err
+	}
+	patch.ReviewRevision = version.Revision
+	return patch, nil
 }
 
 func SnapshotThread(ctx context.Context, dir, base string) (ThreadPatch, error) {
@@ -74,7 +88,7 @@ func (idx verificationIndex) patch(ctx context.Context, base string) (ThreadPatc
 	if len(patch) > maxVerificationPatchBytes || !utf8.ValidString(patch) || strings.Contains(patch, "\nGIT binary patch\n") {
 		return ThreadPatch{}, errors.New("complete text diff required for automatic review")
 	}
-	return ThreadPatch{paths, patch}, nil
+	return ThreadPatch{Paths: paths, Diff: patch}, nil
 }
 
 func reviewablePath(p string) bool {
@@ -159,11 +173,15 @@ func (b VerificationBranch) CheckRevision(ctx context.Context, repo string) erro
 	return nil
 }
 
-func (b VerificationBranch) Merge(ctx context.Context, repo string) error {
+func (b VerificationBranch) CheckMerge(ctx context.Context, repo string) error {
 	if err := b.CheckRevision(ctx, repo); err != nil {
 		return err
 	}
-	if err := b.checkMergePaths(ctx, repo); err != nil {
+	return b.checkMergePaths(ctx, repo)
+}
+
+func (b VerificationBranch) Merge(ctx context.Context, repo string) error {
+	if err := b.CheckMerge(ctx, repo); err != nil {
 		return err
 	}
 	out, err := RunGit(ctx, repo, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", b.Commit)

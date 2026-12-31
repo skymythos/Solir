@@ -36,35 +36,53 @@ func ResolveGitHead(ctx context.Context, dir string) string {
 // CollectWorktreeDiff gathers git status, per-file line counts, and bounded patch previews
 // inside workDir relative to baseCommit (falling back to HEAD / working tree when empty).
 func CollectWorktreeDiff(ctx context.Context, workDir, baseCommit string) (summary string, files []DiffFile) {
-	files = []DiffFile{}
-	if workDir == "" || !isGitRepo(ctx, workDir) {
-		return "not a Git repository", files
-	}
+	diff := ReadWorktreeDiff(ctx, workDir, baseCommit)
+	return diff.Summary, diff.Files
+}
 
+type DiffManifest struct {
+	Summary  string
+	Files    []DiffFile
+	Complete bool
+}
+
+func ReadWorktreeDiff(ctx context.Context, workDir, baseCommit string) DiffManifest {
+	if workDir == "" || !isGitRepo(ctx, workDir) {
+		return DiffManifest{Summary: "not a Git repository"}
+	}
 	ref := strings.TrimSpace(baseCommit)
 	if ref == "" && hasGitHEAD(ctx, workDir) {
 		ref = "HEAD"
 	}
-	statusOut, _ := RunGit(ctx, workDir, "-c", "core.quotepath=false", "status", "--porcelain", "--no-renames", "--untracked-files=all")
-	numstatOut, patchOut := collectGitDiffOutput(ctx, workDir, ref)
-
+	statusOut, err := RunGit(ctx, workDir, "-c", "core.quotepath=false", "status", "--porcelain", "--no-renames", "--untracked-files=all")
+	if err != nil {
+		return DiffManifest{Summary: "Git status unavailable"}
+	}
+	numstatOut, patchOut, err := collectGitDiffOutput(ctx, workDir, ref)
+	if err != nil {
+		return DiffManifest{Summary: "Git diff unavailable"}
+	}
 	statByFile := parseGitNumstat(numstatOut)
 	patchByFile := splitUnifiedDiff(patchOut)
-
 	files, seen := parseGitStatusFiles(workDir, statusOut, statByFile, patchByFile)
 	files = appendUnseenStatFiles(files, seen, statByFile, patchByFile)
-	return summarizeDiffFiles(files), files
+	if len(files) == 0 && (statusOut != "" || numstatOut != "" || patchOut != "") {
+		return DiffManifest{Summary: "No reviewable paths"}
+	}
+	return DiffManifest{Summary: summarizeDiffFiles(files), Files: files, Complete: true}
 }
 
-func collectGitDiffOutput(ctx context.Context, workDir, ref string) (string, string) {
+func collectGitDiffOutput(ctx context.Context, workDir, ref string) (string, string, error) {
+	args := []string{"-c", "core.quotepath=false", "diff", "--no-renames", "--no-textconv", "--no-ext-diff"}
 	if ref != "" {
-		numstatOut, _ := RunGit(ctx, workDir, "-c", "core.quotepath=false", "diff", "--no-renames", "--no-textconv", ref, "--numstat")
-		patchOut, _ := RunGit(ctx, workDir, "-c", "core.quotepath=false", "diff", "--no-renames", "--no-textconv", ref, "--no-ext-diff")
-		return numstatOut, patchOut
+		args = append(args, ref)
 	}
-	numstatOut, _ := RunGit(ctx, workDir, "-c", "core.quotepath=false", "diff", "--no-renames", "--no-textconv", "--numstat")
-	patchOut, _ := RunGit(ctx, workDir, "-c", "core.quotepath=false", "diff", "--no-renames", "--no-textconv", "--no-ext-diff")
-	return numstatOut, patchOut
+	stats, err := RunGit(ctx, workDir, append(args, "--numstat")...)
+	if err != nil {
+		return "", "", err
+	}
+	patch, err := RunGit(ctx, workDir, args...)
+	return stats, patch, err
 }
 
 func parseGitNumstat(numstatOut string) map[string][2]int {

@@ -227,3 +227,17 @@ func TestRecoverVerificationPreservesUnrelatedEdits(t *testing.T) {
 		}
 	}
 }
+
+func TestWorktreeManifestDistinguishesEmptyFromMissingEvidence(t *testing.T) {
+	repo := t.TempDir()
+	setupWorktreeTestRepo(t, repo)
+	if diff := ReadWorktreeDiff(t.Context(), repo, "HEAD"); !diff.Complete || len(diff.Files) != 0 {
+		t.Fatalf("clean repository: %+v", diff)
+	}
+	if diff := ReadWorktreeDiff(t.Context(), repo, "missing-base"); diff.Complete {
+		t.Fatalf("missing baseline counted as clean: %+v", diff)
+	}
+	if diff := ReadWorktreeDiff(t.Context(), "", "HEAD"); diff.Complete {
+		t.Fatalf("missing worktree counted as clean: %+v", diff)
+	}
+}

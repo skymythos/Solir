@@ -14,6 +14,7 @@ import (
 )
 
 const knowledgeSections = 2
+const MissingMemoryRevision = "absent"
 
 const (
 	maxPromptMemoryChars   = 4000
@@ -95,6 +96,9 @@ func writeProjectMemoryLocked(memPath, content, expectedRevision string) (Projec
 	current, err := readProjectMemorySnapshot(memPath)
 	if err != nil {
 		return ProjectMemorySnapshot{}, err
+	}
+	if expectedRevision == MissingMemoryRevision && current.Revision == "" {
+		expectedRevision = ""
 	}
 	if expectedRevision != "" && current.Revision != expectedRevision {
 		return ProjectMemorySnapshot{}, ErrRevisionConflict
@@ -301,6 +305,15 @@ func (m *Manager) DeleteProjectArtifact(projectID, relPath string) error {
 }
 
 const maxTailNewlineLookaheadRunes = 256
+
+func (s ProjectMemorySnapshot) DecisionContext() string {
+	const lead = maxPromptMemoryChars / 2
+	text := []rune(strings.TrimSpace(s.Content))
+	if len(text) <= maxPromptMemoryChars {
+		return string(text)
+	}
+	return string(text[:lead]) + "\n[Middle entries omitted]\n" + string(text[len(text)-lead:])
+}
 
 func formatBoundedMemoryPrompt(content string) string {
 	trimmed := strings.TrimSpace(content)

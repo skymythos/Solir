@@ -149,3 +149,23 @@ func TestBuildProjectKnowledgePromptSectionRetainsNewestTail(t *testing.T) {
 		t.Fatalf("expected oldest entry omitted when exceeding limit, got:\n%s", section)
 	}
 }
+
+func TestProjectInstructionsFirstWriterAndBound(t *testing.T) {
+	mgr := NewManager(t.TempDir(), nil)
+	content := "Goal: reduce latency.\n" + strings.Repeat("a", maxPromptMemoryChars) + "\nLater: profile first."
+	first, err := mgr.WriteProjectMemory("one", content, MissingMemoryRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.WriteProjectMemory("one", "older", MissingMemoryRevision); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("overwriting initial instructions: %v", err)
+	}
+	got := first.DecisionContext()
+	if !strings.HasPrefix(got, "Goal: reduce latency.") || !strings.HasSuffix(got, "Later: profile first.") || len(got) > maxPromptMemoryChars+40 {
+		t.Fatal("lost goal, latest entry, or exceeded prompt bound")
+	}
+	stored, err := mgr.ReadProjectMemory("one")
+	if err != nil || stored.Content != content {
+		t.Fatal("prompt truncation or stale write changed durable memory")
+	}
+}
