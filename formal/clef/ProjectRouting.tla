@@ -59,4 +59,3 @@ ReachCard == ~(result = "review" /\ approved /\ notes # {} /\ sources # {})
 ReachResearch == ~(result = "report" /\ notes = Threads /\ sources = {})
 ReachMissing == ~(Ready /\ receipts # Threads /\ patches = reserved /\ reserved # {} /\ ~ENABLED Review)
 =============================================================================
-
