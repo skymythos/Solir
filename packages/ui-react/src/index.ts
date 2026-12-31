@@ -1,5 +1,10 @@
 export { StaveProvider, useStaveGraph, useSlice } from "./primitives/StaveContext";
 export { SolirWorkspace } from "./components/shell/SolirWorkspace";
+export {
+  DesktopUpdateProvider,
+  type DesktopUpdateHost,
+  type DesktopUpdateStatus,
+} from "./components/sidebar/DesktopUpdate";
 export { MiniOverlayApp } from "./components/MiniOverlayApp";
 export { WorkbenchTabBody } from "./components/workbench/WorkbenchTabBody";
 export { resolveTabLabel } from "./lib/workbenchTools";

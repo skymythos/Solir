@@ -1,11 +1,18 @@
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { StaveObjectGraph } from "@solir/stave";
-import { WindowCloseDialog, MiniOverlayApp, SolirWorkspace, StaveProvider } from "@solir/ui-react";
+import {
+  DesktopUpdateProvider,
+  WindowCloseDialog,
+  MiniOverlayApp,
+  SolirWorkspace,
+  StaveProvider,
+} from "@solir/ui-react";
 import { DetachedTabView } from "./DetachedTabView";
 import { bootstrapCanvasGraph } from "./bootstrap/createCanvasGraph";
 import { bindDetachedTarget, type BoundWindow } from "./bootstrap/bindDetachedTarget";
 import { getWindowClose } from "./bootstrap/tauriNativeModules";
+import { desktopUpdateHost } from "./bootstrap/desktopUpdate";
 import "./index.css";
 
 export function resolveSurfaceView(search: string, target?: BoundWindow): ReactNode {
@@ -87,11 +94,14 @@ function renderCanvas(
     rootEl.ownerDocument.head.append(policy);
   }
   const root = createRoot(rootEl);
+  const updates = desktopUpdateHost(search);
   const render = (dialog?: ReactNode) =>
     root.render(
       <StrictMode>
         <StaveProvider graph={graph} registry={registry}>
-          {resolveSurfaceView(search, tab)}
+          <DesktopUpdateProvider value={updates}>
+            {resolveSurfaceView(search, tab)}
+          </DesktopUpdateProvider>
           {dialog}
         </StaveProvider>
       </StrictMode>

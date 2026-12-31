@@ -15,6 +15,8 @@ mod runtime_commands;
 pub mod sidecar;
 mod thread_links;
 mod tray_menu;
+#[cfg(target_os = "macos")]
+mod update;
 mod workspace_menu;
 
 use std::sync::{Arc, Mutex};
@@ -199,6 +201,19 @@ pub(crate) const MACOS_TRAY_TEMPLATE_ICON: tauri::image::Image<'static> =
     tauri::include_image!("icons/tray-template@2x.png");
 
 pub fn run_tauri_app() {
+    #[cfg(target_os = "macos")]
+    if sidecar::host::requested() {
+        if let Err(error) = sidecar::host::serve() {
+            eprintln!("solir native host: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    let bg = placement::background_launch();
+    if !bg && std::env::var("SOLIR_BACKGROUND_LAUNCH").as_deref() == Ok("1") {
+        eprintln!("Background launch requires private display bounds");
+        std::process::exit(1);
+    }
     let byo_relay = std::env::var("SOLIR_IROH_RELAY_URL").ok();
     let runtime = DesktopShellRuntime::new(current_target_os(), byo_relay);
     let i18n_store = DesktopI18nStore::hydrate(&runtime, 1);
@@ -214,6 +229,12 @@ pub fn run_tauri_app() {
     let computer_use_for_exit = Arc::clone(&computer_use);
 
     let dispatch: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        #[cfg(target_os = "macos")]
+        update::install_staged_update,
+        #[cfg(target_os = "macos")]
+        update::channel::desktop_update_status,
+        #[cfg(target_os = "macos")]
+        update::channel::retry_desktop_update,
         runtime_commands::get_desktop_runtime_info,
         runtime_commands::verify_pqc_update,
         runtime_commands::set_window_vibrancy,
@@ -249,10 +270,14 @@ pub fn run_tauri_app() {
         media::dictation_start,
         media::dictation_stop
     ];
-    let bg = placement::background_launch();
+    let context = tauri::generate_context!();
     let app_builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
-    let app_builder = app_builder.activate_ignoring_other_apps(!bg);
+    let app_builder = app_builder
+        .activate_ignoring_other_apps(!bg)
+        .manage(update::Installer::default());
+    #[cfg(target_os = "macos")]
+    let (app_builder, context) = update::configure(app_builder, context);
     let app = app_builder
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -388,20 +413,46 @@ pub fn run_tauri_app() {
             mount_main_window_glass(app, &main_win);
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to build Solir Tauri 2 application");
 
     #[cfg(target_os = "macos")]
-    if bg {
-        let _ = app
-            .handle()
-            .set_activation_policy(tauri::ActivationPolicy::Accessory);
-    }
+    let app = {
+        let mut app = app;
+        if bg {
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            app.set_dock_visibility(false);
+        }
+        app
+    };
 
+    #[cfg(target_os = "macos")]
+    let mut restarting = false;
+    #[cfg(target_os = "macos")]
+    sidecar::rotation::schedule(app.handle());
+    #[cfg(target_os = "macos")]
+    update::channel::start(app.handle());
     app.run(move |handle, event| {
         #[cfg(target_os = "macos")]
         if let RunEvent::Opened { ref urls } = event {
             thread_links::opened(handle, urls);
+        }
+        #[cfg(target_os = "macos")]
+        if let RunEvent::ExitRequested { code, ref api, .. } = event {
+            match update::exit_action(handle, code) {
+                update::ExitAction::Wait => {
+                    api.prevent_exit();
+                    return;
+                }
+                update::ExitAction::Replace => {
+                    restarting = true;
+                    if let Err(err) = placement::save(handle) {
+                        eprintln!("Window placement: {err}");
+                    }
+                    return;
+                }
+                update::ExitAction::Ordinary => restarting = code == Some(tauri::RESTART_EXIT_CODE),
+            }
         }
         if let RunEvent::ExitRequested { ref api, .. } = event {
             if delight::guard_exit(handle) {
@@ -421,91 +472,16 @@ pub fn run_tauri_app() {
             if let Ok(mut guard) = computer_use_for_exit.lock() {
                 guard.stop();
             }
+            #[cfg(target_os = "macos")]
+            if restarting {
+                sidecar_for_exit.detach();
+                update::relaunch(handle);
+                return;
+            }
             sidecar_for_exit.stop();
         }
     });
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::i18n_gen::SolirTextKey;
-
-    #[test]
-    fn desktop_i18n_store_enforces_orthogonal_clocks_and_redb_persistence() {
-        let rt = DesktopShellRuntime::new(DesktopTargetOS::MacOS, None);
-        let mut store = DesktopI18nStore::hydrate(&rt, 1);
-        assert_eq!(store.t(SolirTextKey::TrayQuit), "Quit Solir");
-
-        let pkt_zh = NativeI18nSyncPacket {
-            op: "i18n.sync".into(),
-            locale: "zh-CN".into(),
-            preference: "zh-CN".into(),
-            pref_seq: 2,
-            ota_epoch: 1,
-            manifest_seq: i18n_gen::NATIVE_I18N_BUNDLED_SEQ,
-            schema_prefix_hash: i18n_gen::NATIVE_I18N_SCHEMA_HASH.into(),
-            revision: i18n_gen::NATIVE_I18N_REVISION.into(),
-            strings: None,
-        };
-        assert!(store.apply_sync(&rt, &pkt_zh));
-        assert_eq!(
-            store.t(SolirTextKey::TrayQuit),
-            i18n_gen::ZH_CN_TABLE[SolirTextKey::TrayQuit as usize]
-        );
-
-        let pkt_stale_pref = NativeI18nSyncPacket {
-            op: "i18n.sync".into(),
-            locale: "en-US".into(),
-            preference: "en-US".into(),
-            pref_seq: 1,
-            ota_epoch: 2,
-            manifest_seq: i18n_gen::NATIVE_I18N_BUNDLED_SEQ + 1,
-            schema_prefix_hash: i18n_gen::NATIVE_I18N_SCHEMA_HASH.into(),
-            revision: "ota-v2".into(),
-            strings: Some(
-                i18n_gen::EN_US_TABLE
-                    .iter()
-                    .map(|s| (*s).to_string())
-                    .collect(),
-            ),
-        };
-        assert!(store.apply_sync(&rt, &pkt_stale_pref));
-        assert_eq!(store.locale, i18n_store::LocaleCode::ZhCN);
-        assert_eq!(
-            store.t(SolirTextKey::TrayQuit),
-            i18n_gen::ZH_CN_TABLE[SolirTextKey::TrayQuit as usize]
-        );
-    }
-
-    #[test]
-    fn macos_tray_template_and_bundle_icons_remain_transparent_and_monochrome() {
-        let tray_icon = MACOS_TRAY_TEMPLATE_ICON;
-        assert_eq!(tray_icon.width(), 36);
-        assert_eq!(tray_icon.height(), 44);
-        let rgba = tray_icon.rgba();
-        let stride = 36 * 4;
-        for (x, y) in [(0, 0), (35, 0), (0, 43), (35, 43)] {
-            assert_eq!(rgba[y * stride + x * 4 + 3], 0);
-        }
-        let mut opaque_count = 0usize;
-        let mut transparent_count = 0usize;
-        for px in rgba.as_chunks::<4>().0 {
-            assert_eq!((px[0], px[1], px[2]), (0, 0, 0));
-            if px[3] == 255 {
-                opaque_count += 1;
-            }
-            if px[3] == 0 {
-                transparent_count += 1;
-            }
-        }
-        assert!(opaque_count >= 200);
-        assert!(transparent_count >= 800);
-
-        const BUNDLE_ICON_32: tauri::image::Image<'static> =
-            tauri::include_image!("icons/32x32.png");
-        assert_eq!(BUNDLE_ICON_32.width(), 32);
-        assert_eq!(BUNDLE_ICON_32.height(), 32);
-        assert_eq!(BUNDLE_ICON_32.rgba()[3], 0);
-    }
-}
+mod desktop_tests;

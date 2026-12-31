@@ -31,6 +31,7 @@ const (
 	hostComputerUseSync = "computer_use.sync"
 	hostSystemWake      = "system.wake"
 	hostSecretsPersist  = "secrets.persist"
+	hostRuntimeDrain    = "runtime.drain"
 )
 
 const lockHeartbeatInterval = 10 * time.Second
@@ -45,9 +46,16 @@ type stdinHandshake struct {
 
 type parentControlMessage struct {
 	Op          string                    `json:"op"`
+	ID          uint64                    `json:"id,omitempty"`
 	Set         map[string]string         `json:"set,omitempty"`
 	Delete      []string                  `json:"delete,omitempty"`
 	ComputerUse *clef.ComputerUseEndpoint `json:"computerUse,omitempty"`
+}
+
+type runtimeDrainReceipt struct {
+	Op    string `json:"op"`
+	ID    uint64 `json:"id"`
+	Ready bool   `json:"ready"`
 }
 
 type readyBanner struct {
@@ -115,9 +123,10 @@ func runDaemon(socketPath string, useHandshake bool, stdin io.Reader, stdout io.
 	go runInstanceLockHeartbeat(ctx, lock)
 
 	var hs stdinHandshake
+	reader := bufio.NewReader(stdin)
 	if useHandshake {
 		var hsErr error
-		hs, hsErr = applyStdinHandshake(stdin, rt, cancel)
+		hs, hsErr = applyStdinHandshake(reader, rt)
 		if hsErr != nil {
 			return hsErr
 		}
@@ -130,19 +139,22 @@ func runDaemon(socketPath string, useHandshake bool, stdin io.Reader, stdout io.
 	defer func() { _ = os.Remove(socketPath) }()
 
 	var stdoutMu sync.Mutex
+	stdoutMu.Lock()
 	if useHandshake {
 		rt.SetPersistHostSecrets(func(setMap map[string]string, deleteKeys []string) {
 			emitPersistSecrets(&stdoutMu, stdout, setMap, deleteKeys)
 		})
 	}
-	stdoutMu.Lock()
 	emitReadyBanner(stdout, socketPath, rt)
 	stdoutMu.Unlock()
+	if useHandshake {
+		go watchParentControlStream(reader, rt.Gateway, cancel, &stdoutMu, stdout)
+	}
 	return awaitShutdown(ctx, cancel, errCh)
 }
 
-func applyStdinHandshake(stdin io.Reader, rt *daemon.Runtime, cancel context.CancelFunc) (stdinHandshake, error) {
-	hs, err := readHandshakeAndWatchParent(stdin, rt.Gateway, cancel)
+func applyStdinHandshake(reader *bufio.Reader, rt *daemon.Runtime) (stdinHandshake, error) {
+	hs, err := readHandshake(reader)
 	if err != nil {
 		return stdinHandshake{}, err
 	}
@@ -160,8 +172,7 @@ func applyStdinHandshake(stdin io.Reader, rt *daemon.Runtime, cancel context.Can
 	return hs, nil
 }
 
-func readHandshakeAndWatchParent(stdin io.Reader, gw *clef.Gateway, cancel context.CancelFunc) (stdinHandshake, error) {
-	reader := bufio.NewReader(stdin)
+func readHandshake(reader *bufio.Reader) (stdinHandshake, error) {
 	line, err := reader.ReadBytes('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return stdinHandshake{}, fmt.Errorf("read stdin handshake: %w", err)
@@ -172,24 +183,33 @@ func readHandshakeAndWatchParent(stdin io.Reader, gw *clef.Gateway, cancel conte
 			return stdinHandshake{}, fmt.Errorf("parse stdin handshake: %w", err)
 		}
 	}
-	// ExitWithParent + private NDJSON control channel (secrets.sync) exclusively from Native Host.
-	go watchParentControlStream(reader, gw, cancel)
 	return hs, nil
 }
 
-func watchParentControlStream(reader *bufio.Reader, gw *clef.Gateway, cancel context.CancelFunc) {
+func watchParentControlStream(reader *bufio.Reader, gw *clef.Gateway, cancel context.CancelFunc, mu *sync.Mutex, stdout io.Writer) {
 	defer cancel()
 	for {
 		line, err := reader.ReadBytes('\n')
-		trimmed := strings.TrimSpace(string(line))
-		if trimmed != "" && gw != nil {
-			var msg parentControlMessage
-			if uErr := json.Unmarshal([]byte(trimmed), &msg); uErr == nil {
-				applyParentControlMessage(gw, msg)
-			}
-		}
 		if err != nil {
 			return
+		}
+		var msg parentControlMessage
+		if json.Unmarshal(line, &msg) != nil {
+			continue
+		}
+		if msg.Op != hostRuntimeDrain {
+			applyParentControlMessage(gw, msg)
+			continue
+		}
+		if msg.ID == 0 {
+			continue
+		}
+		receipt := runtimeDrainReceipt{Op: hostRuntimeDrain, ID: msg.ID, Ready: gw.TryDrainRuntime()}
+		mu.Lock()
+		writeErr := json.NewEncoder(stdout).Encode(receipt)
+		mu.Unlock()
+		if writeErr != nil {
+			fmt.Fprintf(os.Stderr, "solird: runtime drain receipt: %v\n", writeErr)
 		}
 	}
 }

@@ -164,3 +164,66 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 }
+
+#[cfg(target_os = "macos")]
+pub(crate) mod desktop {
+    use super::*;
+    use std::os::unix::net::UnixStream;
+
+    pub(crate) const STARTUP: Duration = Duration::from_secs(10);
+
+    pub(crate) fn host_reply<T>(rx: &Receiver<T>, deadline: Instant) -> io::Result<T> {
+        rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(io::Error::other)
+    }
+
+    pub(crate) fn host_connection(stream: &UnixStream, client: bool) -> io::Result<()> {
+        let write_limit = if client {
+            STARTUP
+        } else {
+            Duration::from_secs(2)
+        };
+        stream.set_write_timeout(Some(write_limit))
+    }
+
+    pub(crate) fn host_handshake(stream: &UnixStream, pending: bool) -> io::Result<()> {
+        stream.set_read_timeout(pending.then_some(STARTUP))
+    }
+
+    pub(crate) fn poll_host() {
+        thread::park_timeout(DRIVER_POLL);
+    }
+
+    pub(crate) fn next_drain_probe() {
+        thread::park_timeout(Duration::from_secs(2));
+    }
+
+    pub(crate) async fn next_update_check() {
+        tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+    }
+
+    pub(crate) fn update_client() -> reqwest::ClientBuilder {
+        reqwest::Client::builder()
+            .https_only(true)
+            .connect_timeout(Duration::from_secs(12))
+    }
+
+    pub(crate) enum Download {
+        Proof,
+        Archive,
+    }
+
+    impl Download {
+        pub(crate) fn request(
+            self,
+            client: &reqwest::Client,
+            url: reqwest::Url,
+        ) -> reqwest::RequestBuilder {
+            let seconds = match self {
+                Self::Proof => 30,
+                Self::Archive => 600,
+            };
+            client.get(url).timeout(Duration::from_secs(seconds))
+        }
+    }
+}

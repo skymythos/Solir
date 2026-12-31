@@ -15,7 +15,13 @@ use ed25519_dalek::{Signer, SigningKey};
 use rand::rngs::OsRng;
 use serde::Deserialize;
 
+mod binaries;
+use binaries::{bundled_binaries, resolve_solird_binary};
 mod computer_use;
+#[cfg(target_os = "macos")]
+pub(crate) mod host;
+#[cfg(target_os = "macos")]
+pub(crate) mod rotation;
 pub use computer_use::{ComputerUseHostStatus, ComputerUseSidecar};
 
 struct Stream {
@@ -32,13 +38,41 @@ impl Drop for Stream {
     }
 }
 
+#[derive(Clone, serde::Serialize, Deserialize)]
+struct Bootstrap {
+    socket: String,
+    secret: String,
+    device: String,
+}
+
+enum Control {
+    Direct(ChildStdin, Child, Bootstrap),
+    #[cfg(target_os = "macos")]
+    Attached(Box<host::Attachment>),
+}
+
+impl Control {
+    fn boot(&self) -> &Bootstrap {
+        match self {
+            Self::Direct(_, _, boot) => boot,
+            #[cfg(target_os = "macos")]
+            Self::Attached(peer) => &peer.boot,
+        }
+    }
+
+    fn writer(&mut self) -> &mut dyn Write {
+        match self {
+            Self::Direct(pipe, _, _) => pipe,
+            #[cfg(target_os = "macos")]
+            Self::Attached(peer) => &mut peer.stream,
+        }
+    }
+}
+
 pub struct SolirdSidecar {
-    pub socket_path: String,
-    boot_secret: String,
     pub device_public_key_hex: String,
     signing_key: SigningKey,
-    stdin_guard: Mutex<Option<ChildStdin>>,
-    child: Mutex<Option<Child>>,
+    control: Mutex<Option<Control>>,
     streams: Mutex<HashMap<String, Stream>>,
 }
 
@@ -139,7 +173,10 @@ fn persist_line(vault: &KeychainVault, line: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn monitor_stdout(stdout: ChildStdout, vault: Arc<KeychainVault>) -> mpsc::Receiver<Ready> {
+fn monitor_stdout(
+    stdout: ChildStdout,
+    persist: impl Fn(String) -> Result<(), String> + Send + 'static,
+) -> mpsc::Receiver<Ready> {
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         let mut lines = BufReader::new(stdout).lines();
@@ -153,7 +190,7 @@ fn monitor_stdout(stdout: ChildStdout, vault: Arc<KeychainVault>) -> mpsc::Recei
             return;
         }
         for line in lines.map_while(Result::ok) {
-            if persist_line(&vault, &line).is_err() {
+            if persist(line).is_err() {
                 eprintln!("solird: credential persistence failed");
             }
         }
@@ -170,12 +207,23 @@ fn notify_closed(view: &tauri::Webview) {
 
 impl SolirdSidecar {
     pub fn start(vault: Arc<KeychainVault>) -> Result<Self, String> {
+        #[cfg(target_os = "macos")]
+        return host::attach(vault).map_err(|e| format!("attach native host: {e}"));
+        #[cfg(not(target_os = "macos"))]
+        Self::start_direct(vault.export_all_secrets(), move |line| {
+            persist_line(&vault, &line)
+        })
+    }
+
+    fn start_direct(
+        secrets: HashMap<String, String>,
+        persist: impl Fn(String) -> Result<(), String> + Send + 'static,
+    ) -> Result<Self, String> {
         let signing_key = load_or_create_host_signing_key()?;
         let device_public_key_hex = hex::encode(signing_key.verifying_key().to_bytes());
         let boot_secret = hex::encode(rand::random::<[u8; 32]>());
         let socket_path = socket_path();
         let bin = resolve_solird_binary()?;
-        let secrets = vault.export_all_secrets();
         let mut child = Command::new(&bin)
             .args(["--socket", &socket_path, "--handshake-stdin"])
             .stdin(Stdio::piped())
@@ -183,20 +231,25 @@ impl SolirdSidecar {
             .stderr(Stdio::inherit())
             .spawn()
             .map_err(|e| format!("failed to spawn solird ({}): {e}", bin.display()))?;
-        let stdin = child.stdin.take();
+        let stdin = child.stdin.take().ok_or("solird stdin unavailable")?;
         let stdout = child.stdout.take();
         let sidecar = Self {
-            socket_path,
-            boot_secret,
-            device_public_key_hex,
+            device_public_key_hex: device_public_key_hex.clone(),
             signing_key,
-            stdin_guard: Mutex::new(stdin),
-            child: Mutex::new(Some(child)),
+            control: Mutex::new(Some(Control::Direct(
+                stdin,
+                child,
+                Bootstrap {
+                    socket: socket_path.clone(),
+                    secret: boot_secret.clone(),
+                    device: device_public_key_hex,
+                },
+            ))),
             streams: Mutex::default(),
         };
-        let receiver = monitor_stdout(stdout.ok_or("solird stdout unavailable")?, vault);
+        let receiver = monitor_stdout(stdout.ok_or("solird stdout unavailable")?, persist);
         sidecar.send_control(serde_json::json!({
-            "bootSecret": sidecar.boot_secret,
+            "bootSecret": boot_secret,
             "devicePubKey": sidecar.device_public_key_hex,
             "hostName": "TauriDesktop",
             "secrets": secrets,
@@ -204,18 +257,31 @@ impl SolirdSidecar {
         let ready = Receipt::Startup
             .receive(receiver)
             .map_err(|e| format!("solird startup: {e}"))?;
-        if !ready.ready || ready.socket != sidecar.socket_path {
+        if !ready.ready || ready.socket != socket_path {
             return Err("Unexpected solird ready banner".into());
         }
         Ok(sidecar)
     }
 
+    fn bootstrap(&self) -> Result<Bootstrap, String> {
+        let guard = self.control.lock().map_err(|_| "runtime unavailable")?;
+        Ok(guard.as_ref().ok_or("runtime detached")?.boot().clone())
+    }
+
+    pub(crate) fn socket_path(&self) -> String {
+        self.control
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|c| c.boot().socket.clone()))
+            .unwrap_or_default()
+    }
+
     fn send_control(&self, message: serde_json::Value) -> Result<(), String> {
         let mut guard = self
-            .stdin_guard
+            .control
             .lock()
             .map_err(|_| "solird stdin lock poisoned")?;
-        let stdin = guard.as_mut().ok_or("solird stdin pipe closed")?;
+        let stdin = guard.as_mut().ok_or("solird stdin pipe closed")?.writer();
         writeln!(stdin, "{message}")
             .and_then(|_| stdin.flush())
             .map_err(|e| format!("write solird control message: {e}"))
@@ -282,9 +348,10 @@ impl SolirdSidecar {
         F: Fn(Vec<u8>) -> bool + Send + 'static,
     {
         use std::os::unix::net::UnixStream;
+        let boot = self.bootstrap()?;
         let mut stream =
-            UnixStream::connect(&self.socket_path).map_err(|e| format!("connect UDS: {e}"))?;
-        let line = format!("{}\n", self.boot_secret);
+            UnixStream::connect(&boot.socket).map_err(|e| format!("connect UDS: {e}"))?;
+        let line = format!("{}\n", boot.secret);
         stream
             .write_all(line.as_bytes())
             .map_err(|e| format!("write bootSecret: {e}"))?;
@@ -406,91 +473,43 @@ impl SolirdSidecar {
     }
 
     pub fn stop(&self) {
+        #[cfg(target_os = "macos")]
+        if let Ok(mut guard) = self.control.lock() {
+            if let Some(Control::Attached(peer)) = guard.as_mut() {
+                if writeln!(peer.stream, "{}", host::QUIT).is_err() {
+                    eprintln!("Native host already disconnected");
+                }
+            }
+        }
+        self.detach();
+    }
+
+    pub(crate) fn detach(&self) {
         if let Ok(mut streams) = self.streams.lock() {
             streams.clear();
         }
-        if let Ok(mut guard) = self.stdin_guard.lock() {
-            guard.take();
+        let Ok(mut guard) = self.control.lock() else {
+            return;
+        };
+        match guard.take() {
+            Some(Control::Direct(pipe, child, boot)) => {
+                drop(pipe);
+                native_wait::retire(child, &boot.socket);
+            }
+            #[cfg(target_os = "macos")]
+            Some(Control::Attached(peer)) => {
+                let _ = peer.stream.shutdown(std::net::Shutdown::Both);
+            }
+            None => {}
         }
-        let Ok(mut guard) = self.child.lock() else {
-            return;
-        };
-        let Some(child) = guard.take() else {
-            return;
-        };
-        native_wait::retire(child, &self.socket_path);
     }
 }
 
 impl Drop for SolirdSidecar {
     fn drop(&mut self) {
-        self.stop();
+        self.detach();
     }
-}
-
-fn bundled_binaries(bin_name: &str) -> Vec<PathBuf> {
-    let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(PathBuf::from))
-    else {
-        return Vec::new();
-    };
-    vec![
-        dir.join(bin_name),
-        dir.join("../Resources/bin").join(bin_name),
-        dir.join("binaries").join(bin_name),
-    ]
-}
-
-fn resolve_solird_binary() -> Result<PathBuf, String> {
-    if let Ok(env_bin) = std::env::var("SOLIRD_BIN") {
-        let p = PathBuf::from(env_bin);
-        if p.is_absolute() && p.is_file() {
-            return Ok(p);
-        }
-        return Err("SOLIRD_BIN must point to a local executable by absolute path".into());
-    }
-    let bin_name = if cfg!(windows) {
-        "solird.exe"
-    } else {
-        "solird"
-    };
-    if let Some(path) = bundled_binaries(bin_name)
-        .into_iter()
-        .find(|path| path.is_file())
-    {
-        return Ok(path);
-    }
-    #[cfg(debug_assertions)]
-    {
-        let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../bin")
-            .join(bin_name);
-        if dev.is_file() {
-            return Ok(dev);
-        }
-    }
-    Err("solird binary not found (run `make build` or set SOLIRD_BIN)".into())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn daemon_updates_preserve_unrelated_credentials_and_do_not_echo() {
-        let vault = KeychainVault::new("test", true);
-        vault.set_secret("existing", "kept").unwrap();
-        persist_line(
-            &vault,
-            r#"{"op":"secrets.persist","set":{"new":"added","existing":""}}"#,
-        )
-        .unwrap();
-        assert_eq!(vault.export_all_secrets()["new"], "added");
-        persist_line(&vault, r#"{"op":"secrets.sync","delete":["existing"]}"#).unwrap();
-        persist_line(&vault, r#"{"op":"secrets.persist","delete":["new"]}"#).unwrap();
-        assert_eq!(
-            vault.export_all_secrets(),
-            HashMap::from([("existing".into(), "kept".into())])
-        );
-    }
-}
+mod tests;

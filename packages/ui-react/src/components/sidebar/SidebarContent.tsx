@@ -4,6 +4,7 @@ import { Search, X } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useDispatch, useSlice } from "../../primitives/StaveContext";
 import { useSidebarGroups } from "./useSidebarGroups";
+import { DesktopUpdate } from "./DesktopUpdate";
 import {
   SidebarNavigation,
   SidebarTitleBar,
@@ -224,6 +225,7 @@ export function SidebarContent({ inMobileSheet = false }: { inMobileSheet?: bool
         </SearchResultSelection>
       </SidebarClock>
       <footer className="shrink-0 px-2 pt-1 pb-2">
+        <DesktopUpdate />
         <SidebarNavigation placement="footer" />
       </footer>
     </div>
