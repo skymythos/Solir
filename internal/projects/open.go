@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+
+	"github.com/SkyMythos-ai/skybot/internal/projects/knowledge"
 )
 
 func OpeningRevision(ctx context.Context, dir string, managed bool) (bool, string, string) {
@@ -21,7 +23,7 @@ func (memory *Manager) InitializeGoal(projectID, dir, goal string, managed bool)
 	if goal == "" {
 		return nil
 	}
-	_, err := memory.WriteProjectMemory(projectID, goal, MissingMemoryRevision)
+	_, err := memory.WriteProjectMemory(projectID, knowledge.Goal(goal), MissingMemoryRevision)
 	if err != nil && managed {
 		return errors.Join(err, os.Remove(dir))
 	}

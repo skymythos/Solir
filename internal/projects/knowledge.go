@@ -10,14 +10,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SkyMythos-ai/skybot/internal/projects/knowledge"
 	"github.com/SkyMythos-ai/skybot/internal/statefile"
 )
 
-const knowledgeSections = 2
+const knowledgeSections = 3
+const projectMemoryHeading = knowledge.Heading
 const MissingMemoryRevision = "absent"
 
 const (
-	maxPromptMemoryChars   = 4000
 	maxPromptArtifactItems = 20
 	artifactsIndexFilename = "artifacts_index.json"
 )
@@ -103,6 +104,9 @@ func writeProjectMemoryLocked(memPath, content, expectedRevision string) (Projec
 	if expectedRevision != "" && current.Revision != expectedRevision {
 		return ProjectMemorySnapshot{}, ErrRevisionConflict
 	}
+	if err := knowledge.CheckInstructions(current.Content, content); err != nil {
+		return ProjectMemorySnapshot{}, err
+	}
 	if err := statefile.Write(memPath, []byte(content), 0o600); err != nil {
 		return ProjectMemorySnapshot{}, err
 	}
@@ -125,9 +129,14 @@ func formatAttributedMemoryAppend(existing, entry, producerLabel string) string 
 	section := fmt.Sprintf("## [%s] %s\n%s\n", stamp, label, strings.TrimSpace(entry))
 	trimmed := strings.TrimRight(existing, "\r\n")
 	if trimmed == "" {
-		return section
+		return projectMemoryHeading + "\n\n" + section
 	}
-	return trimmed + "\n\n" + section
+	for line := range strings.Lines(trimmed) {
+		if strings.TrimRight(line, "\r\n") == projectMemoryHeading {
+			return trimmed + "\n\n" + section
+		}
+	}
+	return trimmed + "\n\n" + projectMemoryHeading + "\n\n" + section
 }
 
 func (m *Manager) AppendProjectMemory(projectID, entry, producerLabel string) (ProjectMemorySnapshot, error) {
@@ -304,35 +313,8 @@ func (m *Manager) DeleteProjectArtifact(projectID, relPath string) error {
 	return writeArtifactsIndex(idxPath, doc)
 }
 
-const maxTailNewlineLookaheadRunes = 256
-
 func (s ProjectMemorySnapshot) DecisionContext() string {
-	const lead = maxPromptMemoryChars / 2
-	text := []rune(strings.TrimSpace(s.Content))
-	if len(text) <= maxPromptMemoryChars {
-		return string(text)
-	}
-	return string(text[:lead]) + "\n[Middle entries omitted]\n" + string(text[len(text)-lead:])
-}
-
-func formatBoundedMemoryPrompt(content string) string {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" {
-		return ""
-	}
-	runes := []rune(trimmed)
-	if len(runes) <= maxPromptMemoryChars {
-		return "[Project Memory]\n" + trimmed
-	}
-	tail := runes[len(runes)-maxPromptMemoryChars:]
-	lookahead := min(len(tail), maxTailNewlineLookaheadRunes)
-	for i := range lookahead {
-		if tail[i] == '\n' && i+1 < len(tail) {
-			tail = tail[i+1:]
-			break
-		}
-	}
-	return "[Project Memory]\n...(older entries omitted; call project_memory_read for full memory)\n" + strings.TrimLeft(string(tail), "\r\n")
+	return knowledge.DecisionContext(s.Content)
 }
 
 func formatArtifactPromptItem(art ArtifactRecord) string {
@@ -362,6 +344,22 @@ func formatArtifactsIndexPrompt(artifacts []ArtifactRecord) string {
 	return strings.Join(lines, "\n")
 }
 
+func (m *Manager) Inputs(projectID string) knowledge.Inputs {
+	return knowledge.NewInputs(m.projectDir(projectID), m.knowledgeLock(projectID))
+}
+
+func (m *Manager) ProjectArtifactContext(projectID string) (string, error) {
+	artifacts, err := m.ListProjectArtifacts(projectID)
+	if err != nil {
+		return "", err
+	}
+	inputs, err := m.Inputs(projectID).Prompt()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(inputs + "\n\n" + formatArtifactsIndexPrompt(artifacts)), nil
+}
+
 func (m *Manager) BuildProjectKnowledgePromptSection(projectID string) string {
 	if m == nil || strings.TrimSpace(projectID) == "" {
 		return ""
@@ -372,8 +370,11 @@ func (m *Manager) BuildProjectKnowledgePromptSection(projectID string) string {
 		return ""
 	}
 	sections := make([]string, 0, knowledgeSections)
-	if memPart := formatBoundedMemoryPrompt(memSnap.Content); memPart != "" {
-		sections = append(sections, memPart)
+	if memPart := memSnap.DecisionContext(); memPart != "" {
+		sections = append(sections, "[Project Memory]\n"+memPart)
+	}
+	if inputs, err := m.Inputs(projectID).Prompt(); err == nil && inputs != "" {
+		sections = append(sections, inputs)
 	}
 	if artPart := formatArtifactsIndexPrompt(artifacts); artPart != "" {
 		sections = append(sections, artPart)

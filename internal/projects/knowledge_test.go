@@ -152,7 +152,7 @@ func TestBuildProjectKnowledgePromptSectionRetainsNewestTail(t *testing.T) {
 
 func TestProjectInstructionsFirstWriterAndBound(t *testing.T) {
 	mgr := NewManager(t.TempDir(), nil)
-	content := "Goal: reduce latency.\n" + strings.Repeat("a", maxPromptMemoryChars) + "\nLater: profile first."
+	content := "Goal: reduce latency.\n" + strings.Repeat("a", 6000) + "Keep the baseline." + strings.Repeat("b", 6000) + "\nLater: profile first."
 	first, err := mgr.WriteProjectMemory("one", content, MissingMemoryRevision)
 	if err != nil {
 		t.Fatal(err)
@@ -161,11 +161,58 @@ func TestProjectInstructionsFirstWriterAndBound(t *testing.T) {
 		t.Fatalf("overwriting initial instructions: %v", err)
 	}
 	got := first.DecisionContext()
-	if !strings.HasPrefix(got, "Goal: reduce latency.") || !strings.HasSuffix(got, "Later: profile first.") || len(got) > maxPromptMemoryChars+40 {
-		t.Fatal("lost goal, latest entry, or exceeded prompt bound")
+	if got != content {
+		t.Fatal("standing instructions lost text in the middle")
 	}
 	stored, err := mgr.ReadProjectMemory("one")
 	if err != nil || stored.Content != content {
 		t.Fatal("prompt truncation or stale write changed durable memory")
+	}
+}
+
+func TestMemoryAppendPreservesInstructionsAndSingleNotesHeading(t *testing.T) {
+	const marker = "## Project memory <!-- solir:memory:v1 -->"
+	const instructions = "Keep the text " + marker + " inline."
+	manager := NewManager(t.TempDir(), nil)
+	first, err := manager.WriteProjectMemory("scope", instructions, MissingMemoryRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{"first", "second"} {
+		if _, err := manager.AppendProjectMemory("scope", entry, "Writer"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap, err := manager.ReadProjectMemory("scope")
+	if err != nil || !strings.HasPrefix(snap.Content, instructions+"\n\n"+marker+"\n\n## [") || strings.Count(snap.Content, "\n"+marker+"\n") != 1 || !strings.Contains(snap.Content, "] Writer\nsecond\n") {
+		t.Fatalf("unexpected attributed memory %q %v", snap.Content, err)
+	}
+	if _, err := manager.WriteProjectMemory("scope", "stale", first.Revision); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatal("stale instructions replaced notes")
+	}
+	empty, err := manager.AppendProjectMemory("other", "fresh", "Writer")
+	if err != nil || !strings.HasPrefix(empty.Content, marker+"\n\n## [") || strings.Contains(empty.Content, "second") {
+		t.Fatalf("unexpected fresh notes %q %v", empty.Content, err)
+	}
+}
+
+func TestProjectInstructionBudgetIndependentOfNotes(t *testing.T) {
+	mgr := NewManager(t.TempDir(), nil)
+	standing := strings.Repeat("é", 16000)
+	first, err := mgr.WriteProjectMemory("brief", standing, MissingMemoryRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.WriteProjectMemory("brief", standing+"x", first.Revision); err == nil {
+		t.Fatal("oversize instructions accepted")
+	}
+	next, err := mgr.AppendProjectMemory("brief", strings.Repeat("n", 8000)+"last decision", "Thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, prompt := range []string{next.DecisionContext(), mgr.BuildProjectKnowledgePromptSection("brief")} {
+		if !strings.Contains(prompt, standing) || !strings.HasSuffix(prompt, "last decision") || !strings.Contains(prompt, "older entries omitted") {
+			t.Fatal("a memory update displaced standing instructions or the latest decision")
+		}
 	}
 }
