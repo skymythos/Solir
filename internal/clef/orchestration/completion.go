@@ -8,7 +8,7 @@ import (
 
 func (store *Store) Abandon(s *Ledger, r Reservation, running string, limit int) (string, error) {
 	w, slot := s.Slot(r)
-	if slot == nil {
+	if w == nil || slot == nil {
 		return "", ErrUnchanged
 	}
 	w.Starts = max(0, w.Starts-1)

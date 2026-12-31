@@ -44,7 +44,7 @@ func (g *Gateway) uncertainWake(w orchestration.Wake) bool {
 		return true
 	}
 	prior := g.runSnapshot(w.ParentSessionID)
-	return prior.GetStatus() == runUnknown && (prior.RunId == w.RunID || prior.RunId == current.ReviewID)
+	return prior != nil && prior.Status == runUnknown && (prior.RunId == w.RunID || prior.RunId == current.ReviewID)
 }
 
 func (g *Gateway) inspectWake(w orchestration.Wake, detail string, cause error) error {
@@ -197,7 +197,7 @@ func (g *Gateway) reconcileQueue(state orchestration.Ledger) []orchestration.Wak
 
 func (g *Gateway) unconfirmedParent(w orchestration.Wake) string {
 	parent := g.runSnapshot(w.ParentSessionID)
-	if parent.GetStatus() != runUnknown || parent.GetRunId() == "" {
+	if parent == nil || parent.Status != runUnknown || parent.RunId == "" {
 		return ""
 	}
 	if w.RunID == parent.RunId || w.ReviewID == parent.RunId {
@@ -238,7 +238,7 @@ func (g *Gateway) opCoordinationResolve(ctx context.Context, conn *peerConn, req
 
 func (g *Gateway) reconcileStopped(thread, run string) error {
 	current := g.runSnapshot(thread)
-	if current.GetRunId() != run || run == "" {
+	if current == nil || current.RunId != run || run == "" {
 		return nil
 	}
 	if current.Status == runUnknown {

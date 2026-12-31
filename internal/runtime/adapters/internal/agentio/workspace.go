@@ -54,10 +54,10 @@ func regularWorkspacePath(root *os.Root, rel string) bool {
 		}
 	}
 	info, err := root.Lstat(rel)
-	if os.IsNotExist(err) {
-		return true
+	if err != nil {
+		return os.IsNotExist(err)
 	}
-	return err == nil && info.Mode().IsRegular()
+	return info.Mode().IsRegular()
 }
 
 func visibleFile(rel string) bool {

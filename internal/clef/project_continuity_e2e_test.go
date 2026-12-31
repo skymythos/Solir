@@ -172,7 +172,7 @@ func assignContinuityPrompt(t *testing.T, f *coordinationRestart, step, mode str
 	peer, key := approvalDesktop(t)
 	conn, stop := startPeerPipe(t, g, peer)
 	defer stop()
-	policy := g.guardianSnapshot()
+	policy := requireGuardianSnapshot(t, g)
 	if policy.AgentModes["claude:"+f.parent] != mode {
 		change := &clefpb.AgentPermissionChange{ToolId: "claude", SessionId: f.parent, Mode: mode, Revision: policy.Revision, ConfirmFull: mode == auth.AgentFull}
 		callGatewayTestRPC(t, conn, "select-"+step, clefpb.ClefOp_CLEF_OP_GUARDIAN_SET_POLICY, &clefpb.GuardianPolicy{Change: change}, nil)
@@ -212,7 +212,7 @@ func assignContinuityPrompt(t *testing.T, f *coordinationRestart, step, mode str
 		t.Fatalf("worker failed round %s: %v, parent %s", step, child, g.lastSessionOutput(f.parent))
 	}
 	checkTreeApprovals(t, h, mode, child.RunId)
-	assertCommandProof(t, g.projectSnapshot(f.project).Dir, index)
+	assertCommandProof(t, requireProjectSnapshot(t, g, f.project).Dir, index)
 	if _, ok := g.dispatchGrants.Load(receipt.RunId); ok || len(g.coordinationSnapshot().Pending) != 0 {
 		t.Fatal("dispatch authority or work survived the completed turn")
 	}
@@ -225,7 +225,7 @@ func TestProjectContinuityAcrossRestart(t *testing.T) {
 	}
 	f := restartFixture(t)
 	installContinuityProviders(t, f.g)
-	dir := f.g.projectSnapshot(f.project).Dir
+	dir := requireProjectSnapshot(t, f.g, f.project).Dir
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("docs-check:\n\t@echo checked >> proof.txt\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestProjectContinuityAcrossRestart(t *testing.T) {
 		t.Fatalf("worker lost its original assignment: %v", second.RequestRunIds)
 	}
 	g := f.restart(t)
-	if g.guardianSnapshot().AgentModes["claude:"+f.parent] == auth.AgentFull {
+	if requireGuardianSnapshot(t, g).AgentModes["claude:"+f.parent] == auth.AgentFull {
 		t.Fatal("restart restored Full Access")
 	}
 	restored := g.orch.ListAllSubagents()

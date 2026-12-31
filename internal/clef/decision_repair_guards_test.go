@@ -16,12 +16,21 @@ import (
 func (f *repairFlow) selectPermission(t *testing.T, mode string) {
 	t.Helper()
 	change := &clefpb.AgentPermissionChange{ToolId: "claude", SessionId: f.env.mainID, Mode: mode,
-		Revision: f.env.gw.guardianSnapshot().Revision, ConfirmFull: mode == auth.AgentFull}
+		Revision: requireGuardianSnapshot(t, f.env.gw).Revision, ConfirmFull: mode == auth.AgentFull}
 	var policy clefpb.GuardianPolicy
 	callGatewayTestRPC(t, f.conn, "permission-"+mode, clefpb.ClefOp_CLEF_OP_GUARDIAN_SET_POLICY, &clefpb.GuardianPolicy{Change: change}, &policy)
 	if policy.AgentModes["claude:"+f.env.mainID] != mode {
 		t.Fatal("failed to change the workspace permission")
 	}
+}
+
+func requireRunSnapshot(t *testing.T, g *Gateway, id string) *clefpb.TurnEvent {
+	t.Helper()
+	run := g.runSnapshot(id)
+	if run == nil || run.RunId == "" {
+		t.Fatalf("missing run snapshot for session %q", id)
+	}
+	return run
 }
 
 func TestDecisionRepairGuards(t *testing.T) {
@@ -33,11 +42,14 @@ func TestDecisionRepairGuards(t *testing.T) {
 			reader = child.ChildSessionId
 		}
 	}
-	if reader == "" || g.completedWriter(g.sessionSnapshot(reader)) {
+	if reader == "" || g.completedWriter(requireSessionSnapshot(t, g, reader)) {
 		t.Fatal("read-only sibling became eligible")
 	}
 	f.policy(t, models.Active, true)
 	grant := g.repairGrant(f.env.project.Id)
+	if grant == nil {
+		t.Fatal("missing repair grant before validation")
+	}
 	original := f.event()
 	other := original
 	other.SessionID = reader
@@ -67,7 +79,7 @@ func TestDecisionRepairGuards(t *testing.T) {
 	if err := g.handleRepairCandidate(t.Context(), original); !errors.Is(err, stale) {
 		t.Fatalf("a transient pre-admission rejection was never checked again: %v", err)
 	}
-	if g.repairSpent(grant) || f.judge.calls.Load() != 2 || g.runSnapshot(f.child).RunId != f.first {
+	if g.repairSpent(grant) || f.judge.calls.Load() != 2 || requireRunSnapshot(t, g, f.child).RunId != f.first {
 		t.Fatal("failed validation consumed a repair or changed the writer")
 	}
 	f.selectPermission(t, auth.AgentAuto)
@@ -76,7 +88,7 @@ func TestDecisionRepairGuards(t *testing.T) {
 	if err := g.handleRepairCandidate(t.Context(), changed); err == nil && f.checks.Load() != 0 {
 		t.Fatal("changed permission reached a remote operation")
 	}
-	if g.repairSpent(grant) || g.runSnapshot(f.child).RunId != f.first {
+	if g.repairSpent(grant) || requireRunSnapshot(t, g, f.child).RunId != f.first {
 		t.Fatal("stale permission was used")
 	}
 	f.policy(t, models.Off, false)
@@ -92,6 +104,9 @@ func TestDecisionRepairRevocation(t *testing.T) {
 	g := f.env.gw
 	f.policy(t, models.Active, true)
 	a := g.repairGrant(f.env.project.Id)
+	if a == nil {
+		t.Fatal("missing repair grant before revocation")
+	}
 	e := f.event()
 	e.Recheck = func(context.Context) error {
 		g.ApplyHostSecrets(map[string]string{MaasSecretKey(continuityProviderID): "rotated-key"}, nil)
@@ -100,7 +115,7 @@ func TestDecisionRepairRevocation(t *testing.T) {
 	if err := g.handleRepairCandidate(t.Context(), e); !errors.Is(err, errRepairStale) {
 		t.Fatalf("rotated authority did not stop a pending repair: %v", err)
 	}
-	if g.repairSpent(a) || g.runSnapshot(f.child).RunId != f.first {
+	if g.repairSpent(a) || requireRunSnapshot(t, g, f.child).RunId != f.first {
 		t.Fatal("revoked authority consumed a repair")
 	}
 	g.ApplyHostSecrets(map[string]string{MaasSecretKey(continuityProviderID): continuityProviderKey}, nil)

@@ -21,8 +21,9 @@ func TestProjectResolutionUsesVersionedDurableSession(t *testing.T) {
 	request := resolutionRequest(f.thread)
 	var first clefpb.Session
 	callGatewayTestRPC(t, f.client, "resolve", markThread, request, &first)
-	if r := first.GetThreadResolution(); r.GetVersion() != 1 || !r.Resolved || r.ChangedAtMs <= 0 {
-		t.Fatalf("missing resolution: %v", r)
+	resolved := first.GetThreadResolution()
+	if resolved == nil || resolved.Version != 1 || !resolved.Resolved || resolved.ChangedAtMs <= 0 {
+		t.Fatalf("missing resolution: %v", resolved)
 	}
 	if _, err := invokeDirectOp(t, f.gateway, markThread, request); err == nil {
 		t.Fatal("stale write to the same run was accepted")
@@ -30,7 +31,7 @@ func TestProjectResolutionUsesVersionedDurableSession(t *testing.T) {
 	request.ExpectedVersion, request.Resolved = 1, false
 	var second clefpb.Session
 	callGatewayTestRPC(t, f.client, "reopen", markThread, request, &second)
-	if r := second.GetThreadResolution(); r.GetVersion() != 2 || r.Resolved || r.ChangedAtMs < first.ThreadResolution.ChangedAtMs {
+	if r := second.GetThreadResolution(); r == nil || r.Version != 2 || r.Resolved || r.ChangedAtMs < resolved.ChangedAtMs {
 		t.Fatalf("invalid reopen: %v", r)
 	}
 	data, err := os.ReadFile(f.gateway.stateMetaPath())
@@ -64,21 +65,17 @@ func TestProjectResolutionRejectsOtherProjectOrRun(t *testing.T) {
 		}
 	}
 	g, sid := f.gateway, f.thread.Id
-	g.stateMu.Lock()
-	g.sessionsMeta[sid].PendingApproval = true
-	g.stateMu.Unlock()
+	editFixtureSession(t, g, sid, func(s *clefpb.Session) { s.PendingApproval = true })
 	if _, err := invokeDirectOp(t, g, markThread, resolutionRequest(f.thread)); err == nil {
 		t.Fatal("pending decision hidden by a resolution")
 	}
-	g.stateMu.Lock()
-	g.sessionsMeta[sid].PendingApproval = false
-	g.stateMu.Unlock()
+	editFixtureSession(t, g, sid, func(s *clefpb.Session) { s.PendingApproval = false })
 	g.runStateMu.Lock()
 	g.sessionActivity[sid] = sessionActivity{runID: "working", status: sessionlog.RunRunning}
 	g.runStateMu.Unlock()
 	request := resolutionRequest(f.thread)
 	request.RunId = "working"
-	if _, err := invokeDirectOp(t, g, markThread, request); err == nil || g.sessionSnapshot(sid).ThreadResolution != nil {
+	if _, err := invokeDirectOp(t, g, markThread, request); err == nil || requireSessionSnapshot(t, g, sid).ThreadResolution != nil {
 		t.Fatal("active thread hidden by a resolution")
 	}
 }
@@ -101,7 +98,7 @@ func TestProjectResolutionStorageFailureStaysVisible(t *testing.T) {
 	if _, err := invokeDirectOp(t, g, markThread, resolutionRequest(f.thread)); err == nil {
 		t.Fatal("storage failure returned success")
 	}
-	if g.sessionSnapshot(f.thread.Id).ThreadResolution != nil {
+	if requireSessionSnapshot(t, g, f.thread.Id).ThreadResolution != nil {
 		t.Fatal("storage failure hid the thread")
 	}
 }

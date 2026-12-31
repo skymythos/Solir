@@ -13,7 +13,7 @@ func TestWorkspaceSendRequiresLocalCoordinator(t *testing.T) {
 	if _, err := g.sendRoutedPrompt(t.Context(), nil, req, "nonlocal", nil); err == nil {
 		t.Fatal("unbound workspace submission")
 	}
-	s := g.sessionSnapshot(env.mainID)
+	s := requireSessionSnapshot(t, g, env.mainID)
 	s.ParentSessionId = "other"
 	if err := g.validateWorkspaceMode(req, s); err == nil {
 		t.Fatal("child claimed coordinator mode")

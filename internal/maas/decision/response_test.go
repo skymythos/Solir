@@ -22,6 +22,8 @@ func TestRejectPartialAmbiguousAndUnsupportedAnswers(t *testing.T) {
 		{openAI, strings.Replace(named, `"choice","choice"`, `"refusal","choice"`, 1)},
 		{openAI, strings.Replace(named, `"value":"b"`, `"value":"a"`, 1)},
 		{openAI, strings.Replace(named, `"probability":0.1`, `"probability":-0.1`, 1)},
+		{openAI, strings.Replace(named, `0.9},{"value":"b","probability":0.1`, `1},{"value":"b"`, 1)},
+		{openAI, strings.Replace(named, `"probability":0.9`, `"probability":null`, 1)},
 		{openAI, strings.Replace(named, `"name":"q"`, `"name":"q","name":"q"`, 1)},
 		{openAI, strings.Replace(named, `[{"name"`, `[{"name":"q"},{"name"`, 1)},
 		{openAI, strings.Replace(named, `"probability":0.9`, `"probability":1.1`, 1)},
@@ -30,6 +32,21 @@ func TestRejectPartialAmbiguousAndUnsupportedAnswers(t *testing.T) {
 		if result, err := sample().decode(test.provider, []byte(test.body)); err == nil || result != nil {
 			t.Fatalf("accepted %s", test.body)
 		}
+	}
+}
+
+func TestExplicitZeroProbability(t *testing.T) {
+	const body = `{"answers":{"q":{"type":"choice","choice":"a","confidence":0,"probabilities":{"a":1,"b":0}}}}`
+	result, err := sample().decode(google, []byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, ok := result["q"].Probabilities["b"]; !ok || value != 0 || result["q"].Confidence != 0 {
+		t.Fatal("zero probability or confidence was lost")
+	}
+	null := strings.Replace(body, `"b":0`, `"b":null`, 1)
+	if result, err := sample().decode(google, []byte(null)); err == nil || result != nil {
+		t.Fatal("null probability treated as zero")
 	}
 }
 

@@ -80,6 +80,9 @@ func DefaultRouting() Routing {
 func (providers Providers) Snapshot() []*Provider {
 	out := make([]*Provider, 0, len(providers))
 	for _, pr := range providers {
+		if pr == nil {
+			continue
+		}
 		cp := *pr
 		cp.MaskedAPIKey = ""
 		out = append(out, &cp)
@@ -88,7 +91,7 @@ func (providers Providers) Snapshot() []*Provider {
 	return out
 }
 
-func (providers Providers) Restore(saved []*Provider, routing, prior Routing) error {
+func (providers Providers) restoreRecords(saved []*Provider) error {
 	for _, prov := range saved {
 		if prov == nil || prov.ID == "" {
 			continue
@@ -99,10 +102,24 @@ func (providers Providers) Restore(saved []*Provider, routing, prior Routing) er
 		prov.MaskedAPIKey = ""
 		providers[prov.ID] = prov
 	}
+	return nil
+}
+
+func (providers Providers) Restore(saved []*Provider, routing, prior Routing) error {
+	if len(prior) == 0 {
+		return providers.restoreRecords(saved)
+	}
+	if routing == nil {
+		return errors.New("missing provider routing destination")
+	}
+	if err := providers.restoreRecords(saved); err != nil {
+		return err
+	}
 	for cli, cfg := range prior {
-		if !DecisionOnly(providers[cfg.ProviderID]) {
-			routing[cli] = cfg
+		if DecisionOnly(providers[cfg.ProviderID]) {
+			continue
 		}
+		routing[cli] = cfg
 	}
 	return nil
 }

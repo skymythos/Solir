@@ -129,7 +129,10 @@ func checkWorkspaceDenial(t *testing.T, g *Gateway, h *securityApprovalHarness, 
 	}
 	request := h.requests[0]
 	record := g.approvalSnapshot(request.ApprovalId)
-	if record.GetStatus() != clefpb.ApprovalStatus_APPROVAL_STATUS_REJECTED || record.GrantScope != clefpb.GrantScope_GRANT_SCOPE_DENY || record.ServerStampHex == "" || record.RunId != request.RunId || request.TargetResource != treeCommand {
+	if record == nil {
+		t.Fatalf("missing approval record for %q", request.ApprovalId)
+	}
+	if record.Status != clefpb.ApprovalStatus_APPROVAL_STATUS_REJECTED || record.GrantScope != clefpb.GrantScope_GRANT_SCOPE_DENY || record.ServerStampHex == "" || record.RunId != request.RunId || request.TargetResource != treeCommand {
 		t.Fatalf("expected a signed rejection of %s: %v", treeCommand, record)
 	}
 	child := g.runSnapshot(record.SessionId)
@@ -148,7 +151,7 @@ func checkWorkspaceWorkers(t *testing.T, env *waveTestEnv, mode, selected, rootR
 	if rootRun == "" || len(children) != 2 || g.runSnapshot(env.mainID).GetStatus() != sessionlog.RunDone {
 		t.Fatalf("expected two children of %q, got %v, parent %v / %s", rootRun, children, g.runSnapshot(env.mainID), g.lastSessionOutput(env.mainID))
 	}
-	owner := g.sessionSnapshot(env.mainID).WorkspaceId
+	owner := requireSessionSnapshot(t, g, env.mainID).WorkspaceId
 	if owner == "" {
 		owner = env.mainID
 	}
@@ -160,7 +163,7 @@ func checkWorkspaceWorkers(t *testing.T, env *waveTestEnv, mode, selected, rootR
 			t.Fatalf("unexpected child %v / %s", child, g.lastSessionOutput(child.ChildSessionId))
 		}
 		delete(expected, child.ToolId)
-		s := g.sessionSnapshot(child.ChildSessionId)
+		s := requireSessionSnapshot(t, g, child.ChildSessionId)
 		if s.GetWorkspaceId() != owner || s.WorktreeMode != "linked" || s.ParentSessionId != env.mainID {
 			t.Fatalf("child detached from %q: %v", env.mainID, s)
 		}

@@ -226,6 +226,16 @@ func TestFetchModels_SkyMythosProtocolsAndXAPIKeyRetry(t *testing.T) {
 	}
 }
 
+func TestAssignmentsDistinguishUnknownAndEmptyCatalogs(t *testing.T) {
+	raw := map[string][]string{"codex": {" ordinary ", "gpt-6-luna", "ordinary"}}
+	if got := SanitizeAssignments(raw, nil)["codex"]; !reflect.DeepEqual(got, []string{"ordinary"}) {
+		t.Fatalf("unknown catalog lost a chat assignment or allowed a decision model: %v", got)
+	}
+	if got := SanitizeAssignments(raw, []MaasModel{})["codex"]; got == nil || len(got) != 0 {
+		t.Fatalf("expected an explicitly empty model list, got %#v", got)
+	}
+}
+
 func TestDecisionDiscoveryAndPreservedAssignments(t *testing.T) {
 	input := []rawModelItem{
 		{ID: "jev-latest"},

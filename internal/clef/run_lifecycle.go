@@ -128,7 +128,7 @@ func (g *Gateway) restoreLocalRuns() {
 		return
 	}
 	for sid, sess := range g.sessionsMeta {
-		if change := sess.GetVerifiedChange(); change.GetVerifyScriptSha256() != "" && g.checkVerificationOrigin(g.sessionSnapshot(sid), change.VerificationRunId, change.ManualBranch) != nil {
+		if change := sess.GetVerifiedChange(); change != nil && change.VerifyScriptSha256 != "" && g.checkVerificationOrigin(g.sessionSnapshot(sid), change.VerificationRunId, change.ManualBranch) != nil {
 			sess.VerifiedChange = nil
 		}
 		h := g.cfg.Sessions.History(sid)

@@ -189,22 +189,22 @@ func TestVerificationRetiresEarlierRequestButKeepsDiscussion(t *testing.T) {
 	recordVerificationRun(t, g, parent, "suggestion", proposeMode, "/verify proposal")
 	recordVerificationRun(t, g, parent, "discuss-command", "discuss", "/verify branch")
 	for _, run := range []string{"suggestion", "discuss-command"} {
-		if err := g.checkVerificationOrigin(g.sessionSnapshot(parent), run, true); err == nil {
+		if err := g.checkVerificationOrigin(requireSessionSnapshot(t, g, parent), run, true); err == nil {
 			t.Fatal("non-executing prompt became a verification", run)
 		}
 	}
-	if err := g.checkVerificationOrigin(g.sessionSnapshot(parent), "original", false); err != nil {
+	if err := g.checkVerificationOrigin(requireSessionSnapshot(t, g, parent), "original", false); err != nil {
 		t.Fatal(err)
 	}
 	recordVerificationRun(t, g, parent, "new-check", "read", "/verify topic")
-	if err := g.checkVerificationOrigin(g.sessionSnapshot(parent), "original", false); err == nil {
+	if err := g.checkVerificationOrigin(requireSessionSnapshot(t, g, parent), "original", false); err == nil {
 		t.Fatal("late result replaced a newer manual review")
 	}
-	if err := g.checkVerificationOrigin(g.sessionSnapshot(parent), "new-check", true); err != nil {
+	if err := g.checkVerificationOrigin(requireSessionSnapshot(t, g, parent), "new-check", true); err != nil {
 		t.Fatal(err)
 	}
 	recordVerificationRun(t, g, parent, "new-batch", startThreadsMode, "Start reviewed work")
-	if err := g.checkVerificationOrigin(g.sessionSnapshot(parent), "new-check", true); err == nil {
+	if err := g.checkVerificationOrigin(requireSessionSnapshot(t, g, parent), "new-check", true); err == nil {
 		t.Fatal("a new batch inherited a previous verification")
 	}
 }
@@ -216,14 +216,14 @@ func TestVerificationCandidateMustBeDurableBeforePublication(t *testing.T) {
 	restore := blockCoordinationSave(t, g)
 	err := g.updateVerifiedChange(f.parent, change)
 	restore()
-	if err == nil || g.sessionSnapshot(f.parent).VerifiedChange != nil {
+	if err == nil || requireSessionSnapshot(t, g, f.parent).VerifiedChange != nil {
 		t.Fatal("failed write exposed a candidate")
 	}
 	if err := g.updateVerifiedChange(f.parent, change); err != nil {
 		t.Fatal(err)
 	}
 	change.Commit = "later"
-	if got := f.restart(t).sessionSnapshot(f.parent).GetVerifiedChange().GetCommit(); got != "candidate" {
+	if got := requireSessionSnapshot(t, f.restart(t), f.parent).GetVerifiedChange().GetCommit(); got != "candidate" {
 		t.Fatalf("saved a mutable source: %s", got)
 	}
 }
@@ -241,14 +241,14 @@ func TestVerificationFailedNewBranchRetiresCandidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
-	if got := g.sessionSnapshot(parent); got.GetVerifiedChange() != nil || g.executionReceipt(parent, response.RunId) != sessionlog.RunFailed {
+	if got := requireSessionSnapshot(t, g, parent); got.GetVerifiedChange() != nil || g.executionReceipt(parent, response.RunId) != sessionlog.RunFailed {
 		t.Fatalf("a failed request still offered the old merge: %v", got)
 	}
 	if err = g.updateVerifiedChange(parent, &clefpb.VerifiedChange{Commit: "later"}); err != nil {
 		t.Fatal(err)
 	}
 	replay, err := submitProjectRequest(t, env, in, "new-check")
-	if err != nil || replay.GetRunId() != response.RunId || g.sessionSnapshot(parent).GetVerifiedChange().GetCommit() != "later" {
+	if err != nil || replay.GetRunId() != response.RunId || requireSessionSnapshot(t, g, parent).GetVerifiedChange().GetCommit() != "later" {
 		t.Fatalf("a duplicate receipt removed a newer candidate: %v %v", replay, err)
 	}
 }

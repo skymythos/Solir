@@ -147,7 +147,7 @@ func testRuntimeCommand(t *testing.T, tool string) {
 	} {
 		h := &securityApprovalHarness{conn: conn, pubHex: peer.DevicePubKeyHex, priv: key, scope: clefpb.GrantScope_GRANT_SCOPE_ONCE}
 		change := &clefpb.AgentPermissionChange{
-			SessionId: thread.Id, ToolId: tool, Revision: g.guardianSnapshot().Revision,
+			SessionId: thread.Id, ToolId: tool, Revision: requireGuardianSnapshot(t, g).Revision,
 			Mode: scenario.mode, ConfirmFull: scenario.mode == auth.AgentFull,
 		}
 		callGatewayTestRPC(t, conn, "select-"+scenario.name, clefpb.ClefOp_CLEF_OP_GUARDIAN_SET_POLICY, &clefpb.GuardianPolicy{Change: change}, nil)
@@ -231,8 +231,11 @@ func (s commandScenario) respond(t *testing.T, g *Gateway, h *securityApprovalHa
 func (s commandScenario) assertCommandReceipt(t *testing.T, guardian *auth.Guardian, thread *clefpb.Session, count int) {
 	mode := s.mode
 	t.Helper()
+	if thread == nil {
+		t.Fatalf("%s: missing session for command receipt", mode)
+	}
 	receipts := guardian.ListReceipts(0, thread.Id)
-	if len(receipts) != count {
+	if len(receipts) == 0 || len(receipts) != count {
 		t.Fatalf("%s: expected %d command receipts, got %v", mode, count, receipts)
 	}
 	receipt := receipts[0]

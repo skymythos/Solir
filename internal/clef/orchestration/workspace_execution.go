@@ -16,6 +16,9 @@ func WorkspaceOwnerID(s *clefpb.Session) string {
 }
 
 func ResolveWorkspaceRoot(project *clefpb.Project, root, s *clefpb.Session, isolated func(string, string) (string, error)) (string, error) {
+	if project == nil || root == nil || s == nil {
+		return "", errors.New("workspace owner unavailable")
+	}
 	if s.Id != root.Id && (s.WorktreeMode != "linked" || s.WorktreePath != "" || s.Branch != "") {
 		return "", errors.New("invalid workspace reference")
 	}
@@ -25,10 +28,14 @@ func ResolveWorkspaceRoot(project *clefpb.Project, root, s *clefpb.Session, isol
 		}
 		return originalWorkspaceDir(project.Dir)
 	}
-	if root.WorkspaceId != root.Id || root.WorktreeMode != "worktree" || root.Branch == "" {
+	if !isolatedRoot(root) || root.Branch == "" {
 		return "", errors.New("isolated workspace unavailable")
 	}
 	return isolated(project.Id, root.Id)
+}
+
+func isolatedRoot(root *clefpb.Session) bool {
+	return root.WorkspaceId == root.Id && root.WorktreeMode == "worktree"
 }
 
 func originalRoot(root *clefpb.Session) bool {

@@ -362,10 +362,10 @@ func SanitizeAssignments(raw map[string][]string, validModels []MaasModel) map[s
 	var validSet map[string]struct{}
 	if validModels != nil {
 		validSet = make(map[string]struct{}, len(validModels))
-	}
-	for _, m := range validModels {
-		if !decisionOnly(m.ID, m.Protocols) {
-			validSet[m.ID] = struct{}{}
+		for _, m := range validModels {
+			if !decisionOnly(m.ID, m.Protocols) {
+				validSet[m.ID] = struct{}{}
+			}
 		}
 	}
 	out := make(map[string][]string, len(TargetCLIs))

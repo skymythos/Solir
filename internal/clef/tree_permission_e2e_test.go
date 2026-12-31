@@ -48,7 +48,7 @@ func selectTreePermission(t *testing.T, env *waveTestEnv, mode string) {
 		t.Fatal(err)
 	}
 	change := &clefpb.AgentPermissionChange{
-		ToolId: g.sessionSnapshot(env.mainID).ToolId, SessionId: env.mainID, Mode: mode, Revision: g.guardianSnapshot().Revision, ConfirmFull: mode == auth.AgentFull,
+		ToolId: requireSessionSnapshot(t, g, env.mainID).ToolId, SessionId: env.mainID, Mode: mode, Revision: requireGuardianSnapshot(t, g).Revision, ConfirmFull: mode == auth.AgentFull,
 	}
 	var policy clefpb.GuardianPolicy
 	callGatewayTestRPC(t, env.clientPipe, "select", clefpb.ClefOp_CLEF_OP_GUARDIAN_SET_POLICY, &clefpb.GuardianPolicy{Change: change}, &policy)
@@ -124,7 +124,7 @@ func runPermissionTree(t *testing.T, env *waveTestEnv, mode string) {
 
 func sendPermissionTree(t *testing.T, env *waveTestEnv, mode string, receipt *clefpb.SendPromptResponse, ready chan struct{}) *securityApprovalHarness {
 	t.Helper()
-	req := &clefpb.SendPromptRequest{SessionId: env.mainID, ToolId: env.gw.sessionSnapshot(env.mainID).ToolId, WorkspaceMode: "coordinate", Prompt: "Investigate and correct the greeting"}
+	req := &clefpb.SendPromptRequest{SessionId: env.mainID, ToolId: requireSessionSnapshot(t, env.gw, env.mainID).ToolId, WorkspaceMode: "coordinate", Prompt: "Investigate and correct the greeting"}
 	res := callKeyedRPC(t, env.clientPipe, "send", "coordinate-"+mode, clefpb.ClefOp_CLEF_OP_SESSION_SEND, req)
 	h := &securityApprovalHarness{conn: env.clientPipe, priv: env.devPriv, pubHex: env.devPubHex, scope: clefpb.GrantScope_GRANT_SCOPE_ONCE, done: make(chan struct{})}
 	go h.readLoop()
@@ -150,8 +150,8 @@ func checkTreeDelivery(t *testing.T, turns *deliveryTurns, runID, mode string) {
 	t.Helper()
 	env := turns.env
 	g := env.gw
-	proof := g.sessionSnapshot(env.mainID).GetVerifiedChange()
-	if len(turns.reads) != 1 || len(turns.edits) != 1 || len(turns.reviews) != 1 || len(proof.GetSources()) != 1 {
+	proof := requireSingleSourceProof(t, g, env.mainID)
+	if len(turns.reads) != 1 || len(turns.edits) != 1 || len(turns.reviews) != 1 {
 		t.Fatalf("reads %v edits %v reviews %d proof %v output %s", turns.reads, turns.edits, len(turns.reviews), proof, g.lastSessionOutput(env.mainID))
 	}
 	if proof.Sources[0].RunId != turns.edits[0] || proof.VerificationRunId != runID || proof.Commit == "" {

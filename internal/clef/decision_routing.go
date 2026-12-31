@@ -34,7 +34,7 @@ func (g *Gateway) decisionTurn(ctx context.Context, run string, req *clefpb.Send
 		return false
 	}
 	parent := g.sessionSnapshot(req.SessionId)
-	return g.dispatchCoordinator(parent) && g.dispatchRun(parent.Id) == run && !g.manualWorkspace(parent) && !g.strictRun(parent.Id) && g.runPermissionCurrent(a, parent.Id)
+	return parent != nil && g.dispatchCoordinator(parent) && g.dispatchRun(parent.Id) == run && !g.manualWorkspace(parent) && !g.strictRun(parent.Id) && g.runPermissionCurrent(a, parent.Id)
 }
 
 func (g *Gateway) routingCandidates(parent *clefpb.Session, run, message string) (models.ThreadInput, bool) {
@@ -56,11 +56,11 @@ func (g *Gateway) routingCandidates(parent *clefpb.Session, run, message string)
 }
 
 func (g *Gateway) routingScope(child, parent *clefpb.Session) bool {
-	return parent != nil && child != nil && child.ParentSessionId == parent.Id && child.ProjectId == parent.ProjectId && child.GetGoal().GetStatus() != goalActive && g.visibleCoordinatorChild(child, parent.Id)
+	return child.ParentSessionId == parent.Id && child.ProjectId == parent.ProjectId && child.GetGoal().GetStatus() != goalActive && g.visibleCoordinatorChild(child, parent.Id)
 }
 
 func (g *Gateway) routingChoice(child, parent *clefpb.Session, run string) (models.ThreadChoice, bool) {
-	if !g.routingScope(child, parent) {
+	if child == nil || parent == nil || !g.routingScope(child, parent) {
 		return models.ThreadChoice{}, false
 	}
 	prev := g.cfg.Sessions.History(child.Id).Latest
@@ -171,7 +171,7 @@ func (g *Gateway) coordinatorWithHints(ctx context.Context, conn *peerConn, run,
 
 func (g *Gateway) recheckDecisionChoice(ctx context.Context, child *clefpb.Session, parent string, p orchestration.Assignment, c decisionSelection) error {
 	owner := g.sessionSnapshot(parent)
-	if c.request.Mode != models.Active || !g.decisionCurrent(c.request) || !g.dispatchCoordinator(owner) || owner.ProjectId != c.request.Scope || g.manualWorkspace(owner) || g.strictRun(parent) {
+	if owner == nil || c.request.Mode != models.Active || !g.decisionCurrent(c.request) || !g.dispatchCoordinator(owner) || owner.ProjectId != c.request.Scope || g.manualWorkspace(owner) || g.strictRun(parent) {
 		return errors.New("decision authority changed before dispatch")
 	}
 	if !g.selectionCurrent(ctx, owner, p.ParentRunID, c) {

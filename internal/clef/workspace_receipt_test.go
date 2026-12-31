@@ -14,7 +14,7 @@ import (
 
 func TestWorkspaceReceipt(t *testing.T) {
 	f := newReviewFixture(t)
-	project := f.gateway.projectSnapshot(f.thread.ProjectId)
+	project := requireProjectSnapshot(t, f.gateway, f.thread.ProjectId)
 	root := createWorkspaceForTest(t, f, "create-root", &clefpb.CreateSessionRequest{ProjectId: project.Id, ToolId: "codex", UseWorktree: true, WorkspaceBranch: "docs/review"})
 	linked := createWorkspaceForTest(t, f, "link-root", &clefpb.CreateSessionRequest{ProjectId: project.Id, ToolId: "codex", WorkspaceId: root.Id})
 	direct := createWorkspaceForTest(t, f, "link-main", &clefpb.CreateSessionRequest{ProjectId: project.Id, ToolId: "codex", WorkspaceId: project.MainSessionId})
@@ -42,13 +42,10 @@ func checkWorkspaceReceipt(t *testing.T, f reviewFixture, sid, dir string) {
 	var sent clefpb.SendPromptResponse
 	callGatewayTestRPC(t, f.client, "send-"+sid, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{SessionId: sid, ToolId: "codex", WorkspaceMode: workspaceMode, Prompt: "Update guide"}, &sent)
 	f.gateway.asyncWG.Wait()
-	if run := f.gateway.runSnapshot(sid); run.GetStatus() != "done" {
+	if run := requireRunSnapshot(t, f.gateway, sid); run.Status != "done" {
 		t.Fatalf("run incomplete: %v", run)
 	}
-	sess := f.gateway.sessionSnapshot(sid)
-	if root := f.gateway.sessionSnapshot(sess.WorkspaceId); root.GetWorktreePath() != "" {
-		checkWorkspaceVerificationSource(t, f, root, sent.RunId)
-	}
+	checkWorkspaceVerificationSource(t, f, sid, sent.RunId)
 	if err := os.WriteFile(file, []byte("live\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -71,10 +68,17 @@ func checkWorkspaceReceipt(t *testing.T, f reviewFixture, sid, dir string) {
 	}
 }
 
-func checkWorkspaceVerificationSource(t *testing.T, f reviewFixture, root *clefpb.Session, run string) {
+func checkWorkspaceVerificationSource(t *testing.T, f reviewFixture, sid, run string) {
 	t.Helper()
-	project := f.gateway.projectSnapshot(root.ProjectId)
-	v := &verificationRun{parent: f.gateway.sessionSnapshot(project.MainSessionId), repo: f.repo, wave: orchestration.Wake{ProjectID: project.Id, ParentSessionID: project.MainSessionId}}
+	root := requireSessionSnapshot(t, f.gateway, sid)
+	if root.WorkspaceId != "" && root.WorkspaceId != sid {
+		root = requireSessionSnapshot(t, f.gateway, root.WorkspaceId)
+	}
+	if root.WorktreePath == "" {
+		return
+	}
+	project := requireProjectSnapshot(t, f.gateway, root.ProjectId)
+	v := &verificationRun{parent: requireSessionSnapshot(t, f.gateway, project.MainSessionId), repo: f.repo, wave: orchestration.Wake{ProjectID: project.Id, ParentSessionID: project.MainSessionId}}
 	if err := f.gateway.selectVerificationSource(t.Context(), v, root.Branch); err != nil || v.sourceThread != root.Id {
 		t.Fatalf("branch not selected: %q %v", v.sourceThread, err)
 	}

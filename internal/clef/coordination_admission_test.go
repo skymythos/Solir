@@ -55,6 +55,9 @@ func dispatchFixtureThread(t *testing.T, g *Gateway, project, parent, child, pro
 
 func fixtureExecution(t *testing.T, g *Gateway, child *clefpb.Session, run, mode, status string) {
 	t.Helper()
+	if child == nil {
+		t.Fatal("execution fixture requires an existing session")
+	}
 	event := g.dispatchedPrompt(child, run, child.ToolId, "Run a fixture assignment")
 	event.Run = g.acceptedFact(run, &clefpb.SendPromptRequest{SessionId: child.Id, ToolId: child.ToolId, WorkspaceMode: mode})
 	if _, _, err := g.recordUserEvent(event); err != nil {
@@ -179,7 +182,7 @@ func TestCoordinationBatchCommitFailureKeepsSelection(t *testing.T) {
 	req := startTestThreads(env, ids...)
 	original := []*clefpb.SubagentActivity{g.orch.Proposal(ids[0]), g.orch.Proposal(ids[1])}
 	restore := blockCoordinationSave(t, g)
-	_, err := g.claimThreadBatch(g.sessionSnapshot(parent), req, "run-reservation")
+	_, err := g.claimThreadBatch(requireSessionSnapshot(t, g, parent), req, "run-reservation")
 	restore()
 	if err == nil || !strings.Contains(err.Error(), "reserve thread start") {
 		t.Fatalf("expected a failed commit: %v", err)
@@ -192,7 +195,7 @@ func TestCoordinationBatchCommitFailureKeepsSelection(t *testing.T) {
 			t.Fatal("failed save consumed a suggestion")
 		}
 	}
-	if _, err := g.claimThreadBatch(g.sessionSnapshot(parent), req, "run-reservation"); err != nil {
+	if _, err := g.claimThreadBatch(requireSessionSnapshot(t, g, parent), req, "run-reservation"); err != nil {
 		t.Fatal(err)
 	}
 	if current := g.coordinationSettings(p, parent); current.Active != 2 {
@@ -207,7 +210,7 @@ func TestCoordinationBatchCommitFailureKeepsSelection(t *testing.T) {
 func TestCoordinationGoalAndDispatchHaveOneOwner(t *testing.T) {
 	env := newWaveTestEnv(t)
 	g, p, parent := env.gw, env.project.Id, env.mainID
-	sess := g.sessionSnapshot(parent)
+	sess := requireSessionSnapshot(t, g, parent)
 	sess.Goal = &clefpb.SessionGoal{Status: goalActive}
 	barrier := make(chan struct{})
 	result := make(chan error, 2)
@@ -222,7 +225,7 @@ func TestCoordinationGoalAndDispatchHaveOneOwner(t *testing.T) {
 	if (a == nil) == (b == nil) {
 		t.Fatalf("expected one owner, got %v and %v", a, b)
 	}
-	if (g.sessionSnapshot(parent).GetGoal().GetStatus() == goalActive) == (g.coordinationSettings(p, parent).Active > 0) {
+	if (requireSessionSnapshot(t, g, parent).GetGoal().GetStatus() == goalActive) == (g.coordinationSettings(p, parent).Active > 0) {
 		t.Fatal("automatic owners overlap")
 	}
 }
@@ -315,7 +318,7 @@ func TestCoordinationQueuedWorkRespectsOriginalStopAfterNewTurn(t *testing.T) {
 	}
 	g.turnModes.Delete(parent)
 	for _, run := range []string{"later", "latest"} {
-		fixtureExecution(t, g, g.sessionSnapshot(parent), run, "read", sessionlog.RunDone)
+		fixtureExecution(t, g, requireSessionSnapshot(t, g, parent), run, "read", sessionlog.RunDone)
 	}
 	if g.guardOrigin(parent, origin) == nil || g.guardOrigin(parent, "later") != nil {
 		t.Fatal("launch did not use the original receipt")

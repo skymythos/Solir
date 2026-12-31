@@ -90,6 +90,9 @@ func TestCoordinationModeInheritanceAndRestart(t *testing.T) {
 		t.Fatal("global mode must inherit automatic")
 	}
 	parent := g.sessionSnapshot(env.mainID)
+	if parent == nil {
+		t.Fatal("missing coordinator for the manual policy")
+	}
 	_, err := g.coordinatorGrant(parent, &clefpb.SendPromptRequest{WorkspaceMode: "coordinate"})
 	requireCoordinationConflict(t, err)
 	auto := setCoordinationMode(t, g, p, new(false))

@@ -86,7 +86,7 @@ func (w *Wave) UnboundBatch() bool {
 }
 
 func (w *Wave) unaccepted(parent *clefpb.Session, log *sessionlog.Store) bool {
-	if log == nil || parent.GetId() != w.ParentSessionID || parent.GetRevision() != w.ParentRevision || parent.GetEpoch() != w.Epoch {
+	if parent.Id != w.ParentSessionID || parent.Revision != w.ParentRevision || parent.Epoch != w.Epoch {
 		return false
 	}
 	status, err := log.RunReceipt(parent.Id, w.WaveID)
@@ -94,7 +94,7 @@ func (w *Wave) unaccepted(parent *clefpb.Session, log *sessionlog.Store) bool {
 }
 
 func (s *Store) RestoreUnaccepted(c *ActivityChanges, w *Wave, parent *clefpb.Session, log *sessionlog.Store) {
-	if !w.UnboundBatch() || !w.unaccepted(parent, log) {
+	if parent == nil || log == nil || w == nil || !w.UnboundBatch() || !w.unaccepted(parent, log) {
 		return
 	}
 	var items []*clefpb.SubagentActivity

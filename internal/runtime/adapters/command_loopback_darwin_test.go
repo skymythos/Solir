@@ -237,11 +237,13 @@ func runLoopbackCommand(t *testing.T, tool, mode string) {
 	verifyFixtureBoundary(t, req.WorkDir)
 	var calls, approvals atomic.Int32
 	var adapter StructuredAdapter
-	if tool == "codex" {
+	switch tool {
+	case "codex":
 		adapter = codexCommandLoopback(t, &req, &calls)
-	}
-	if tool == "claude" {
+	case "claude":
 		adapter = claudeCommandLoopback(t, &req, &calls)
+	default:
+		t.Fatalf("unsupported loopback tool %q", tool)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()

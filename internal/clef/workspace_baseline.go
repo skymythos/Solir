@@ -214,6 +214,9 @@ func (g *Gateway) registerWorkspaceSession(ctx context.Context, sess *clefpb.Ses
 	g.worktreeMu.Lock()
 	defer g.worktreeMu.Unlock()
 	project := g.projectSnapshot(sess.ProjectId)
+	if project == nil {
+		return errors.New("workspace project unavailable")
+	}
 	if err := orchestration.PrepareWorkspace(ctx, projects.RunGit, project, sess); err != nil {
 		return err
 	}
@@ -262,15 +265,15 @@ func (g *Gateway) checkWorkspaceNameLocked(sess *clefpb.Session) error {
 const workspaceMode = "workspace"
 
 func (g *Gateway) workspaceCoordinator(s *clefpb.Session) bool {
-	return g.localProjectThread(s) && s.ProjectId != "" && s.ParentSessionId == "" && !s.SideChat && (g.isProjectMainChatSession(s) || s.WorkspaceId != "")
+	return s != nil && g.localProjectThread(s) && s.ProjectId != "" && s.ParentSessionId == "" && !s.SideChat && (g.isProjectMainChatSession(s) || s.WorkspaceId != "")
 }
 
 func (g *Gateway) workspaceRootDir(s *clefpb.Session) (string, error) {
-	if !g.localProjectThread(s) || s.SideChat || s.Id == "" || s.ClusterId != "" {
+	if s == nil || !g.localProjectThread(s) || s.SideChat || s.Id == "" || s.ClusterId != "" {
 		return "", errors.New("an active local workspace is required")
 	}
 	project := g.projectSnapshot(s.ProjectId)
-	if !localWorkspaceProject(project) {
+	if project == nil || !localWorkspaceProject(project) {
 		return "", errors.New("workspace project unavailable")
 	}
 	root, err := g.activeSession(workspaceOwnerID(s))

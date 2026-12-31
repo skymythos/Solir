@@ -42,7 +42,7 @@ func (g *Gateway) wakeChanges(w orchestration.Wake, report orchestration.Summary
 func (g *Gateway) reviewEvidence(w orchestration.Wake) string {
 	var out strings.Builder
 	label := "Worktree"
-	if parent := g.sessionSnapshot(w.ParentSessionID); g.selectedWorkspaceWave(parent, w) {
+	if parent := g.sessionSnapshot(w.ParentSessionID); parent != nil && g.selectedWorkspaceWave(parent, w) {
 		label = "Turn"
 		out.WriteString(orchestration.WorkspaceReviewLocation(workspaceOwnerID(parent) == g.projectMainSessionID(parent.ProjectId)))
 	}

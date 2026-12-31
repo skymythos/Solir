@@ -95,10 +95,10 @@ func (g *Gateway) guardDispatch(r orchestration.Reservation, run string, req *cl
 	w, slot := g.ledger.Slot(r)
 	overLimit := !g.ledger.DispatchAllowed(r.Project, w, g.limitsFor(&g.ledger, r.Project))
 	g.asyncMu.Unlock()
-	if overLimit {
+	if w == nil || overLimit {
 		return errors.New("coordination limit reduced before dispatch")
 	}
-	if !slot.Owns(req.SessionId, run) || slot.Write != (req.WorkspaceMode == "write") {
+	if slot == nil || !slot.Owns(req.SessionId, run) || slot.Write != (req.WorkspaceMode == "write") {
 		return errors.New("assignment reservation no longer matches")
 	}
 	if err := g.currentCoordinator(r.Project, r.Parent, w.Epoch, w.Scope); err != nil {

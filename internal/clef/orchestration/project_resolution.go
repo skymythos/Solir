@@ -14,15 +14,15 @@ func localEnvironment(env clefpb.ExecutionEnvironment) bool {
 }
 
 func localParticipant(s *clefpb.Session, project string) bool {
-	return s != nil && s.ProjectId == project && !s.Archived && !s.SideChat && s.SshHostId == "" && s.ClusterId == "" && localEnvironment(s.ExecutionEnv)
+	return s.ProjectId == project && !s.Archived && !s.SideChat && s.SshHostId == "" && s.ClusterId == "" && localEnvironment(s.ExecutionEnv)
 }
 
 func localResolutionProject(project *clefpb.Project, id string) bool {
-	return project != nil && !project.Archived && project.Id != "" && project.Id == id && project.SshHostId == "" && project.ClusterId == "" && localEnvironment(project.ExecutionEnv)
+	return !project.Archived && project.Id != "" && project.Id == id && project.SshHostId == "" && project.ClusterId == "" && localEnvironment(project.ExecutionEnv)
 }
 
 func resolutionScope(project *clefpb.Project, main, child *clefpb.Session, in *clefpb.ResolveThreadRequest) bool {
-	if !localResolutionProject(project, in.ProjectId) {
+	if project == nil || main == nil || !localResolutionProject(project, in.ProjectId) {
 		return false
 	}
 	if !localParticipant(main, project.Id) || main.ParentSessionId != "" || main.Id != project.MainSessionId || main.Id == "" || main.Id != in.ParentSessionId {
@@ -32,7 +32,7 @@ func resolutionScope(project *clefpb.Project, main, child *clefpb.Session, in *c
 }
 
 func ResolveThread(project *clefpb.Project, main, child *clefpb.Session, run *clefpb.TurnEvent, in *clefpb.ResolveThreadRequest) error {
-	if !resolutionScope(project, main, child, in) {
+	if child == nil || in == nil || !resolutionScope(project, main, child, in) {
 		return errors.New("thread is outside this project")
 	}
 	if child.PendingApproval || run.GetRunId() != in.RunId || run != nil && (run.Status != sessionlog.RunDone || run.SessionId != child.Id) {

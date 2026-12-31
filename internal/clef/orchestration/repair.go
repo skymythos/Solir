@@ -12,7 +12,7 @@ var ErrRepairAllowance = errors.New("automatic edit allowance exhausted")
 
 func (s *Ledger) ReserveRepair(w Wake, slot Slot, latest *clefpb.TurnEvent, limits Limits) (int, error) {
 	current := s.Wake(w.ParentSessionID, w.ID)
-	if !current.CanRepair(w.ProjectID, slot.ThreadID, slot.Key) {
+	if current == nil || !current.CanRepair(w.ProjectID, slot.ThreadID, slot.Key) {
 		return 0, errors.New("repair no longer owns this result")
 	}
 	if latest.GetRunId() != slot.Key || latest.GetStatus() != sessionlog.RunDone {

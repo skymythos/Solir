@@ -67,7 +67,7 @@ func (g *Gateway) reserveThread(project, parent string, p orchestration.Assignme
 		g.asyncMu.Lock()
 		defer g.asyncMu.Unlock()
 		w, slot := g.ledger.Slot(r)
-		if slot == nil || !w.Approved || slot.RunID != "" || slot.ThreadID != p.ThreadID || slot.Write != p.UseWorktree {
+		if w == nil || slot == nil || !w.Approved || slot.RunID != "" || slot.ThreadID != p.ThreadID || slot.Write != p.UseWorktree {
 			return r, errors.New("approved reservation changed")
 		}
 		return r, nil

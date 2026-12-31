@@ -132,8 +132,10 @@ func TestCoordinationCompletionAndWakeHaveOneCommit(t *testing.T) {
 	restore = blockCoordinationSave(t, g)
 	_, err = g.claimWake(f.parent, key)
 	restore()
-	if err == nil || g.coordinationSnapshot().Pending[f.parent][0].Stage != orchestration.WakeQueued {
-		t.Fatal("failed claim was published")
+	snapshot := g.coordinationSnapshot()
+	queued := snapshot.Wake(f.parent, key)
+	if err == nil || queued == nil || queued.Stage != orchestration.WakeQueued || len(snapshot.Pending[f.parent]) != 1 {
+		t.Fatalf("failed claim did not preserve the queued wakeup: %v %v", queued, err)
 	}
 	var wg sync.WaitGroup
 	claims := make(chan orchestration.Wake, 2)
@@ -203,9 +205,9 @@ func TestCoordinationRecoverySeparatesReportAndExecutionReceipts(t *testing.T) {
 	if err == nil || !g.hasReportReceipt(first) || len(g.coordinationSnapshot().Pending[f.parent]) != 2 {
 		t.Fatal("failed settlement lost its receipt")
 	}
-	fixtureExecution(t, g, g.sessionSnapshot(f.parent), second.RunID, "read", sessionlog.RunDone)
-	fixtureExecution(t, g, g.sessionSnapshot(f.parent), "intervening-run", "read", sessionlog.RunDone)
-	fixtureExecution(t, g, g.sessionSnapshot(f.parent), "later-user-run", "read", sessionlog.RunDone)
+	fixtureExecution(t, g, requireSessionSnapshot(t, g, f.parent), second.RunID, "read", sessionlog.RunDone)
+	fixtureExecution(t, g, requireSessionSnapshot(t, g, f.parent), "intervening-run", "read", sessionlog.RunDone)
+	fixtureExecution(t, g, requireSessionSnapshot(t, g, f.parent), "later-user-run", "read", sessionlog.RunDone)
 	for range 2 {
 		g = f.restart(t)
 		if g.coordinationBusy(f.parent) || g.runSnapshot(f.parent).GetRunId() != "later-user-run" {
@@ -315,9 +317,9 @@ func TestCoordinationRestoreOnlyUnacceptedSuggestions(t *testing.T) {
 	for _, accepted := range []bool{false, true} {
 		f := restartFixture(t)
 		g := f.g
-		parent := g.sessionSnapshot(f.parent)
+		parent := requireSessionSnapshot(t, g, f.parent)
 		fixtureExecution(t, g, parent, "suggest", proposeMode, sessionlog.RunDone)
-		parent = g.sessionSnapshot(f.parent)
+		parent = requireSessionSnapshot(t, g, f.parent)
 		item, err := g.orch.AddProposal(&clefpb.SubagentActivity{
 			Id: "proposal", ParentSessionId: f.parent, RunId: "suggest", ToolId: "claude", Prompt: "Inspect",
 			Proposal: &clefpb.ThreadProposal{RequestRunId: "suggest", Epoch: parent.Epoch}, Status: clefpb.SubagentStatus_SUBAGENT_STATUS_PENDING,

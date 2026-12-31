@@ -53,14 +53,14 @@ func TestDedicatedCatalogAccess(t *testing.T) {
 
 func TestDiscoveryAppliesToCurrentProviderOnly(t *testing.T) {
 	const id = "ordinary"
-	providers := Providers{id: {ID: id, BaseURL: "https://gateway.example/v1", Enabled: true}}
+	old := &Provider{ID: id, BaseURL: "https://gateway.example/v1", Enabled: true}
+	providers := Providers{id: old}
 	d, err := providers.Discovery(id)
 	if err != nil || d == nil {
 		t.Fatalf("missing discovery: %v", err)
 	}
 	d.models = []maas.MaasModel{{ID: "model"}}
 	d.detected = "generic"
-	old := providers[id]
 	replacement := *old
 	providers[id] = &replacement
 	d.Apply(providers, true)

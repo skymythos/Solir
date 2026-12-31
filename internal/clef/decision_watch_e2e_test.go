@@ -83,7 +83,7 @@ func TestDecisionScheduledPRRepair(t *testing.T) {
 			t.Fatal(err)
 		}
 	case <-time.After(35 * time.Second):
-		t.Fatalf("missing scheduled repair, %d status requests, %d check reads, state %v", transport.status.Load(), transport.checks.Load(), g.sessionSnapshot(f.child).ThreadPullRequests)
+		t.Fatalf("missing scheduled repair, %d status requests, %d check reads, state %v", transport.status.Load(), transport.checks.Load(), requireSessionSnapshot(t, g, f.child).ThreadPullRequests)
 	}
 	g.asyncWG.Wait()
 	f.checkFixed(t, auth.AgentAuto)

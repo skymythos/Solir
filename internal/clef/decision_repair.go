@@ -43,7 +43,7 @@ func (g *Gateway) dropPeerRepairs(peer *peerConn) {
 	g.stateMu.Lock()
 	defer g.stateMu.Unlock()
 	for project, grant := range g.decisions.grants {
-		if grant.peer == peer {
+		if grant == nil || grant.peer == peer {
 			delete(g.decisions.grants, project)
 		}
 	}
@@ -55,7 +55,7 @@ func (d *decisionRuntime) replaceGrant(project string, a *repairAuthorization) {
 		return
 	}
 	delete(d.grants, project)
-	if !a.connected() {
+	if a == nil || !a.connected() {
 		return
 	}
 	if d.grants == nil {
@@ -98,10 +98,7 @@ func (g *Gateway) prepareRepairGrant(conn *peerConn, project string, next models
 
 func (g *Gateway) authorizeWatchedRepair(conn *peerConn, project string, b *clefpb.MaasRepairGrant, provider string) (*repairAuthorization, error) {
 	child := g.sessionSnapshot(b.SessionId)
-	if !orchestration.BoundReview(child, b.Url, b.HeadSha) || child.ProjectId != project || !g.localProjectThread(child) || g.threadBusy(b.SessionId) {
-		return nil, errRepairStale
-	}
-	if !g.completedWriter(child) {
+	if child == nil || child.LatestRun == nil || child.ProjectId != project || !g.watchedWriter(child, b.SessionId, b.Url, b.HeadSha) {
 		return nil, errRepairStale
 	}
 	if _, err := g.reviewedRunEvent(child.Id, child.LatestRun.RunId, "write", child.ToolId); err != nil {
@@ -109,7 +106,7 @@ func (g *Gateway) authorizeWatchedRepair(conn *peerConn, project string, b *clef
 	}
 	parent := g.sessionSnapshot(child.ParentSessionId)
 	revision, ok := g.repairLimits(project)
-	if !ok || !g.idleRepairOwner(parent, project) {
+	if !ok || parent == nil || !g.idleRepairOwner(parent, project) {
 		return nil, errRepairStale
 	}
 	dir, err := g.repairDirectory(child)
@@ -129,6 +126,9 @@ func (a *repairAuthorization) key() string {
 }
 
 func (g *Gateway) repairSpent(a *repairAuthorization) bool {
+	if a == nil || a.bound == nil {
+		return true
+	}
 	spent, err := g.bridgeIndex.PRRepairRecorded(a.key())
 	if err != nil {
 		slog.Warn("repair receipt unavailable", "err", err)
@@ -145,7 +145,7 @@ func (g *Gateway) repairGrant(project string) *repairAuthorization {
 
 func (g *Gateway) repairGrantLocked(project string) *repairAuthorization {
 	a := g.decisions.grants[project]
-	if !a.connected() {
+	if a == nil || !a.connected() {
 		return nil
 	}
 	rule := g.decisions.settings.Route(project, models.PRReview)
@@ -218,7 +218,7 @@ func (g *Gateway) repairScopeCurrent(a *repairAuthorization, child *clefpb.Sessi
 		return false
 	}
 	parent := g.sessionSnapshot(a.owner)
-	if !g.dispatchCoordinator(parent) || parent.ProjectId != a.project || g.conversationTarget(child) != a.identity {
+	if parent == nil || !g.dispatchCoordinator(parent) || parent.ProjectId != a.project || g.conversationTarget(child) != a.identity {
 		return false
 	}
 	permission := g.permissionFor(a.peer, &clefpb.SendPromptRequest{SessionId: a.owner, ToolId: parent.ToolId})
@@ -232,10 +232,10 @@ func (g *Gateway) currentRepair(p *repairLaunch, before bool) error {
 		return errRepairStale
 	}
 	child := g.sessionSnapshot(a.bound.SessionId)
-	if !g.repairScopeCurrent(a, child) {
+	if child == nil || !g.repairScopeCurrent(a, child) {
 		return errRepairStale
 	}
-	if before && (g.repairGrant(a.project) != a || !orchestration.BoundReview(child, a.bound.Url, a.bound.HeadSha) || child.LatestRun.RunId != a.run || g.threadBusy(child.Id)) {
+	if before && (g.repairGrant(a.project) != a || !orchestration.BoundReview(child, a.bound.Url, a.bound.HeadSha) || child.GetLatestRun().GetRunId() != a.run || g.threadBusy(child.Id)) {
 		return errRepairStale
 	}
 	return nil

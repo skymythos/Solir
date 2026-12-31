@@ -174,7 +174,7 @@ func (g *Gateway) reviewFiles(raw []projects.DiffFile) []*clefpb.DiffFile {
 }
 
 func (g *Gateway) turnSnapshotDir(ctx context.Context, sess *clefpb.Session) (string, error) {
-	if !g.localProjectThread(sess) || sess.SideChat {
+	if sess == nil || !g.localProjectThread(sess) || sess.SideChat {
 		return "", missingTurnReview()
 	}
 	if sess.WorkspaceId == "" && !g.isProjectMainChatSession(sess) {

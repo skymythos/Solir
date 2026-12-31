@@ -253,14 +253,15 @@ func (g *Gateway) reviewedChild(session *clefpb.Session) bool {
 }
 
 func (g *Gateway) turnDecisions(req *clefpb.SendPromptRequest, session *clefpb.Session) (string, error) {
-	if session.GetProjectId() == "" || req.GetHandoffConfirmed() || g.reviewedChild(session) || (g.cfg.Sessions != nil && g.cfg.Sessions.History(session.GetId()).Reviewed != "") {
+	project := session.GetProjectId()
+	if project == "" || req.GetHandoffConfirmed() || g.reviewedChild(session) || (g.cfg.Sessions != nil && g.cfg.Sessions.History(session.GetId()).Reviewed != "") {
 		return "", nil
 	}
-	memory, err := g.projects.ReadProjectMemory(session.GetProjectId())
+	memory, err := g.projects.ReadProjectMemory(project)
 	if err != nil {
 		return "", err
 	}
-	artifacts, err := g.projects.ProjectArtifactContext(session.ProjectId)
+	artifacts, err := g.projects.ProjectArtifactContext(project)
 	if err != nil {
 		return "", err
 	}

@@ -88,15 +88,25 @@ func (g *Gateway) reviewedWaveTargets(parent *clefpb.Session, w orchestration.Wa
 		}
 		return w.DirectReviewTargets(), nil
 	}
-	current := g.sessionSnapshot(w.ParentSessionID)
-	if len(targets) == 0 || !g.localCoordinator(current) || current.Id != parent.Id || current.ProjectId != w.ProjectID || current.ToolId != parent.ToolId {
+	if len(targets) == 0 {
 		return nil, errors.New("approved thread destination changed")
+	}
+	if err := g.checkReviewedWave(parent, w); err != nil {
+		return nil, err
+	}
+	return targets, nil
+}
+
+func (g *Gateway) checkReviewedWave(parent *clefpb.Session, w orchestration.Wake) error {
+	current := g.sessionSnapshot(w.ParentSessionID)
+	if current == nil || !g.localCoordinator(current) || current.Id != parent.Id || current.ProjectId != w.ProjectID || current.ToolId != parent.ToolId {
+		return errors.New("approved thread destination changed")
 	}
 	event, err := g.reviewedRunEvent(current.Id, w.WaveID, startThreadsMode, current.ToolId)
 	if err != nil || event.Epoch != current.Epoch {
-		return nil, errors.New("approved thread history changed")
+		return errors.New("approved thread history changed")
 	}
-	return targets, nil
+	return nil
 }
 
 func (g *Gateway) waveVerification(parent *clefpb.Session, w orchestration.Wake) (*verificationRun, error) {

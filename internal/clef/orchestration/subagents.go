@@ -22,7 +22,7 @@ func (s *Store) UpsertSubagent(act *clefpb.SubagentActivity) *clefpb.SubagentAct
 	if prev.GetProposal() != nil || act.GetProposal() != nil {
 		return proto.CloneOf(prev)
 	}
-	if prev.GetRunId() != "" && prev.GetChildSessionId() == prev.GetId() && act.RunId != prev.RunId && act.Status != clefpb.SubagentStatus_SUBAGENT_STATUS_RUNNING {
+	if prev != nil && prev.RunId != "" && prev.ChildSessionId == prev.Id && act.RunId != prev.RunId && act.Status != clefpb.SubagentStatus_SUBAGENT_STATUS_RUNNING {
 		return proto.CloneOf(prev)
 	}
 	merged := projection.MergeSubagent(prev, act, time.Now().UTC())

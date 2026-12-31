@@ -49,7 +49,10 @@ func (d *deliveryTurns) respond(_ context.Context, req *clefpb.SendPromptRequest
 		return parsedCLIOutput{Text: "No files changed"}, nil
 	}
 	child := g.sessionSnapshot(req.SessionId)
-	if req.WorkspaceMode != "write" || child.GetWorktreePath() == "" {
+	if child == nil {
+		return parsedCLIOutput{}, errors.New("missing write session")
+	}
+	if req.WorkspaceMode != "write" || child.WorktreePath == "" {
 		return parsedCLIOutput{}, errors.New("unexpected write")
 	}
 	err := os.WriteFile(filepath.Join(child.WorktreePath, "README.md"), []byte(value+"\n"), 0644)
@@ -63,7 +66,7 @@ func deliveryFixture(t *testing.T, f *coordinationRestart) *waveTestEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := &waveTestEnv{gw: g, mainID: f.parent, project: g.projectSnapshot(f.project), client: newUnixCoordClient(cfg.SocketPath)}
+	env := &waveTestEnv{gw: g, mainID: f.parent, project: requireProjectSnapshot(t, g, f.project), client: newUnixCoordClient(cfg.SocketPath)}
 	t.Cleanup(env.client.CloseIdleConnections)
 	path := filepath.Join(env.project.Dir, "solir.yaml")
 	if err = os.WriteFile(path, []byte("scripts:\n  verify: 'grep -qx repaired README.md || { echo README.md:invalid; exit 1; }'\n"), 0600); err != nil {
@@ -78,6 +81,15 @@ func deliveryFixture(t *testing.T, f *coordinationRestart) *waveTestEnv {
 		t.Fatalf("fixture verification: %v", err)
 	}
 	return env
+}
+
+func requireSingleSourceProof(t *testing.T, g *Gateway, id string) *clefpb.VerifiedChange {
+	t.Helper()
+	proof := requireSessionSnapshot(t, g, id).GetVerifiedChange()
+	if proof == nil || len(proof.Sources) != 1 || proof.Sources[0] == nil {
+		t.Fatalf("expected one verified source for session %q, got %v / %s", id, proof, g.lastSessionOutput(id))
+	}
+	return proof
 }
 
 func TestCoordinationTwoTasksRepairRestartAndConfirm(t *testing.T) {
@@ -98,8 +110,8 @@ func TestCoordinationTwoTasksRepairRestartAndConfirm(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
-	proof := g.sessionSnapshot(f.parent).GetVerifiedChange()
-	if len(turns.reads) != 1 || len(turns.edits) != 3 || len(turns.reviews) != 2 || len(proof.GetSources()) != 1 {
+	proof := requireSingleSourceProof(t, g, f.parent)
+	if len(turns.reads) != 1 || len(turns.edits) != 3 || len(turns.reviews) != 2 {
 		t.Fatalf("read %v edits %v reviews %d proof %v pending %v output %s", turns.reads, turns.edits, len(turns.reviews), proof, g.coordinationSnapshot().Pending, g.lastSessionOutput(f.parent))
 	}
 	source := proof.Sources[0]
@@ -116,7 +128,7 @@ func TestCoordinationTwoTasksRepairRestartAndConfirm(t *testing.T) {
 		t.Fatal("successful verification left outstanding work")
 	}
 	env.gw = f.restart(t)
-	restored := env.gw.sessionSnapshot(f.parent).GetVerifiedChange()
+	restored := requireSessionSnapshot(t, env.gw, f.parent).GetVerifiedChange()
 	if !proto.Equal(proof, restored) || env.gw.orch.Proposal(ids[1]).GetProposal().GetChildRunId() != source.RunId {
 		t.Fatalf("lost repair after restart: %v", restored)
 	}
@@ -169,8 +181,8 @@ func TestCoordinationDirectMixedDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.asyncWG.Wait()
-	proof := g.sessionSnapshot(f.parent).GetVerifiedChange()
-	if len(turns.reads) != 1 || len(turns.edits) != 1 || len(turns.reviews) != 1 || len(proof.GetSources()) != 1 {
+	proof := requireSingleSourceProof(t, g, f.parent)
+	if len(turns.reads) != 1 || len(turns.edits) != 1 || len(turns.reviews) != 1 {
 		t.Fatalf("read %v edits %v reviews %d proof %v output %s", turns.reads, turns.edits, len(turns.reviews), proof, g.lastSessionOutput(f.parent))
 	}
 	review := turns.reviews[0]

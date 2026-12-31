@@ -16,6 +16,15 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
+func requireGuardianSnapshot(t *testing.T, g *Gateway) *clefpb.GuardianPolicy {
+	t.Helper()
+	policy := g.guardianSnapshot()
+	if policy == nil {
+		t.Fatal("missing guardian policy snapshot")
+	}
+	return policy
+}
+
 func TestDelegationUsesRootSnapshot(t *testing.T) {
 	env := treePermissionFixture(t)
 	g := env.gw
@@ -29,7 +38,7 @@ func TestDelegationUsesRootSnapshot(t *testing.T) {
 	if a.mode != auth.AgentFull || a.peer != peer || ctx.Value(agentRunKey{}).(agentRun).mode != a.mode {
 		t.Fatal("lost root permission")
 	}
-	change := &clefpb.AgentPermissionChange{ToolId: "codex", SessionId: env.mainID, Mode: auth.AgentAuto, Revision: g.guardianSnapshot().Revision}
+	change := &clefpb.AgentPermissionChange{ToolId: "codex", SessionId: env.mainID, Mode: auth.AgentAuto, Revision: requireGuardianSnapshot(t, g).Revision}
 	if _, err := g.changeAgentPermission(peer, change); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +176,7 @@ func TestPermissionRuntimeCatalog(t *testing.T) {
 	if !slices.Equal(ids, adapters.PermissionRuntimes()) {
 		t.Fatalf("unexpected scoped catalog %v", ids)
 	}
-	parent := g.sessionSnapshot(env.mainID)
+	parent := requireSessionSnapshot(t, g, env.mainID)
 	for _, mode := range []string{"coordinate", proposeMode} {
 		g.turnModes.Store(parent.Id, mode)
 		prompt, scoped := g.coordinatorInstructions(parent, true, false)

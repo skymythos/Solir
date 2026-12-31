@@ -9,6 +9,15 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func requireObservedPR(t *testing.T, g *Gateway, sid string) *clefpb.ThreadPullRequest {
+	t.Helper()
+	requests := requireSessionSnapshot(t, g, sid).ThreadPullRequests
+	if len(requests) != 1 || requests[0] == nil {
+		t.Fatalf("expected one pull request for session %q, got %v", sid, requests)
+	}
+	return requests[0]
+}
+
 func TestProjectPRFollowsTheCapturedRunAcrossSessionSnapshots(t *testing.T) {
 	f := newReviewFixture(t)
 	g, sid := f.gateway, f.thread.Id
@@ -26,30 +35,30 @@ func TestProjectPRFollowsTheCapturedRunAcrossSessionSnapshots(t *testing.T) {
 	}
 	merged := ghplugin.PRStatus{State: "MERGED", Merged: true, HeadSHA: "first"}
 	old := selectRun("first")
-	first := g.sessionSnapshot(sid)
+	first := requireSessionSnapshot(t, g, sid)
 	old(url, merged)
-	seen := g.sessionSnapshot(sid)
+	seen := requireSessionSnapshot(t, g, sid)
 	if len(seen.ThreadPullRequests) != 1 || seen.ThreadPullRequests[0].GetPhase() != clefpb.ThreadPullRequest_PHASE_MERGED {
 		t.Fatalf("missing merged observation: %v", seen.ThreadPullRequests)
 	}
 	old(url, merged)
-	if first.UpdatedAt != seen.UpdatedAt || !proto.Equal(seen, g.sessionSnapshot(sid)) {
+	if first.UpdatedAt != seen.UpdatedAt || !proto.Equal(seen, requireSessionSnapshot(t, g, sid)) {
 		t.Fatal("a poll moved the inactivity clock")
 	}
 	fresh := selectRun("second")
 	fresh(url, merged)
 	merged.HeadSHA = "second"
 	old(url, merged)
-	if pr := g.sessionSnapshot(sid).ThreadPullRequests[0]; pr.RunId != "first" || pr.HeadSha != "first" {
+	if pr := requireObservedPR(t, g, sid); pr.RunId != "first" || pr.HeadSha != "first" {
 		t.Fatalf("stale observation moved to another run: %v", pr)
 	}
 	fresh(url, merged)
-	if pr := g.sessionSnapshot(sid).ThreadPullRequests[0]; pr.RunId != "second" || pr.HeadSha != "second" {
+	if pr := requireObservedPR(t, g, sid); pr.RunId != "second" || pr.HeadSha != "second" {
 		t.Fatalf("new head did not bind to the new run: %v", pr)
 	}
 	g.updateSessionBoundPRs(sid, nil)
 	fresh(url, merged)
-	if len(g.sessionSnapshot(sid).ThreadPullRequests) != 0 {
+	if len(requireSessionSnapshot(t, g, sid).ThreadPullRequests) != 0 {
 		t.Fatal("detached pull request returned")
 	}
 	if g.observeThreadPR(f.thread.ParentSessionId) != nil {

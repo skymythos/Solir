@@ -459,7 +459,7 @@ func TestAgyRealCommandPermissions(t *testing.T) {
 	}
 	for i, mode := range []string{auth.AgentAuto, auth.AgentFull} {
 		h := &securityApprovalHarness{conn: conn, pubHex: peer.DevicePubKeyHex, priv: key, scope: clefpb.GrantScope_GRANT_SCOPE_ONCE}
-		change := &clefpb.AgentPermissionChange{SessionId: thread.Id, ToolId: "agy", Revision: g.guardianSnapshot().Revision, Mode: mode, ConfirmFull: mode == auth.AgentFull}
+		change := &clefpb.AgentPermissionChange{SessionId: thread.Id, ToolId: "agy", Revision: requireGuardianSnapshot(t, g).Revision, Mode: mode, ConfirmFull: mode == auth.AgentFull}
 		callGatewayTestRPC(t, conn, "select-"+mode, clefpb.ClefOp_CLEF_OP_GUARDIAN_SET_POLICY, &clefpb.GuardianPolicy{Change: change}, &clefpb.GuardianPolicy{})
 		req := &clefpb.SendPromptRequest{SessionId: thread.Id, ToolId: "agy", WorkspaceMode: "write", Model: "auto", Prompt: "Run the exact command make docs-check once in the current working directory using run_command. Do not use any other tools or commands. Report its exit status and stop."}
 		if err := conn.SetDeadline(time.Now().Add(110 * time.Second)); err != nil {

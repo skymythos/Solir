@@ -116,8 +116,8 @@ func requireDelegatedCommand(t *testing.T, env *waveTestEnv, mode, rootID string
 			commandScenario{mode: mode}.assertCommandReceipt(t, g.guardian, session, 1)
 		}
 	}
-	proof := g.sessionSnapshot(env.mainID).GetVerifiedChange()
-	if len(proof.GetSources()) != 1 || proof.Sources[0].RunId != editRun || proof.VerificationRunId != rootID || proof.Commit == "" {
+	proof := requireSingleSourceProof(t, g, env.mainID)
+	if proof.Sources[0].RunId != editRun || proof.VerificationRunId != rootID || proof.Commit == "" {
 		t.Fatalf("invalid verification receipt %v / %s", proof, g.lastSessionOutput(env.mainID))
 	}
 	requireLiveVerification(t, env, rootID, proof.Commit)

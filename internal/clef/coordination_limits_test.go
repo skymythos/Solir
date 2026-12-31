@@ -82,7 +82,8 @@ func TestCoordinationSettingsInheritanceAndCAS(t *testing.T) {
 	if next.GetInherited().GetRepairs() != 1 || next.Overrides.Concurrency != nil || next.Effective.GetConcurrency() != 3 || next.Effective.Repairs == nil || next.Effective.GetRepairs() != 0 {
 		t.Fatal(next)
 	}
-	if !strings.Contains(g.proposalSystemPrompt(g.sessionSnapshot(env.mainID)), "at most 5") {
+	main := g.sessionSnapshot(env.mainID)
+	if main == nil || !strings.Contains(g.proposalSystemPrompt(main), "at most 5") {
 		t.Fatal("planner does not share the project suggestion limit")
 	}
 	current, err := requestLimits(t, g, project, next.Revision, &clefpb.CoordinationLimits{})
@@ -210,6 +211,9 @@ func TestCoordinationDirectGrantDoesNotGrowAfterSubmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	wave := g.coordinationSnapshot().ActiveWaves[run]
+	if wave == nil {
+		t.Fatalf("missing active wave for run %q", run)
+	}
 	if wave.Limits.Concurrency != 1 || wave.Limits.Repairs != 0 || wave.Limits.Waves != 1 {
 		t.Fatal(wave)
 	}

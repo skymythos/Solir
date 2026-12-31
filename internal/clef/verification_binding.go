@@ -79,7 +79,7 @@ func (g *Gateway) holdVerificationSources(sources []*clefpb.VerificationSource) 
 
 func (g *Gateway) checkVerificationOrigin(parent *clefpb.Session, run string, manual bool) error {
 	current := g.sessionSnapshot(parent.GetId())
-	if run == "" || !g.localCoordinator(current) || current.GetProjectId() != parent.GetProjectId() || current.GetEpoch() != parent.GetEpoch() {
+	if run == "" || parent == nil || current == nil || !g.localCoordinator(current) || current.ProjectId != parent.ProjectId || current.Epoch != parent.Epoch {
 		return errors.New("missing or expired verification request")
 	}
 	history := g.cfg.Sessions.History(current.Id)

@@ -40,11 +40,14 @@ func CheckWorkspaceReceipt(in *clefpb.CreateSessionRequest, sess *clefpb.Session
 }
 
 func CheckWorkspaceRoot(sessions map[string]*clefpb.Session, sess *clefpb.Session, project *clefpb.Project) error {
+	if project == nil || sess == nil {
+		return errors.New("workspace owner unavailable")
+	}
 	if sess.WorkspaceId == sess.Id {
 		return CheckWorkspaceName(sessions, sess)
 	}
 	root := sessions[sess.WorkspaceId]
-	if !activeWorkspaceMember(root, project.Id) || root.ParentSessionId != "" {
+	if root == nil || !activeWorkspaceMember(root, project.Id) || root.ParentSessionId != "" {
 		return errors.New("workspace owner unavailable")
 	}
 	if sess.ParentSessionId != "" && !workspaceParentMatches(sessions[sess.ParentSessionId], root) {
@@ -53,18 +56,18 @@ func CheckWorkspaceRoot(sessions map[string]*clefpb.Session, sess *clefpb.Sessio
 	if root.Id == project.MainSessionId {
 		return nil
 	}
-	if root.WorkspaceId != root.Id || root.WorktreeMode != "worktree" || root.WorktreePath == "" {
+	if !isolatedRoot(root) || root.WorktreePath == "" {
 		return errors.New("choose a workspace root")
 	}
 	return nil
 }
 
 func activeWorkspaceMember(s *clefpb.Session, projectID string) bool {
-	return s != nil && !s.Archived && s.ProjectId == projectID && localWorkspaceEnv(s.ExecutionEnv) && s.SshHostId == ""
+	return !s.Archived && s.ProjectId == projectID && localWorkspaceEnv(s.ExecutionEnv) && s.SshHostId == ""
 }
 
 func workspaceParentMatches(parent, root *clefpb.Session) bool {
-	if !activeWorkspaceMember(parent, root.ProjectId) {
+	if parent == nil || !activeWorkspaceMember(parent, root.ProjectId) {
 		return false
 	}
 	return parent.Id == root.Id || parent.WorkspaceId == root.Id
@@ -72,6 +75,9 @@ func workspaceParentMatches(parent, root *clefpb.Session) bool {
 
 func CheckWorkspaceName(sessions map[string]*clefpb.Session, sess *clefpb.Session) error {
 	for _, existing := range sessions {
+		if existing == nil {
+			return errors.New("workspace session unavailable")
+		}
 		if existing.ProjectId != sess.ProjectId || existing.Archived || existing.WorktreeMode != "worktree" {
 			continue
 		}
@@ -87,7 +93,7 @@ func workspaceBranchConflict(a, b string) bool {
 }
 
 func PrepareWorkspace(ctx context.Context, runGit func(context.Context, string, ...string) (string, error), project *clefpb.Project, sess *clefpb.Session) error {
-	if !LocalWorkspaceProject(project) {
+	if sess == nil || !LocalWorkspaceProject(project) {
 		return errors.New("workspace project unavailable")
 	}
 	if sess.WorkspaceId != "" {
@@ -100,7 +106,7 @@ func PrepareWorkspace(ctx context.Context, runGit func(context.Context, string, 
 	if sess.ParentSessionId != "" {
 		return errors.New("named workspaces cannot have a parent")
 	}
-	return checkWorkspaceBranch(ctx, runGit, project.Dir, sess.Branch)
+	return checkWorkspaceBranch(ctx, runGit, project.GetDir(), sess.Branch)
 }
 
 func checkWorkspaceBranch(ctx context.Context, runGit func(context.Context, string, ...string) (string, error), dir, name string) error {

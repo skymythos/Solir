@@ -40,7 +40,7 @@ func (g *Gateway) mergeVerifiedCandidate(ctx context.Context, in *clefpb.MergeSe
 		return nil, errors.New("wait for the current coordinator turn to finish")
 	}
 	v := parent.GetVerifiedChange()
-	if !matchesVerification(v, in) || !g.isProjectMainChatSession(parent) {
+	if v == nil || !matchesVerification(v, in) || !g.isProjectMainChatSession(parent) {
 		return nil, &RemoteRPCError{Code: clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED, Reason: "WORKSPACE_PROTECTED", I18NKey: "err.unsupported_op", Detail: "current verified commit required"}
 	}
 	_, repo, err := g.resolveLocalProjectDir(parent.GetProjectId())
@@ -170,14 +170,14 @@ func (g *Gateway) currentVerifiedCommit(ctx context.Context, conn *peerConn, pid
 	}
 	parent := g.sessionSnapshot(g.projectSnapshot(pid).GetMainSessionId())
 	v := parent.GetVerifiedChange()
-	if v.GetVerificationRunId() != run || !g.localCoordinator(parent) || parent.ProjectId != pid {
+	if v == nil || v.VerificationRunId != run || !g.localCoordinator(parent) || parent.GetProjectId() != pid {
 		return ""
 	}
 	branch := verifiedBranch(v)
 	if g.checkVerificationSources(ctx, parent, v, branch, matchReviewVersion) != nil || checkVerifiedWorkspace(ctx, repo, v.Check, v.VerifyScriptSha256, v.WorkspaceRevision) != nil || branch.CheckMerge(ctx, repo) != nil {
 		return ""
 	}
-	if !proto.Equal(v, g.sessionSnapshot(parent.Id).GetVerifiedChange()) {
+	if !proto.Equal(v, g.sessionSnapshot(parent.GetId()).GetVerifiedChange()) {
 		return ""
 	}
 	return v.Commit

@@ -3,6 +3,7 @@ package clef
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -24,6 +25,9 @@ func (p liveJevProbe) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		p.t.Logf("Jev transport failed with %T", err)
 		return nil, err
+	}
+	if res == nil || res.Body == nil {
+		return nil, errors.New("Jev transport returned no response or body")
 	}
 	p.t.Logf("Jev returned HTTP %d", res.StatusCode)
 	if res.StatusCode == http.StatusOK {
@@ -92,7 +96,7 @@ func liveJevThread(t *testing.T, key string) {
 			t.Fatal(err)
 		}
 	}
-	dir := g.projectSnapshot(f.project).Dir
+	dir := requireProjectSnapshot(t, g, f.project).Dir
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("docs-check:\n\t@echo checked >> proof.txt\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

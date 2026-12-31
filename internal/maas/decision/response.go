@@ -80,27 +80,31 @@ func (b Batch) decode(provider string, data []byte) (Result, error) {
 	return out, nil
 }
 
-func validProbability(value *float64) bool {
-	return value != nil && *value >= 0 && *value <= 1
+func probability(value *float64) (float64, bool) {
+	if value != nil && *value >= 0 && *value <= 1 {
+		return *value, true
+	}
+	return 0, false
 }
 
 func (a criteriaAnswer) parse(q Question) (Answer, error) {
-	if a.Type != choiceType || !validProbability(a.Confidence) || len(a.Probabilities) != len(q.Choices) {
+	confidence, ok := probability(a.Confidence)
+	if a.Type != choiceType || !ok || len(a.Probabilities) != len(q.Choices) {
 		return Answer{}, errOutput
 	}
-	selected, ok := a.Probabilities[a.Choice]
-	if !ok || !validProbability(selected) {
+	selected, ok := probability(a.Probabilities[a.Choice])
+	if !ok {
 		return Answer{}, errOutput
 	}
-	out := Answer{Choice: a.Choice, Confidence: *a.Confidence, Probabilities: make(map[string]float64, len(q.Choices))}
+	out := Answer{Choice: a.Choice, Confidence: confidence, Probabilities: make(map[string]float64, len(q.Choices))}
 	total := 0.0
 	for label := range q.Choices {
-		prob := a.Probabilities[label]
-		if !validProbability(prob) || *prob > *selected {
+		prob, ok := probability(a.Probabilities[label])
+		if !ok || prob > selected {
 			return Answer{}, errOutput
 		}
-		total += *prob
-		out.Probabilities[label] = *prob
+		total += prob
+		out.Probabilities[label] = prob
 	}
 	if math.Abs(total-1) > roundingTolerance {
 		return Answer{}, errOutput

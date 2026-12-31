@@ -11,6 +11,15 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 )
 
+func requireProjectSnapshot(t *testing.T, g *Gateway, id string) *clefpb.Project {
+	t.Helper()
+	project := g.projectSnapshot(id)
+	if project == nil || project.Id != id || project.Dir == "" {
+		t.Fatalf("missing or invalid project snapshot for %q", id)
+	}
+	return project
+}
+
 func createWorkspaceForTest(t *testing.T, f reviewFixture, key string, req *clefpb.CreateSessionRequest) *clefpb.Session {
 	t.Helper()
 	res := callKeyedRPC(t, f.client, key, key, clefpb.ClefOp_CLEF_OP_SESSION_CREATE, req)
@@ -26,7 +35,7 @@ func createWorkspaceForTest(t *testing.T, f reviewFixture, key string, req *clef
 
 func TestNamedWorkspaceCreateFromHead(t *testing.T) {
 	f := newReviewFixture(t)
-	project := f.gateway.projectSnapshot(f.thread.ProjectId)
+	project := requireProjectSnapshot(t, f.gateway, f.thread.ProjectId)
 	if err := os.WriteFile(filepath.Join(f.repo, "README.md"), []byte("uncommitted"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +108,7 @@ func TestNamedWorkspaceArchivePreservesFilesAndIdentity(t *testing.T) {
 
 func TestNamedWorkspaceChatTarget(t *testing.T) {
 	f := newReviewFixture(t)
-	project := f.gateway.projectSnapshot(f.thread.ProjectId)
+	project := requireProjectSnapshot(t, f.gateway, f.thread.ProjectId)
 	root := createWorkspaceForTest(t, f, "root", &clefpb.CreateSessionRequest{ProjectId: project.Id, UseWorktree: true, WorkspaceBranch: "docs/help"})
 	for _, target := range []struct{ id, dir string }{
 		{project.MainSessionId, project.Dir},

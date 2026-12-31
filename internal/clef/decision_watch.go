@@ -15,9 +15,13 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
+func (g *Gateway) watchedWriter(child *clefpb.Session, sid, url, head string) bool {
+	return orchestration.BoundReview(child, url, head) && g.localProjectThread(child) && !g.threadBusy(sid) && g.completedWriter(child)
+}
+
 func (g *Gateway) repairRequest(sid, url, head string) models.Request {
 	child := g.sessionSnapshot(sid)
-	if !orchestration.BoundReview(child, url, head) || !g.localProjectThread(child) || g.threadBusy(sid) || !g.completedWriter(child) {
+	if child == nil || !g.watchedWriter(child, sid, url, head) {
 		return models.Request{}
 	}
 	r := g.decisionFor(child.ProjectId, models.PRReview)
@@ -126,7 +130,7 @@ func (g *Gateway) dispatchRepair(ctx context.Context, p *repairLaunch, req *clef
 		return parsedCLIOutput{}, false, err
 	}
 	child := g.sessionSnapshot(a.bound.SessionId)
-	if req.SessionId != a.owner || child.GetLatestRun().GetRunId() != a.run || !orchestration.BoundReview(child, a.bound.Url, a.bound.HeadSha) {
+	if child == nil || req.SessionId != a.owner || child.GetLatestRun().GetRunId() != a.run || !orchestration.BoundReview(child, a.bound.Url, a.bound.HeadSha) {
 		return parsedCLIOutput{}, false, errRepairStale
 	}
 	write := true

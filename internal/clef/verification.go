@@ -116,7 +116,7 @@ func (g *Gateway) checkEditRun(s orchestration.Summary) error {
 		return errors.New("missing edit execution identity")
 	}
 	run := g.runSnapshot(s.ThreadID)
-	if root := g.sessionSnapshot(s.ThreadID); root.GetWorkspaceId() == s.ThreadID {
+	if root := g.sessionSnapshot(s.ThreadID); root != nil && root.WorkspaceId == s.ThreadID {
 		run = g.reviewRunForRoot(root)
 	}
 	if run.GetRunId() != s.RunID {

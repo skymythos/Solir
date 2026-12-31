@@ -177,7 +177,7 @@ func TestDecisionContinuityShadowThenActive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	dir := g.projectSnapshot(f.project).Dir
+	dir := requireProjectSnapshot(t, g, f.project).Dir
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("docs-check:\n\t@echo checked >> proof.txt\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

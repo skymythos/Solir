@@ -109,8 +109,7 @@ func (providers Providers) Policy(in *clefpb.MaasDecisionPolicy, key func(string
 }
 
 func (p Preferences) WithoutProvider(id string) Preferences {
-	next := p
-	changed := false
+	var policies map[string]Policy
 	for project, policy := range p.Policies {
 		var updated Policy
 		for scenario, rule := range policy {
@@ -118,23 +117,28 @@ func (p Preferences) WithoutProvider(id string) Preferences {
 				continue
 			}
 			if updated == nil {
-				updated = maps.Clone(policy)
+				updated = make(Policy, len(policy))
+				maps.Copy(updated, policy)
 			}
 			updated[scenario] = Rule{Mode: Off}
 		}
 		if updated == nil {
 			continue
 		}
-		if !changed {
-			next.Policies = maps.Clone(p.Policies)
-			changed = true
+		if policies == nil {
+			policies = make(map[string]Policy, len(p.Policies))
+			maps.Copy(policies, p.Policies)
 		}
-		next.Policies[project] = updated
+		policies[project] = updated
 	}
-	if changed && next.Revision < math.MaxUint32 {
-		next.Revision++
+	if policies == nil {
+		return p
 	}
-	return next
+	p.Policies = policies
+	if p.Revision < math.MaxUint32 {
+		p.Revision++
+	}
+	return p
 }
 
 func (p Preferences) Fill(out *clefpb.MaasState) {
