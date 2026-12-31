@@ -136,7 +136,7 @@ function SidebarQuickActions({
             className={ACTION + " w-full text-foreground/75"}
             onClick={open}
           >
-            <Search className="size-4" strokeWidth={1.7} />
+            <Search className="size-4 shrink-0" strokeWidth={1.7} />
             {t("sidebar.search")}
           </button>
         )}

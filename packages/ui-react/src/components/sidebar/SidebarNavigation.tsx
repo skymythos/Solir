@@ -43,7 +43,7 @@ export function SidebarNavigation({ placement }: { placement: keyof typeof ITEMS
             active !== tab && "text-foreground/75 hover:bg-foreground/[0.05]"
           )}
         >
-          <Icon className="size-4 shrink-0" strokeWidth={1.65} />
+          <Icon className="size-4 shrink-0" strokeWidth={1.7} />
           <span className="min-w-0 flex-1 truncate">{t(label)}</span>
         </button>
       ))}
@@ -136,7 +136,7 @@ export function NewConversation({ onCreate }: { onCreate: () => void }) {
         void dispatch({ kind: "session.create", title: t("sidebar.newChat") });
       }}
     >
-      <Plus strokeWidth={1.65} className="size-4" />
+      <Plus className="size-4 shrink-0" strokeWidth={1.7} />
       {t("sidebar.newChat")}
     </button>
   );
