@@ -1,3 +1,4 @@
+import { CoordinationBudget } from "./ui/CoordinationBudget";
 import { useDraftCaret, useDraftSelection } from "../primitives/viewPosition";
 import { useRef, useState, useCallback, type FormEvent, type KeyboardEvent } from "react";
 import { DraftFormatting, draftSelection, markdownShortcut } from "./DraftFormatting";
@@ -96,14 +97,7 @@ function SessionComposer({ side, inputId }: { readonly side: boolean; readonly i
             }}
             className="space-y-2 px-2.5 pt-3 pb-2.5"
           >
-            {c.batchScript && (
-              <div data-testid="batch-script" className="px-1 text-xs text-muted-foreground">
-                {t(c.batchScript.notice)}{" "}
-                <code dir="ltr" className="whitespace-pre-wrap break-all">
-                  {c.batchScript.command}
-                </code>
-              </div>
-            )}
+            {!side && <CoordinationBudget batchScript={c.batchScript} />}
             <ComposerQuoteBar />
             <MountedCapabilityPills />
             <AttachmentPills />

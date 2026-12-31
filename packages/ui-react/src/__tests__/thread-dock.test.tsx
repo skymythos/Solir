@@ -1,10 +1,11 @@
+import { TaskDock } from "../components/conversation/OrchestrationStatusStrip";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { SubagentActivityItem, SubagentStatusName } from "@solir/protocol";
 import { StaveScheduler, type AuthoritativeApprovalRecord } from "@solir/stave";
 import { DelegatedTasks } from "../components/conversation/DelegatedTasks";
 import { cellsFor } from "../components/conversation/TaskMeter";
-import { replacesTool, useThreadApproval } from "../components/portal/ThreadApproval";
+import { ApprovalDock, replacesTool, useThreadApproval } from "../components/portal/ThreadApproval";
 
 function ThreadApproval() {
   return useThreadApproval().row;
@@ -12,9 +13,22 @@ function ThreadApproval() {
 
 const dispatch = vi.fn();
 const graph = { scheduler: new StaveScheduler() };
+let native = false;
 const state = {
   activeSessionId: "main",
-  sessions: [{ id: "thread98", latestRun: { runId: "run98" } }],
+  blockDescriptorsBySession: { main: [] as { role: string; createdAt: string }[] },
+  sessions: [
+    { id: "main", projectId: "shop", cli: "claude", workspaceId: "main", branch: "docs/intro" },
+    {
+      id: "thread98",
+      workspaceId: "main",
+      projectId: "shop",
+      cli: "codex",
+      parentSessionId: "main",
+      latestRun: { runId: "run98" },
+    },
+  ],
+  subagentsBySession: { main: [] as SubagentActivityItem[] },
   activeProjectId: "shop",
   projects: [{ id: "shop", mainSessionId: "main" }],
   activeApprovalModalId: null as string | null,
@@ -26,12 +40,11 @@ vi.mock("../primitives/StaveContext", () => ({
   useStaveGraph: () => graph,
 }));
 vi.mock("../primitives/NativeComponentRegistry", () => ({
-  useNativeComponentRegistered: () => false,
+  useNativeComponentRegistered: () => native,
 }));
 vi.mock("../i18n", () => ({
   useI18n: () => ({ t: (key: string, vars?: { count?: number }) => key + (vars?.count ?? "") }),
 }));
-vi.mock("../components/AgentPermissions", () => ({ permissionLabels: { ask: "Ask" } }));
 vi.mock("../components/CliBrandIcon", () => ({
   CliBrandIcon: () => null,
   resolveCliDisplayName: () => "Codex",
@@ -39,9 +52,14 @@ vi.mock("../components/CliBrandIcon", () => ({
 
 beforeEach(() => {
   vi.useFakeTimers();
+  native = false;
+  state.projects[0]!.mainSessionId = "main";
+  state.sessions[1]!.workspaceId = "main";
+  state.blockDescriptorsBySession.main = [];
   state.activeSessionId = "main";
   state.activeApprovalModalId = null;
   state.approvalsById = {};
+  state.subagentsBySession.main = [];
   dispatch.mockReset();
 });
 afterEach(() => {
@@ -99,7 +117,7 @@ it("places decisions and failures first without moving the meter or granting per
   const cells = view.container.querySelectorAll("[title]");
   expect(cells).toHaveLength(120);
   expect(cells[98]?.getAttribute("title")).toContain("Role98");
-  fireEvent.click(screen.getByText("meter.tasks"));
+  fireEvent.click(screen.getByTestId("worker-dock-toggle"));
   const rows = screen.getAllByText(/^Role/);
   expect(rows[0]?.textContent).toBe("Role98");
   expect(rows[1]?.textContent).toBe("Role50");
@@ -107,16 +125,16 @@ it("places decisions and failures first without moving the meter or granting per
   fireEvent.click(screen.getByText("Role98"));
   expect(dispatch).toHaveBeenCalledTimes(1);
   expect(dispatch).toHaveBeenCalledWith({ kind: "session.select", sessionId: "thread98" });
-  fireEvent.keyDown(screen.getByText("meter.tasks"), { key: "Escape" });
+  fireEvent.keyDown(screen.getByTestId("worker-dock-toggle"), { key: "Escape" });
   expect(screen.queryByText("Role98")).toBeNull();
 });
 it("keeps an open result list visible through its dismissal deadline", () => {
   const view = render(<DelegatedTasks tasks={[task(1)]} />);
   act(() => vi.advanceTimersByTime(2200));
-  fireEvent.click(screen.getByText("meter.tasks"));
+  fireEvent.click(screen.getByTestId("worker-dock-toggle"));
   act(() => vi.advanceTimersByTime(2000));
   expect(screen.getByText("Role1")).toBeTruthy();
-  fireEvent.click(screen.getByText("meter.tasks"));
+  fireEvent.click(screen.getByTestId("worker-dock-toggle"));
   expect(view.container.childElementCount).toBe(0);
 });
 it("cancels stale dismissal when a new task starts", () => {
@@ -160,6 +178,114 @@ it("keeps unbound approvals in the project and returns from a settled thread wit
   state.approvalsById.cmd = { ...cmd, status: "approved", taskId: "earlier" };
   view.rerender(<ThreadApproval />);
   expect(view.container.childElementCount).toBe(0);
+});
+it("projects the signed slot for the exact delegated run only", () => {
+  const cmd = approval("docs-check", "thread98");
+  state.subagentsBySession.main = [task(98, "waiting_approval")];
+  state.approvalsById = { cmd };
+  const view = render(<ThreadApproval />);
+  expect(screen.getByText("Codex")).toBeTruthy();
+  expect(screen.getByTestId("solir-portal-approval-card").getAttribute("data-solir-approval")).toBe(
+    cmd.id
+  );
+  for (const stale of [
+    { ...cmd, projectId: "other" },
+    { ...cmd, taskId: "previous" },
+    { ...cmd, sessionId: "sibling" },
+    { ...cmd, status: "approved" as const },
+  ]) {
+    state.approvalsById = { cmd: stale };
+    view.rerender(<ThreadApproval />);
+    expect(view.container.childElementCount).toBe(0);
+  }
+  state.approvalsById = { cmd };
+  state.subagentsBySession.main = [task(98, "completed")];
+  view.rerender(<ThreadApproval />);
+  expect(view.container.childElementCount).toBe(0);
+  expect(dispatch).not.toHaveBeenCalled();
+});
+it("shows the linked worker once for a non-main workspace and yields exclusively to the native host", () => {
+  state.projects[0]!.mainSessionId = "original";
+  const worker = task(98, "running");
+  const assignment = {
+    ...worker,
+    id: "assignment",
+    runId: "batch",
+    proposal: {
+      requestRunId: "source",
+      childRunId: "run98",
+      epoch: 1,
+      effort: "",
+      targetSessionId: "",
+      useWorktree: true,
+    },
+  };
+  state.subagentsBySession.main = [assignment, worker];
+  const request = approval("verify", "thread98");
+  state.approvalsById = { request };
+  const view = render(<TaskDock />);
+  expect(view.container.querySelectorAll("[data-solir-approval]")).toHaveLength(1);
+  expect(screen.getByText("docs/intro")).toBeTruthy();
+  const toggle = screen.getByTestId("worker-dock-toggle");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle.textContent).toContain("0 / 1");
+  fireEvent.click(toggle);
+  expect(screen.getByTestId("delegated-task-assignment")).toBeTruthy();
+  expect(screen.getAllByText("Role98")).toHaveLength(1);
+  expect(screen.getByText("projectTabs.statusWaitingApproval")).toBeTruthy();
+  expect(
+    screen
+      .getByTestId("delegated-tasks")
+      .compareDocumentPosition(screen.getByTestId("approval-dock")) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  native = true;
+  view.rerender(<TaskDock />);
+  expect(screen.queryByTestId("approval-dock")).toBeNull();
+  native = false;
+  state.activeSessionId = "thread98";
+  view.rerender(<ApprovalDock inspector />);
+  expect(screen.queryByTestId("approval-dock")).toBeNull();
+  view.rerender(<TaskDock />);
+  expect(screen.getByTestId("solir-portal-approval-card").dataset.solirApproval).toBe("verify");
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+it("retires earlier finished badges without hiding an outstanding worker", () => {
+  const taskTime = new Date(2026, 1, 1).toISOString();
+  state.blockDescriptorsBySession.main = [
+    { role: "user", createdAt: new Date(2026, 1, 2).toISOString() },
+  ];
+  state.subagentsBySession.main = [{ ...task(98, "failed"), updatedAt: taskTime }];
+  const view = render(<TaskDock />);
+  expect(screen.queryByTestId("worker-dock-toggle")).toBeNull();
+  state.subagentsBySession.main = [{ ...task(98, "running"), updatedAt: taskTime }];
+  view.rerender(<TaskDock />);
+  expect(screen.getByTestId("worker-dock-toggle")).toBeTruthy();
+});
+it("rejects a different workspace even with the same project and task ids", () => {
+  state.sessions[1]!.workspaceId = "isolated";
+  state.subagentsBySession.main = [task(98, "running")];
+  state.approvalsById = { cmd: approval("docs-check", "thread98") };
+  const view = render(<TaskDock />);
+  expect(view.container.childElementCount).toBe(0);
+});
+it("prioritizes one current decision and advances after settlement without exposing stale runs", () => {
+  const first = approval("current", "main");
+  const child = approval("child", "thread98");
+  state.subagentsBySession.main = [task(98, "running")];
+  state.approvalsById = { child, first };
+  const view = render(<TaskDock />);
+  expect(screen.getByTestId("solir-portal-approval-card").dataset.solirApproval).toBe("current");
+  expect(screen.getByText("decision.pending2")).toBeTruthy();
+  state.approvalsById.first = { ...first, status: "approved" };
+  view.rerender(<TaskDock />);
+  expect(screen.getByTestId("solir-portal-approval-card").dataset.solirApproval).toBe("child");
+  state.activeSessionId = "thread98";
+  state.approvalsById.child = { ...child, taskId: "previous" };
+  view.rerender(<TaskDock />);
+  expect(screen.queryByTestId("approval-dock")).toBeNull();
+  expect(dispatch).not.toHaveBeenCalled();
 });
 it("replaces only the matching active tool, preserving history and concurrent commands", () => {
   const cmd = approval("pytest", "thread98");

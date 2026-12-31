@@ -17,7 +17,7 @@ import { VirtualizedMessageList } from "../../primitives/VirtualizedMessageList"
 import { HistoryDialog } from "../dialogs/HistoryDialog";
 import { StreamBlockRow } from "./StreamBlockRow";
 import { TurnActivityDisclosure } from "./TurnActivityDisclosure";
-import { replacesTool, useThreadApproval } from "../portal/ThreadApproval";
+import { replacesTool, useDirectRequest } from "../portal/ThreadApproval";
 import { ComposerPortalDock } from "../portal/ComposerPortalDock";
 import { SelectionQuotePopover } from "../SelectionQuotePopover";
 import { threadAnchors, useProjectThreads } from "./useProjectThreads";
@@ -128,7 +128,7 @@ function ChatConversationBody({
   );
   const status = latestRun?.status;
   const isStreaming = useSlice((s) => s.isStreaming) && status !== turnStatus.unknown;
-  const { request, row } = useThreadApproval();
+  const request = useDirectRequest();
   const history = useSlice(
     (s) => s.blockDescriptorsBySession[activeSessionId] ?? EMPTY_DESCRIPTORS
   );
@@ -150,7 +150,6 @@ function ChatConversationBody({
         <ConversationFindBar viewport={viewportRef} />
         {waiting && <HistoryBoundary viewportRef={viewportRef} />}
         {!waiting && (empty ?? <ChatEmptyStage />)}
-        <div className="solir-thread-column">{row}</div>
       </>
     );
   }
@@ -182,7 +181,6 @@ function ChatConversationBody({
               <>
                 {renderDisplayNode(node, detailMode, match)}
                 <ThreadCards rows={cards.get(resolveDisplayNodeKey(node))} />
-                {node === displayNodes.at(-1) && row}
               </>
             )}
             footer={resolvePendingFooter(
@@ -192,7 +190,6 @@ function ChatConversationBody({
               descriptors.at(-1)
             )}
           />
-          {displayNodes.length === 0 && row}
         </div>
       </AutoScrollViewport>
       <SelectionQuotePopover containerRef={viewportRef} />

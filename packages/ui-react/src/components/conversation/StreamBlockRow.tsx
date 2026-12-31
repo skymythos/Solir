@@ -152,8 +152,12 @@ export function StreamBlockRow({
   });
   const dispatch = useDispatch();
   const { t } = useI18n();
+  const pendingApproval = useSlice((s) => {
+    if (block?.kind !== "approval" || !block.meta?.approvalId) return false;
+    return s.approvalsById[block.meta.approvalId]?.status === "pending";
+  });
   const [revertOpen, setRevertOpen] = useState(false);
-  if (!block) return null;
+  if (!block || pendingApproval) return null;
 
   const detailMode = explicitDetailMode ?? storeDetailMode;
   const turnId = answerTurn(block);

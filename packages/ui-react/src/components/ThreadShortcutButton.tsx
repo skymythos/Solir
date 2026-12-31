@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import type { SessionSummary } from "@solir/protocol";
-import { threadLink, type StaveObjectGraph } from "@solir/stave";
+import { localProjectMain, projectThreads, threadLink, type StaveObjectGraph } from "@solir/stave";
 import { ArrowUpRight, GitBranch, MessageSquare } from "lucide-react";
 import { useOptionalSlice, useOptionalStaveGraph } from "../primitives/StaveContext";
 
@@ -29,6 +29,19 @@ function openThreadSession(
       kind: "conversation.open",
       href: threadLink(sessionId, blockId),
     });
+  const state = graph.getState();
+  if (localProjectMain(state) && state.activeTab === "chat") {
+    const row = projectThreads(state).find(
+      (item) => item.child?.id === sessionId && item.status !== "continued"
+    );
+    if (row?.activity)
+      return void graph.dispatcher.dispatch({
+        kind: "project.threads",
+        viewKey: state.sessionViewKey,
+        pane: "threads",
+        id: row.id,
+      });
+  }
   void graph.dispatcher.dispatch({ kind: "session.select", sessionId });
 }
 

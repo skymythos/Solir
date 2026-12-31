@@ -1,6 +1,6 @@
 import { GitBranch } from "lucide-react";
 import type { SessionSummary, WorkspaceProject } from "@solir/protocol";
-import { resolvedTargetEnv } from "@solir/stave";
+import { localProjectMain, projectWorkspaceRoot, resolvedTargetEnv } from "@solir/stave";
 import { useI18n } from "../i18n";
 import { useSlice } from "../primitives/StaveContext";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -95,6 +95,31 @@ function ProjectBranch({
   );
 }
 
+function WorkspaceLocation({
+  project,
+  session,
+}: {
+  project: WorkspaceProject;
+  session?: SessionSummary;
+}) {
+  const { t } = useI18n();
+  const root = useSlice((s) => projectWorkspaceRoot(s, session));
+  if (!root && !session?.workspaceId) return <ProjectBranch project={project} session={session} />;
+  if (!root)
+    return (
+      <span className="truncate px-2 text-[var(--warn)]">{t("workspaceMenu.unavailable")}</span>
+    );
+  return (
+    <>
+      <ProjectBranch project={project} session={root} />
+      <span data-testid="workspace-location" className="ml-1 truncate border-l border-border pl-2">
+        {(root.id === project.mainSessionId && t("workspaceMenu.original")) ||
+          t("workspaceMenu.isolated")}
+      </span>
+    </>
+  );
+}
+
 export function ComposerContextStrip() {
   const projects = useSlice((s) => s.projects);
   const activeProjectId = useSlice((s) => s.activeProjectId);
@@ -104,13 +129,15 @@ export function ComposerContextStrip() {
     (s) =>
       s.sshHosts.length > 0 || s.connector.profiles.length > 0 || resolvedTargetEnv(s) !== "local"
   );
-  const coordinator = Boolean(session && session.id === activeProject?.mainSessionId);
+  const coordinator = useSlice(
+    (s) => !localProjectMain(s) && Boolean(session && session.id === activeProject?.mainSessionId)
+  );
   const { t } = useI18n();
 
   return (
     <div className="flex min-w-0 items-center gap-0.5 px-1 pt-1 text-xs text-muted-foreground">
       {!session?.sideChat && <WorkspaceQuickSwitcher activeProject={activeProject} />}
-      {activeProject && <ProjectBranch project={activeProject} session={session} />}
+      {activeProject && <WorkspaceLocation project={activeProject} session={session} />}
       {coordinator && <span className="truncate">{t("thread.coordinator")}</span>}
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         {showLocation && !session?.sideChat && <WorkLocationPopover />}

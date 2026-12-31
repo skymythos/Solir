@@ -1,4 +1,5 @@
-import { localProjectMain } from "@solir/stave";
+import { ApprovalDock } from "../portal/ThreadApproval";
+import { useWorkerTasks } from "../portal/workerTasks";
 import { commitWidth } from "@solir/protocol";
 import { DelegatedTasks } from "./DelegatedTasks";
 import { useState } from "react";
@@ -266,16 +267,11 @@ export function OrchestrationStatusStrip() {
 }
 
 export function TaskDock() {
-  const sid = useSlice((s) => s.activeSessionId);
-  const subagents = useSlice((s) => s.subagentsBySession[s.activeSessionId] ?? EMPTY_SUBAGENTS);
-  const main = useSlice(localProjectMain);
-  const linked = new Set(
-    subagents.filter((item) => main && item.proposal).map((item) => item.childSessionId)
+  const { sid, delegated } = useWorkerTasks();
+  return (
+    <>
+      {delegated.length > 0 && <DelegatedTasks key={sid} tasks={delegated} />}
+      <ApprovalDock />
+    </>
   );
-  const delegated = subagents.filter(
-    (item) =>
-      !item.proposal && item.runId && item.childSessionId && !linked.has(item.childSessionId)
-  );
-  if (!delegated.length) return null;
-  return <DelegatedTasks key={sid} tasks={delegated} />;
 }

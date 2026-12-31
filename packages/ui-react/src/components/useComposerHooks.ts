@@ -11,7 +11,7 @@ import { useState, type ClipboardEvent, type DragEvent } from "react";
 import type { IntentDispatcher } from "@solir/stave";
 import { useComposerSelection, useSlice, useDispatch } from "../primitives/StaveContext";
 import { extractClipboardFiles, uploadComposerFiles } from "./composerPaste";
-import { hasFileTransfer } from "./composerDraftHelpers";
+import { hasFileTransfer } from "../lib/composerDraftHelpers";
 
 const EMPTY_BLOCK_IDS: readonly string[] = Object.freeze([]);
 
@@ -26,7 +26,8 @@ export function useComposerSlices() {
     mcps: useSlice((s) => s.mcpServers),
     files: useSlice((s) => s.files),
     followUpRunId: useSlice((s) => {
-      if (!s.isStreaming || s.composerMode === "coordinate") return "";
+      if (!s.isStreaming || s.composerMode === "coordinate" || s.composerMode === "workspace")
+        return "";
       if (s.composerMode === "propose" && !localProjectMain(s)) return "";
       const run = s.sessions.find((session) => session.id === s.activeSessionId)?.latestRun;
       if (!run || !canReceiveFollowUp(run.status) || run.toolId !== s.selectedCli) return "";

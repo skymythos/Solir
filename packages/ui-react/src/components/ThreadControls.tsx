@@ -1,5 +1,19 @@
-import { ListChecks, Network, BookOpen, MessageSquare, PencilLine, UsersRound } from "lucide-react";
-import { localProjectMain, isSessionCliLocked, threadRuntimeIds } from "@solir/stave";
+import { ConversationPermission } from "./AgentPermissions";
+import {
+  ListChecks,
+  SlidersHorizontal,
+  BookOpen,
+  MessageSquare,
+  PencilLine,
+  UsersRound,
+} from "lucide-react";
+import {
+  localProjectMain,
+  projectExecutionMode,
+  projectModePending,
+  isSessionCliLocked,
+  threadRuntimeIds,
+} from "@solir/stave";
 import type { CLIRuntimeInfo } from "@solir/protocol";
 import { useI18n } from "../i18n";
 import { useDispatch, useSlice } from "../primitives/StaveContext";
@@ -94,30 +108,41 @@ export function ThreadRuntimeControl() {
 }
 
 const MODES = [
-  { mode: "coordinate", key: "thread.coordinate", hint: "thread.coordinateHint", icon: Network },
+  {
+    mode: "coordinate",
+    key: "thread.coordinate",
+    hint: "thread.coordinateHint",
+    icon: SlidersHorizontal,
+  },
+  { mode: "propose", key: "thread.propose", hint: "thread.proposeHint", icon: ListChecks },
   { mode: "discuss", key: "thread.discuss", hint: "thread.discussHint", icon: MessageSquare },
   { mode: "read", key: "thread.read", hint: "thread.readHint", icon: BookOpen },
-  { mode: "propose", key: "thread.propose", hint: "thread.proposeHint", icon: ListChecks },
   { mode: "write", key: "thread.write", hint: "thread.writeHint", icon: PencilLine },
 ] as const;
 
 export function ModeSelect() {
+  return <ConversationPermission fallback={<WorkspaceSelect />} />;
+}
+
+function WorkspaceSelect() {
   const { t } = useI18n();
   const dispatch = useDispatch();
   const mode = useSlice((s) => s.composerMode);
   const project = useSlice((s) => s.projects.find((p) => p.id === s.activeProjectId));
   const active = useSlice((s) => s.activeSessionId);
   const main = useSlice(localProjectMain);
+  const available = useSlice(projectExecutionMode);
+  const pending = useSlice(projectModePending);
   const locked = useSlice((s) => s.composerSending || Boolean(s.composerReview));
-  if (!project || project.executionEnv === "remote") return null;
+  if (!project || project.executionEnv === "remote" || mode === "workspace") return null;
   const coordinator = Boolean(active && active === project.mainSessionId);
-  const selected = MODES.find((item) => item.mode === mode) ?? MODES[2];
+  const selected = MODES.find((item) => item.mode === mode) ?? MODES[3];
   const choose = (value: string) => {
     const found = MODES.find((m) => m.mode === value);
     if (found) void dispatch({ kind: "composer.setMode", mode: found.mode });
   };
   return (
-    <Select value={mode} disabled={locked} onValueChange={choose}>
+    <Select value={mode} disabled={locked || pending} onValueChange={choose}>
       <SelectTrigger
         data-testid="mode-select"
         aria-label={t("thread.mode")}
@@ -125,12 +150,14 @@ export function ModeSelect() {
         className="solir-composer-mode h-7 shrink-0 gap-1 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground shadow-none hover:bg-foreground/[0.06]"
       >
         <selected.icon className="size-3.5" />
-        <SelectValue>{t(selected.key)}</SelectValue>
+        <span className={(main && mode === "coordinate" && "sr-only") || undefined}>
+          <SelectValue>{t(selected.key)}</SelectValue>
+        </span>
       </SelectTrigger>
       <SelectContent align="start">
         {MODES.filter((m) => {
           if (m.mode === "propose") return Boolean(main);
-          if (m.mode === "coordinate") return coordinator;
+          if (m.mode === "coordinate") return Boolean(main && available);
           return m.mode !== "write" || !coordinator;
         }).map(({ mode: value, key, hint, icon: Icon }) => (
           <SelectItem key={value} value={value} data-testid={`mode-${value}`}>

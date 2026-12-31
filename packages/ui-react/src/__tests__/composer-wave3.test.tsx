@@ -861,6 +861,7 @@ async function renderProposalComposer() {
   afterTest(() => graph.dispose());
   const { dispatch } = graph.dispatcher;
   await dispatch({ kind: "session.bootstrap" });
+  await dispatch({ kind: "composer.setMode", mode: "propose" });
   expect(graph.getState().composerMode).toBe("propose");
   const view = render(
     <StaveProvider graph={graph}>

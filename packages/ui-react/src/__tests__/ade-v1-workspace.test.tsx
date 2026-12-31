@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/t
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import {
   BootstrapResponseSchema,
+  CoordinationSettingsResponseSchema,
+  ProjectConfigResponseSchema,
+  SendPromptRequestSchema,
   SessionSchema,
   ClefOp,
   create,
@@ -52,6 +55,10 @@ import { matchAdeShortcut } from "../lib/adeShortcuts";
 
 afterEach(cleanup);
 
+function readSubmission(payload: Uint8Array) {
+  return fromBinary(SendPromptRequestSchema, payload);
+}
+
 function makeAdeUiTestGraph(
   pinned = false,
   prefs = new Map<string, string>(),
@@ -60,6 +67,7 @@ function makeAdeUiTestGraph(
 ) {
   const listeners = new Set<(buf: ArrayBuffer) => void>();
   const sentPrompts: string[] = [];
+  const sends: ReturnType<typeof readSubmission>[] = [];
   let persistedMemory = "# Shared Conventions\nAlways run make check-gate.";
   let memoryRevision = "rev-1";
   let mockThreads = [
@@ -162,8 +170,26 @@ function makeAdeUiTestGraph(
         )
       );
     },
+    [ClefOp.COORDINATION_SETTINGS]: (reqId) => {
+      const limits = { suggestions: 4, starts: 2, concurrency: 6, waves: 5, repairs: 2 };
+      const settings = create(CoordinationSettingsResponseSchema, {
+        projectId: "proj-core",
+        revision: "project-policy",
+        inheritedManual: false,
+        inherited: limits,
+        effective: limits,
+        ceiling: limits,
+      });
+      replyOk(reqId, toBinary(CoordinationSettingsResponseSchema, settings));
+    },
+    [ClefOp.PROJECT_CONFIG_GET]: (reqId) => {
+      const config = create(ProjectConfigResponseSchema, { projectId: "proj-core", found: false });
+      replyOk(reqId, toBinary(ProjectConfigResponseSchema, config));
+    },
     [ClefOp.SESSION_SEND]: (reqId, payload) => {
-      sentPrompts.push(new TextDecoder().decode(payload));
+      const submission = readSubmission(payload);
+      sends.push(submission);
+      sentPrompts.push(submission.prompt);
       replyOk(
         reqId,
         toBinary(
@@ -486,7 +512,7 @@ function makeAdeUiTestGraph(
   const setMockThreads = (next: typeof mockThreads) => {
     mockThreads = next;
   };
-  return { graph, sentPrompts, emit, setMockThreads, release };
+  return { graph, sentPrompts, sends, emit, setMockThreads, release };
 }
 
 function startLiveUpdates(emit: (bytes: Uint8Array) => void) {
@@ -1087,7 +1113,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
   });
 
   it("expands split workbench to full mode, restores split, promotes preview tabs, and renders FullModeCompactComposer", async () => {
-    const { graph, sentPrompts } = makeAdeUiTestGraph();
+    const { graph, sentPrompts, sends } = makeAdeUiTestGraph();
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     await graph.dispatcher.dispatch({
       kind: "workspaceTab.upsert",
@@ -1127,19 +1153,34 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
 
     const compact = view.getByTestId("solir-full-compact-composer");
     expect(compact.getAttribute("data-collapsed")).toBe("false");
+    await waitFor(() =>
+      expect(within(compact).getByTestId("session-policy").textContent).toBe("Ask")
+    );
     const input = view.getByPlaceholderText("Send a follow-up while inspecting this tab…");
     fireEvent.change(input, { target: { value: "Explain this patch" } });
     fireEvent.submit(input.closest("form") as HTMLFormElement);
     await waitFor(() => {
       expect(sentPrompts.some((p) => p.includes("Explain this patch"))).toBe(true);
+      expect(sends).toMatchObject([{ workspaceMode: "workspace", coordinationRevision: "" }]);
     });
 
-    fireEvent.click(view.getByLabelText("Collapse compact composer"));
+    const collapse = view.getByLabelText("Collapse compact composer");
+    expect(collapse.getAttribute("aria-expanded")).toBe("true");
+    collapse.focus();
+    fireEvent.click(collapse, { detail: 0 });
     await waitFor(() => {
       expect(view.getByTestId("solir-full-compact-composer").getAttribute("data-collapsed")).toBe(
         "true"
       );
     });
+
+    const expand = within(view.getByTestId("solir-full-compact-composer")).getByRole("button");
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(expand);
+    fireEvent.click(expand, { detail: 0 });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(view.getByLabelText("Collapse compact composer"))
+    );
 
     fireEvent.click(view.getByTestId("solir-workbench-restore-split-btn"));
     await waitFor(() => {
@@ -1435,6 +1476,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       </StaveProvider>
     );
 
+    await waitFor(() => expect(graph.getState().composerMode).toBe("workspace"));
     await graph.dispatcher.dispatch({
       kind: "chat.send",
       sessionId: "sess-1",
@@ -1496,7 +1538,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
       expect(graph.getState().projectMemoryByProjectId["proj-core"]?.revision).toBe("rev-1")
     );
     fireEvent.change(view.getByRole("textbox"), { target: { value: "Keep project read-only" } });
-    fireEvent.click(view.getByRole("button", { name: "Save decisions" }));
+    fireEvent.click(view.getByRole("button", { name: "Save instructions" }));
     await waitFor(() =>
       expect(graph.getState().projectMemoryByProjectId["proj-core"]?.revision).toBe("rev-2")
     );
@@ -1506,7 +1548,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     expect(saved).toContain("solir://thread/sess-1#message-1");
     expect(saved).not.toContain("Draft idea");
   });
-  it("switches between Threads, Decisions, and Artifacts in Tasks Overview and persists updates", async () => {
+  it("switches between Threads, Instructions, and Artifacts in Tasks Overview and persists updates", async () => {
     const { graph } = makeAdeUiTestGraph();
     await graph.dispatcher.dispatch({ kind: "session.bootstrap" });
     await graph.dispatcher.dispatch({ kind: "project.select", projectId: "proj-core" });
@@ -1518,7 +1560,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     );
 
     const overview = await openTasksOverview(view);
-    const memoryTab = await overview.findByRole("tab", { name: /^Decisions$/i });
+    const memoryTab = await overview.findByRole("tab", { name: /^Instructions$/i });
     fireEvent.click(memoryTab);
 
     const editor = (await view.findByTestId("solir-project-memory-editor")) as HTMLTextAreaElement;
@@ -1529,7 +1571,7 @@ describe("ADE v1 Workspace UI (Codex Single-Rail, Split-to-Full Workbench, Rich 
     fireEvent.change(editor, {
       target: { value: "# Updated Conventions\nAlways test with race." },
     });
-    const saveBtn = await overview.findByRole("button", { name: /Save decisions/i });
+    const saveBtn = await overview.findByRole("button", { name: /Save instructions/i });
     fireEvent.click(saveBtn);
 
     await waitFor(() => {

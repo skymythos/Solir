@@ -1,3 +1,4 @@
+import { ApprovalDock } from "../portal/ThreadApproval";
 import { useMemo, type ReactNode } from "react";
 import { LoaderCircle, MessageSquareDashed, MessageSquarePlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -48,6 +49,7 @@ export function SideChatBody({ project }: { readonly project?: boolean } = {}) {
   return (
     <>
       <ConversationSurface blockIds={ids} empty={<EmptySideChat title={title} hint={hint} />} />
+      <ApprovalDock inspector={project} />
       <ComposerDock side project={project} />
     </>
   );

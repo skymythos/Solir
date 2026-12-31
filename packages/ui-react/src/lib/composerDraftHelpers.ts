@@ -3,15 +3,23 @@ import type { IntentDispatcher } from "@solir/stave";
 
 const planPrefix = "/plan ";
 
-interface ComposerSubmitTarget {
-  readonly viewKey?: string;
+interface PromptSelection {
   readonly activeSessionId: string;
   readonly selectedCli: string;
   readonly selectedModel: string;
   readonly selectedEffort: string;
-  readonly attachments: readonly string[];
-  readonly mountedSkills: readonly string[];
-  readonly mountedMcps: readonly string[];
+  readonly attachments?: readonly string[];
+  readonly mountedSkills?: readonly string[];
+  readonly mountedMcps?: readonly string[];
+}
+
+interface PromptApproval {
+  readonly verifyScriptSha256?: string;
+  readonly coordinationRevision?: string;
+}
+
+interface ComposerSubmitTarget extends Required<PromptSelection> {
+  readonly viewKey?: string;
   readonly isStreaming: boolean;
   readonly followUpRunId?: string;
 }
@@ -56,7 +64,11 @@ export function dispatchComposerSubmit(
   dispatch: IntentDispatcher["dispatch"],
   st: ComposerSubmitTarget,
   trimmed: string,
-  { verifyScriptSha256, steer = false }: { verifyScriptSha256?: string; steer?: boolean } = {}
+  {
+    verifyScriptSha256,
+    coordinationRevision,
+    steer = false,
+  }: PromptApproval & { steer?: boolean } = {}
 ): void {
   if (st.isStreaming) return dispatchFollowUp(dispatch, st, trimmed, steer);
   const slashResult = tryDirectSlashSubmit(trimmed, st.activeSessionId, dispatch);
@@ -66,10 +78,20 @@ export function dispatchComposerSubmit(
   }
   const promptText = slashResult.remainingPrompt;
   if (!promptText) return;
+  dispatchChatPrompt(dispatch, st, promptText, { verifyScriptSha256, coordinationRevision });
+}
+
+export function dispatchChatPrompt(
+  dispatch: IntentDispatcher["dispatch"],
+  st: PromptSelection,
+  promptText: string,
+  { verifyScriptSha256, coordinationRevision }: PromptApproval
+) {
   const idempotencyKey = crypto.randomUUID();
   void dispatch({
     kind: "chat.send",
     ...(verifyScriptSha256 && { verifyScriptSha256 }),
+    ...(coordinationRevision && { coordinationRevision }),
     sessionId: st.activeSessionId,
     prompt: promptText,
     cli: st.selectedCli,

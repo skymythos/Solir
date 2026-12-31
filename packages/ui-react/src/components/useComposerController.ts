@@ -1,18 +1,18 @@
+import { useBatchConsent } from "./ui/useProjectRefresh";
 import { useIdeContext } from "./IdeContext";
 import { useAgentCommands } from "./useAgentCommands";
 import { useI18n } from "../i18n";
 import { useRuntimeConnection } from "./useRuntimeConnection";
 import { useState, type KeyboardEvent } from "react";
-import type { IntentDispatcher } from "@solir/stave";
 import { useSlice, useDispatch, useStaveGraph } from "../primitives/StaveContext";
-import { sideChatCommand, draftPrompt } from "@solir/stave";
+import { sideChatCommand, draftPrompt, type IntentDispatcher } from "@solir/stave";
 import { useMentionPicker } from "./useMentionPicker";
 import { executeBuiltinSlashCommand } from "./ComposerSlashCommands";
 import {
   collectSessionUserPrompts,
   dispatchComposerSubmit,
   stepPromptHistory,
-} from "./composerDraftHelpers";
+} from "../lib/composerDraftHelpers";
 import {
   extractTrailingSlashQuery,
   filterSlashItems,
@@ -119,18 +119,6 @@ function shouldClearQuoteOnEscape(key: string, draft: string, hasQuote: boolean)
   return key === "Escape" && draft.trim().length === 0 && hasQuote;
 }
 
-function useBatchScript() {
-  const projectId = useSlice((s) => s.activeProjectId);
-  const coordinate = useSlice((s) => s.composerMode === "coordinate" && !s.isStreaming);
-  const config = useSlice((s) => s.projectConfig);
-  if (!coordinate || !projectId || config?.projectId !== projectId) return;
-  const script = config.namedScripts.find((s) => s.name === "verify");
-  if (!script || (script.trusted && !config.requireQualityGate)) return;
-  if (!/^[ -~]{1,140}$/.test(script.command)) return;
-  if (config.requireQualityGate) return { ...script, notice: "thread.verifyNativeOnSend" as const };
-  return { ...script, notice: "thread.verifyOnSend" as const };
-}
-
 export function useComposerController() {
   const dispatch = useDispatch();
   const st = useComposerSlices();
@@ -140,21 +128,21 @@ export function useComposerController() {
   const transfer = useComposerTransfer(dispatch, st.viewKey, ds);
   const popovers = useComposerPopovers(dispatch, st, ds);
 
-  const batchScript = useBatchScript();
+  const { batchScript, coordinationRevision, blocked } = useBatchConsent();
   const sideCommand = /^\/side\s+/.test(ds.draft.trim());
   const instructions = useImageInstructions();
   const canSend =
     ![offline, popovers.commands.unavailable, st.sending, connection].some(Boolean) &&
     Boolean(ds.draft.trim() || ds.references.length || (!sideCommand && instructions)) &&
+    (sideCommand || !blocked) &&
     (sideCommand || !st.isStreaming || Boolean(st.followUpRunId));
   const ide = useIdeContext();
   const submitPrompt = (alternate = false) => {
-    const trimmed = [
-      draftPrompt(ds.draft.replace(/^\/image\s+/, "Create an image of "), ds.references),
-      !sideCommand && instructions,
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+    const prompt = draftPrompt(
+      ds.draft.replace(/^\/image\s+/, "Create an image of "),
+      ds.references
+    );
+    const trimmed = [prompt, !sideCommand && instructions].filter(Boolean).join("\n\n");
     if (!canSend) return;
     if (/^\/goal(?:\s|$)/.test(ds.draft.trim())) {
       void dispatch({ kind: "session.goal", action: "show", sheet: "set" });
@@ -171,6 +159,7 @@ export function useComposerController() {
     const send = (context: string) =>
       dispatchComposerSubmit(dispatch, st, [trimmed, context].filter(Boolean).join("\n\n"), {
         verifyScriptSha256: batchScript?.contentSha256,
+        coordinationRevision,
         steer: popovers.commands.shouldSteer(alternate),
       });
     if (!ide.enabled || trimmed === "/compact" || trimmed === "/plan") return send("");
