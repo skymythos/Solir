@@ -122,6 +122,38 @@ message Session {
   bool compact_ready = 45;
   AgentCapabilities agent_capabilities = 46;
   string workspace_id = 47;
+  repeated ThreadPullRequest thread_pull_requests = 48;
+  ThreadResolution thread_resolution = 49;
+}
+
+message ThreadResolution {
+  string run_id = 1;
+  bool resolved = 2;
+  uint32 version = 3;
+  int64 changed_at_ms = 4;
+}
+
+message ResolveThreadRequest {
+  string session_id = 1;
+  string project_id = 2;
+  string parent_session_id = 3;
+  string run_id = 4;
+  uint32 expected_version = 5;
+  bool resolved = 6;
+}
+
+message ThreadPullRequest {
+  enum Phase {
+    PHASE_UNSPECIFIED = 0;
+    PHASE_REVIEW = 1;
+    PHASE_LANDING = 2;
+    PHASE_MERGED = 3;
+  }
+  string url = 1;
+  string run_id = 2;
+  string head_sha = 3;
+  Phase phase = 4;
+  optional bool repair_open = 5;
 }
 
 message VerifiedChange {

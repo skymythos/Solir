@@ -170,6 +170,8 @@ export interface SessionSummary {
   readonly returnRoutePluginId?: string;
   readonly returnRouteActive?: boolean;
   readonly boundPrUrls?: readonly string[];
+  readonly threadResolution?: import("./clefReexports").ThreadResolution;
+  readonly threadPullRequests?: readonly import("./clefReexports").ThreadPullRequest[];
   readonly inboxHandledAt?: string;
 }
 

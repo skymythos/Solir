@@ -1060,6 +1060,7 @@ type SubagentActivity struct {
 	NeedsInspection bool                   `protobuf:"varint,22,opt,name=needs_inspection,json=needsInspection,proto3" json:"needs_inspection,omitempty"`
 	DeliveryError   string                 `protobuf:"bytes,23,opt,name=delivery_error,json=deliveryError,proto3" json:"delivery_error,omitempty"`
 	EmptyDelivery   bool                   `protobuf:"varint,24,opt,name=empty_delivery,json=emptyDelivery,proto3" json:"empty_delivery,omitempty"`
+	RequestRunIds   []string               `protobuf:"bytes,25,rep,name=request_run_ids,json=requestRunIds,proto3" json:"request_run_ids,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -1260,6 +1261,13 @@ func (x *SubagentActivity) GetEmptyDelivery() bool {
 		return x.EmptyDelivery
 	}
 	return false
+}
+
+func (x *SubagentActivity) GetRequestRunIds() []string {
+	if x != nil {
+		return x.RequestRunIds
+	}
+	return nil
 }
 
 type ThreadProposal struct {
@@ -3082,7 +3090,7 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"\x17SetSessionPinnedRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
-	"\x06pinned\x18\x02 \x01(\bR\x06pinned\"\xc9\x06\n" +
+	"\x06pinned\x18\x02 \x01(\bR\x06pinned\"\xf1\x06\n" +
 	"\x10SubagentActivity\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x11parent_session_id\x18\x02 \x01(\tR\x0fparentSessionId\x12(\n" +
@@ -3113,7 +3121,8 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"\x0fexpects_changes\x18\x15 \x01(\bR\x0eexpectsChanges\x12)\n" +
 	"\x10needs_inspection\x18\x16 \x01(\bR\x0fneedsInspection\x12%\n" +
 	"\x0edelivery_error\x18\x17 \x01(\tR\rdeliveryError\x12%\n" +
-	"\x0eempty_delivery\x18\x18 \x01(\bR\remptyDelivery\"\xfe\x01\n" +
+	"\x0eempty_delivery\x18\x18 \x01(\bR\remptyDelivery\x12&\n" +
+	"\x0frequest_run_ids\x18\x19 \x03(\tR\rrequestRunIds\"\xfe\x01\n" +
 	"\x0eThreadProposal\x12$\n" +
 	"\x0erequest_run_id\x18\x01 \x01(\tR\frequestRunId\x12\x16\n" +
 	"\x06effort\x18\x02 \x01(\tR\x06effort\x12!\n" +

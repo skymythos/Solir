@@ -77,6 +77,7 @@ const (
 	ClefOp_CLEF_OP_MAAS_SET_PROVIDER_ENABLED      ClefOp = 63
 	ClefOp_CLEF_OP_MAAS_DELETE_PROVIDER           ClefOp = 64
 	ClefOp_CLEF_OP_MAAS_SET_CLI_ROUTING           ClefOp = 65
+	ClefOp_CLEF_OP_MAAS_SET_DECISION_POLICY       ClefOp = 66
 	ClefOp_CLEF_OP_PTY_LIST                       ClefOp = 72
 	ClefOp_CLEF_OP_PTY_SPAWN                      ClefOp = 73
 	ClefOp_CLEF_OP_PTY_RESIZE                     ClefOp = 74
@@ -193,6 +194,8 @@ const (
 	ClefOp_CLEF_OP_SESSION_PREDICTION             ClefOp = 189
 	ClefOp_CLEF_OP_COORDINATION_SETTINGS          ClefOp = 190
 	ClefOp_CLEF_OP_COORDINATION_RESOLVE           ClefOp = 191
+	ClefOp_CLEF_OP_PROJECT_INPUTS                 ClefOp = 192
+	ClefOp_CLEF_OP_PROJECT_RESOLVE_THREAD         ClefOp = 193
 )
 
 // Enum value maps for ClefOp.
@@ -245,6 +248,7 @@ var (
 		63:  "CLEF_OP_MAAS_SET_PROVIDER_ENABLED",
 		64:  "CLEF_OP_MAAS_DELETE_PROVIDER",
 		65:  "CLEF_OP_MAAS_SET_CLI_ROUTING",
+		66:  "CLEF_OP_MAAS_SET_DECISION_POLICY",
 		72:  "CLEF_OP_PTY_LIST",
 		73:  "CLEF_OP_PTY_SPAWN",
 		74:  "CLEF_OP_PTY_RESIZE",
@@ -361,6 +365,8 @@ var (
 		189: "CLEF_OP_SESSION_PREDICTION",
 		190: "CLEF_OP_COORDINATION_SETTINGS",
 		191: "CLEF_OP_COORDINATION_RESOLVE",
+		192: "CLEF_OP_PROJECT_INPUTS",
+		193: "CLEF_OP_PROJECT_RESOLVE_THREAD",
 	}
 	ClefOp_value = map[string]int32{
 		"CLEF_OP_UNSPECIFIED":                    0,
@@ -410,6 +416,7 @@ var (
 		"CLEF_OP_MAAS_SET_PROVIDER_ENABLED":      63,
 		"CLEF_OP_MAAS_DELETE_PROVIDER":           64,
 		"CLEF_OP_MAAS_SET_CLI_ROUTING":           65,
+		"CLEF_OP_MAAS_SET_DECISION_POLICY":       66,
 		"CLEF_OP_PTY_LIST":                       72,
 		"CLEF_OP_PTY_SPAWN":                      73,
 		"CLEF_OP_PTY_RESIZE":                     74,
@@ -526,6 +533,8 @@ var (
 		"CLEF_OP_SESSION_PREDICTION":             189,
 		"CLEF_OP_COORDINATION_SETTINGS":          190,
 		"CLEF_OP_COORDINATION_RESOLVE":           191,
+		"CLEF_OP_PROJECT_INPUTS":                 192,
+		"CLEF_OP_PROJECT_RESOLVE_THREAD":         193,
 	}
 )
 
@@ -636,7 +645,7 @@ var File_solir_clef_v1_ops_proto protoreflect.FileDescriptor
 
 const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\n" +
-	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xff(\n" +
+	"\x17solir/clef/v1/ops.proto\x12\rsolir.clef.v1*\xe7)\n" +
 	"\x06ClefOp\x12\x17\n" +
 	"\x13CLEF_OP_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CLEF_OP_SESSION_BOOTSTRAP\x10\x01\x12\x1a\n" +
@@ -685,7 +694,8 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x1fCLEF_OP_MAAS_UPDATE_ASSIGNMENTS\x10>\x12%\n" +
 	"!CLEF_OP_MAAS_SET_PROVIDER_ENABLED\x10?\x12 \n" +
 	"\x1cCLEF_OP_MAAS_DELETE_PROVIDER\x10@\x12 \n" +
-	"\x1cCLEF_OP_MAAS_SET_CLI_ROUTING\x10A\x12\x14\n" +
+	"\x1cCLEF_OP_MAAS_SET_CLI_ROUTING\x10A\x12$\n" +
+	" CLEF_OP_MAAS_SET_DECISION_POLICY\x10B\x12\x14\n" +
 	"\x10CLEF_OP_PTY_LIST\x10H\x12\x15\n" +
 	"\x11CLEF_OP_PTY_SPAWN\x10I\x12\x16\n" +
 	"\x12CLEF_OP_PTY_RESIZE\x10J\x12\x14\n" +
@@ -801,7 +811,9 @@ const file_solir_clef_v1_ops_proto_rawDesc = "" +
 	"\x15CLEF_OP_SESSION_NOTES\x10\xbc\x01\x12\x1f\n" +
 	"\x1aCLEF_OP_SESSION_PREDICTION\x10\xbd\x01\x12\"\n" +
 	"\x1dCLEF_OP_COORDINATION_SETTINGS\x10\xbe\x01\x12!\n" +
-	"\x1cCLEF_OP_COORDINATION_RESOLVE\x10\xbf\x01\"\x04\b0\x100\"\x04\b1\x101\"\x04\bF\x10F\"\x04\bG\x10G\"\x06\b\x85\x01\x10\x85\x01\"\x06\b\x86\x01\x10\x86\x01\"\x06\b\x87\x01\x10\x87\x01\"\x06\b\x88\x01\x10\x88\x01*\xbe\x02\n" +
+	"\x1cCLEF_OP_COORDINATION_RESOLVE\x10\xbf\x01\x12\x1b\n" +
+	"\x16CLEF_OP_PROJECT_INPUTS\x10\xc0\x01\x12#\n" +
+	"\x1eCLEF_OP_PROJECT_RESOLVE_THREAD\x10\xc1\x01\"\x04\b0\x100\"\x04\b1\x101\"\x04\bF\x10F\"\x04\bG\x10G\"\x06\b\x85\x01\x10\x85\x01\"\x06\b\x86\x01\x10\x86\x01\"\x06\b\x87\x01\x10\x87\x01\"\x06\b\x88\x01\x10\x88\x01*\xbe\x02\n" +
 	"\tSyncTopic\x12\x1a\n" +
 	"\x16SYNC_TOPIC_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13SYNC_TOPIC_SESSIONS\x10\x01\x12\x18\n" +

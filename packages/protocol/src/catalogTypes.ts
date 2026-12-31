@@ -107,7 +107,7 @@ export interface SessionMcpUsage {
   readonly mounted: boolean;
 }
 
-export type MaasConnectorType = "apigo" | "skymythos" | "generic";
+export type MaasConnectorType = "apigo" | "skymythos" | "generic" | "decision";
 
 export type MaasGatewayKind = "auto" | "apigo" | "generic";
 export type CLIRoutingConfig = MaasCliRouting;
@@ -155,6 +155,39 @@ export interface MaasCliRouting {
 export interface MaasStateSnapshot {
   readonly providers: readonly MaasProviderSummary[];
   readonly cliRouting: Readonly<Record<string, MaasCliRouting>>;
+  readonly decisionRevision?: number;
+  readonly decisionPolicies?: readonly MaasDecisionPolicy[];
+  readonly decisionStats?: readonly MaasDecisionStat[];
+  readonly repairGrants?: readonly MaasRepairGrant[];
+}
+
+export interface MaasDecisionRoute {
+  readonly scenario: string;
+  readonly mode: string;
+  readonly providerId: string;
+  readonly model: string;
+}
+
+export interface MaasDecisionPolicy {
+  readonly projectId: string;
+  readonly routes: readonly MaasDecisionRoute[];
+}
+
+export interface MaasRepairGrant {
+  readonly sessionId: string;
+  readonly url: string;
+  readonly headSha: string;
+}
+
+export interface MaasDecisionStat extends MaasDecisionRoute {
+  readonly projectId: string;
+  readonly observations: number;
+  readonly compared: number;
+  readonly matches: number;
+  readonly abstained: number;
+  readonly failed: number;
+  readonly lastStatus: string;
+  readonly lastLatencyMs: number;
 }
 
 export interface ProjectMemoryState {

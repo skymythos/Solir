@@ -115,6 +115,7 @@ message SubagentActivity {
   bool needs_inspection = 22;
   string delivery_error = 23;
   bool empty_delivery = 24;
+  repeated string request_run_ids = 25;
 }
 
 message ThreadProposal {

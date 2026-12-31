@@ -172,6 +172,50 @@ message MaasCliRouting {
 message MaasState {
   repeated MaasProvider providers = 1;
   map<string, MaasCliRouting> cli_routing = 2;
+  uint32 decision_revision = 3;
+  repeated MaasDecisionPolicy decision_policies = 4;
+  repeated MaasDecisionStat decision_stats = 5;
+  repeated MaasRepairGrant repair_grants = 6;
+}
+
+message MaasDecisionRoute {
+  string scenario = 1;
+  string mode = 2;
+  string provider_id = 3;
+  string model = 4;
+}
+
+message MaasDecisionPolicy {
+  string project_id = 1;
+  repeated MaasDecisionRoute routes = 2;
+}
+
+message MaasRepairGrant {
+  string session_id = 1;
+  string url = 2;
+  string head_sha = 3;
+}
+
+message MaasDecisionStat {
+  string project_id = 1;
+  string scenario = 2;
+  string mode = 3;
+  string provider_id = 4;
+  string model = 5;
+  uint32 observations = 6;
+  uint32 compared = 7;
+  uint32 matches = 8;
+  uint32 abstained = 9;
+  uint32 failed = 10;
+  string last_status = 11;
+  uint32 last_latency_ms = 12;
+}
+
+message SetMaasDecisionPolicyRequest {
+  uint32 expected_revision = 1;
+  MaasDecisionPolicy policy = 2;
+  MaasRepairGrant repair = 3;
+  bool read_only = 4;
 }
 
 message UpsertMaasProviderRequest {
@@ -629,6 +673,41 @@ message SetProjectMemoryRequest {
   string expected_revision = 3;
 }
 
+message ProjectInput {
+  string path = 1;
+  int64 size = 2;
+  string revision = 3;
+}
+
+message ProjectInputsRequest {
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACTION_LIST = 1;
+    ACTION_PREPARE = 2;
+    ACTION_APPEND = 3;
+    ACTION_PUBLISH = 4;
+    ACTION_CANCEL = 5;
+    ACTION_READ = 6;
+    ACTION_REMOVE = 7;
+  }
+  string project_id = 1;
+  Action action = 2;
+  repeated ProjectInput files = 3;
+  string batch = 4;
+  uint32 index = 5;
+  int64 offset = 6;
+  bytes content = 7;
+}
+
+message ProjectInputsResponse {
+  string project_id = 1;
+  repeated ProjectInput files = 2;
+  string batch = 3;
+  string preview = 4;
+  bool truncated = 5;
+  bool binary = 6;
+}
+
 message ProjectArtifact {
   string path = 1;
   string title = 2;
@@ -838,12 +917,19 @@ message CoordinationLimits {
   optional uint32 repairs = 5;
 }
 
+message ThreadPreference {
+  string tool_id = 1;
+  string model = 2;
+  string effort = 3;
+}
+
 message CoordinationSettingsRequest {
   string project_id = 1;
   string expected_revision = 2;
   CoordinationLimits overrides = 3;
   optional bool manual = 4;
   bool inherit_mode = 5;
+  ThreadPreference new_threads = 6;
 }
 
 message CoordinationInspection {
@@ -866,6 +952,7 @@ message CoordinationSettingsResponse {
   repeated CoordinationInspection inspections = 10;
   optional bool manual = 11;
   optional bool inherited_manual = 12;
+  ThreadPreference new_threads = 13;
 }
 
 message CoordinationResolveRequest {

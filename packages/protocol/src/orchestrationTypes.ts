@@ -70,6 +70,7 @@ export interface QueuedMessageItem {
 export interface SubagentActivityItem {
   readonly expectsChanges?: boolean;
   readonly needsInspection?: boolean;
+  readonly requestRunIds?: readonly string[];
   readonly emptyDelivery?: boolean;
   readonly deliveryError?: string;
   readonly proposal?: {
