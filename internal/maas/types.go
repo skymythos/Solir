@@ -16,6 +16,7 @@ const (
 	ProtoChatCompletions = "openai_chat_completions"
 	ProtoGemini          = "gemini_generate_content"
 	ProtoEmbeddings      = "openai_embeddings"
+	ProtoDecisions       = "decisions"
 )
 
 var TargetCLIs = []string{"codex", "claude", "pi", "dsh"}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/SkyMythos-ai/skybot/internal/httpbody"
+	"github.com/SkyMythos-ai/skybot/internal/maas/decision"
 	"maps"
 	"net/http"
 	"sort"
@@ -107,10 +108,13 @@ func parseModelsResponse(items []rawModelItem, requestedKind string) (string, []
 		}
 		seen[id] = struct{}{}
 
+		protocols := extractProtocols(item)
+		if decisionOnly(id, protocols) {
+			continue
+		}
 		if hasStructuredProtocolMetadata(item) {
 			hasProtocolSignals = true
 		}
-		protocols := extractProtocols(item)
 		if isEmbeddingsOnly(protocols) {
 			continue
 		}
@@ -171,6 +175,9 @@ func normalizeProtocolToken(raw string) string {
 		return ProtoGemini
 	case ProtoEmbeddings, "embeddings", "/v1/embeddings":
 		return ProtoEmbeddings
+	case ProtoDecisions, "openai_decisions", "openai-decisions", "gemini_decisions", "gemini-decisions", "google_decisions",
+		"systemone", "typesafe_systemone", "typesafe-systemone", "/v1/systemone", "/v1/decisions", "/v1beta/decisions":
+		return ProtoDecisions
 	default:
 		return strings.TrimSpace(raw)
 	}
@@ -205,12 +212,30 @@ func extractProtocols(item rawModelItem) []string {
 			add(entry.proto)
 		}
 	}
+	for key, enabled := range item.Capabilities {
+		if enabled && normalizeProtocolToken(key) == ProtoDecisions {
+			add(ProtoDecisions)
+		}
+	}
 	for _, list := range [][]string{item.APIProtocols, item.Protocols, item.SupportedAPIs, item.SupportedProtocols, item.Endpoints} {
 		for _, p := range list {
 			add(p)
 		}
 	}
 	return protos
+}
+
+func decisionOnly(id string, protocols []string) bool {
+	decisionModel := decision.IsDecisionModel(id)
+	for _, protocol := range protocols {
+		switch normalizeProtocolToken(protocol) {
+		case ProtoDecisions:
+			decisionModel = true
+		case ProtoResponses, ProtoMessages, ProtoChatCompletions, ProtoGemini:
+			return false
+		}
+	}
+	return decisionModel
 }
 
 func isEmbeddingsOnly(protocols []string) bool {
@@ -281,6 +306,9 @@ func BuildAutoAssignments(detectedKind string, models []MaasModel, existing map[
 	}
 
 	for _, m := range models {
+		if decisionOnly(m.ID, m.Protocols) {
+			continue
+		}
 		out["pi"] = append(out["pi"], m.ID)
 		if IsDeepSeekModel(m.ID) {
 			out["dsh"] = append(out["dsh"], m.ID)
@@ -307,12 +335,12 @@ func hasAnyAssignment(assignments map[string][]string) bool {
 }
 
 func cleanAssignedModels(ids []string, validSet map[string]struct{}) []string {
-	enforceValid := len(validSet) > 0
+	enforceValid := validSet != nil
 	seen := map[string]struct{}{}
 	cleaned := []string{}
 	for _, id := range ids {
 		trimmed := strings.TrimSpace(id)
-		if trimmed == "" {
+		if trimmed == "" || !enforceValid && decision.IsDecisionModel(trimmed) {
 			continue
 		}
 		if enforceValid {
@@ -331,9 +359,14 @@ func cleanAssignedModels(ids []string, validSet map[string]struct{}) []string {
 
 // SanitizeAssignments normalizes, deduplicates, and validates CLI -> model assignments.
 func SanitizeAssignments(raw map[string][]string, validModels []MaasModel) map[string][]string {
-	validSet := make(map[string]struct{}, len(validModels))
+	var validSet map[string]struct{}
+	if validModels != nil {
+		validSet = make(map[string]struct{}, len(validModels))
+	}
 	for _, m := range validModels {
-		validSet[m.ID] = struct{}{}
+		if !decisionOnly(m.ID, m.Protocols) {
+			validSet[m.ID] = struct{}{}
+		}
 	}
 	out := make(map[string][]string, len(TargetCLIs))
 	for _, cli := range TargetCLIs {

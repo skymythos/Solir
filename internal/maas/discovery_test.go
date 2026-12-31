@@ -225,3 +225,35 @@ func TestFetchModels_SkyMythosProtocolsAndXAPIKeyRetry(t *testing.T) {
 		t.Fatalf("unexpected gpt-5.4-codex model: %+v", models[1])
 	}
 }
+
+func TestDecisionDiscoveryAndPreservedAssignments(t *testing.T) {
+	input := []rawModelItem{
+		{ID: "jev-latest"},
+		{ID: "gpt-6-luna"},
+		{ID: "gemini-decision-1"},
+		{ID: "private-route", Endpoints: []string{"/v1/systemone"}},
+		{ID: "private-route-b", Capabilities: map[string]bool{"decisions": true}},
+		{ID: "private-route-c", SupportedAPIs: []string{"/v1beta/decisions"}},
+	}
+	kind, models := parseModelsResponse(input, "auto")
+	if len(models) != 0 || kind != "generic" {
+		t.Fatal("decision-only catalog offered for chat")
+	}
+	assign := map[string][]string{"pi": {"gpt-6-luna", "private-route"}}
+	if got := BuildAutoAssignments(kind, models, assign, true); len(got["pi"]) != 0 {
+		t.Fatal(got)
+	}
+	input = append(input, rawModelItem{ID: "ordinary"}, rawModelItem{ID: "hybrid", Protocols: []string{ProtoResponses, ProtoDecisions}})
+	_, models = parseModelsResponse(input, "apigo")
+	if len(models) != 2 || models[0].ID != "hybrid" || models[1].ID != "ordinary" {
+		t.Fatal(models)
+	}
+	models = append(models, MaasModel{ID: "deepseek-decision-only", Protocols: []string{"openai_decisions"}})
+	for _, preserve := range []bool{true, false} {
+		old := map[string][]string{"pi": {"hybrid", "ordinary", "deepseek-decision-only"}, "codex": {"hybrid", "deepseek-decision-only"}, "dsh": {"deepseek-decision-only"}}
+		got := BuildAutoAssignments("apigo", models, old, preserve)
+		if !reflect.DeepEqual(got["pi"], []string{"hybrid", "ordinary"}) || !reflect.DeepEqual(got["codex"], []string{"hybrid"}) || len(got["dsh"]) != 0 {
+			t.Fatal(got)
+		}
+	}
+}
