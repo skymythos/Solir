@@ -188,7 +188,7 @@ func (a *CodexAppServerAdapter) prepareCodexSession(ctx context.Context, w *code
 	account, err := w.bindThreadAccount(lookup, p, s.checkAccount)
 	var catalog *codexModelCatalog
 	if err == nil && native && account != "" {
-		catalog, err = w.modelsForAccount(lookup, account, s.epoch)
+		catalog, err = s.modelsForAccount(lookup, account, s.initialRequest(previous, p))
 	}
 	a.mu.Lock()
 	if !s.current() {
@@ -227,9 +227,35 @@ func (s *codexModelSession) inherit(previous *codexModelSession, p *parsedTurnRe
 	}
 }
 
-func (w *codexWorker) modelsForAccount(ctx context.Context, account string, epoch uint64) (*codexModelCatalog, error) {
-	previous := w.models.Load()
+func (s *codexModelSession) initialRequest(previous *codexModelSession, p *parsedTurnRequest) bool {
+	return previous == nil && (p.thread == nil || p.thread.ThreadID == "") && s.epoch == 0 && s.worker.modelEpoch.Load() == 0
+}
+
+func (s *codexModelSession) readCatalog(ctx context.Context, account string, initial bool) (*codexModelCatalog, error) {
+	w := s.worker
 	catalog := w.listModels(ctx, account)
+	observed := w.modelEpoch.Load()
+	if !w.initialCatalog.Swap(false) || !initial || catalog == nil || observed != s.epoch+1 {
+		return catalog, nil
+	}
+	if w.accountBinding(ctx) != account || !s.rebindInitialCatalog(observed) {
+		return nil, errCodexChanged
+	}
+	catalog = w.listModels(ctx, account)
+	if catalog == nil {
+		return nil, errCodexChanged
+	}
+	return catalog, nil
+}
+
+func (s *codexModelSession) modelsForAccount(ctx context.Context, account string, initial bool) (*codexModelCatalog, error) {
+	w := s.worker
+	previous := w.models.Load()
+	catalog, err := s.readCatalog(ctx, account, initial && previous == nil)
+	if err != nil {
+		return nil, err
+	}
+	epoch := s.epoch
 	if catalog == nil {
 		if previous == nil && epoch == w.modelEpoch.Load() {
 			return nil, nil
@@ -248,6 +274,13 @@ func (w *codexWorker) modelsForAccount(ctx context.Context, account string, epoc
 		return nil, errCodexChanged
 	}
 	return current, nil
+}
+
+func (s *codexModelSession) rebindInitialCatalog(epoch uint64) bool {
+	s.adapter.mu.Lock()
+	defer s.adapter.mu.Unlock()
+	s.epoch = epoch
+	return s.current()
 }
 
 var errCodexChanged = fmt.Errorf("%w: %w: the Codex account or model list changed, review your selection", ErrInvalidRequest, ErrSessionConfiguration)

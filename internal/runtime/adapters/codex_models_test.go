@@ -38,6 +38,9 @@ func (m *modelFixture) reply(env agentio.Envelope) {
 	switch env.Method {
 	case "model/list":
 		m.pages++
+		if m.pages == 1 {
+			m.startupNotification()
+		}
 		if m.pages > 2 && m.mode == "removed" {
 			writeMockLine(agentio.Response{ID: env.ID, Result: json.RawMessage(`{"data":[{"model":"gamma","isDefault":true,"defaultReasoningEffort":"medium","supportedReasoningEfforts":[{"reasoningEffort":"medium"}]}]}`)})
 			return
@@ -49,6 +52,10 @@ func (m *modelFixture) reply(env agentio.Envelope) {
 		mockCodexModelPage(env, m.mode)
 	case "accountSession/list":
 		m.lookups++
+		if m.mode == "startup-switch" && m.pages > 0 {
+			writeMockLine(agentio.Response{ID: env.ID, Result: json.RawMessage(`{"activeSessionId":"a","sessions":[{"sessionId":"a","isActive":true,"userId":"actor","selectedWorkspaceAccountId":"other"}]}`)})
+			return
+		}
 		if m.unbound() {
 			writeMockLine(agentio.Response{ID: env.ID, Result: map[string]string{"activeSessionId": ""}})
 			return
@@ -76,6 +83,15 @@ func (m *modelFixture) reply(env agentio.Envelope) {
 		mockCodexModelTurn(env, m.turns, m.pages)
 	default:
 		handleMockCodexMethod(env, &m.threads)
+	}
+}
+
+func (m *modelFixture) startupNotification() {
+	switch m.mode {
+	case "startup", "startup-switch":
+		writeMockLine(agentio.Notification{Method: codexAccountUpdated, Params: struct{}{}})
+	case "startup-models":
+		writeMockLine(agentio.Notification{Method: codexModelListChanged, Params: struct{}{}})
 	}
 }
 
@@ -156,6 +172,29 @@ func modelTestRouter(t *testing.T) (*Router, *fakeSandboxDriver, TurnRequest) {
 	return r, driver, TurnRequest{
 		SessionID: "project", RunID: "one", ToolID: "codex", BinaryPath: "/bin/codex", WorkDir: t.TempDir(),
 		Prompt: "test", Model: "alpha", Effort: "low", Thread: &ThreadReference{},
+	}
+}
+
+func TestCodexModelInitialRefresh(t *testing.T) {
+	for _, mode := range []string{"startup", "startup-switch", "startup-models", "startup-resume"} {
+		t.Run(mode, func(t *testing.T) {
+			r, driver, req := modelTestRouter(t)
+			req.Env = map[string]string{"SOLIR_MOCK_CATALOG": mode}
+			if mode == "startup-resume" {
+				req.Env["SOLIR_MOCK_CATALOG"] = "startup"
+				req.Thread.ThreadID = "thr-100"
+			}
+			got, err := r.RunTurn(t.Context(), req, nil)
+			if mode != "startup" {
+				if !errors.Is(err, ErrSessionConfiguration) {
+					t.Fatalf("unsafe refresh: %v", err)
+				}
+				return
+			}
+			if err != nil || got.Text != "1/4/alpha/low" || driver.prepareCount() != 1 {
+				t.Fatalf("expected one turn with a fresh two-page catalog, got %q: %v", got.Text, err)
+			}
+		})
 	}
 }
 

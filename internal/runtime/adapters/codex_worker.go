@@ -20,13 +20,14 @@ type codexWorker struct {
 	scrubMu sync.RWMutex
 	scrubFn func(string) string
 
-	stateMu    sync.Mutex
-	processMu  sync.Mutex
-	owners     map[string]processOwner
-	threads    map[string]string
-	turns      map[string]*codexActiveTurn
-	models     atomic.Pointer[codexModelCatalog]
-	modelEpoch atomic.Uint64
+	stateMu        sync.Mutex
+	processMu      sync.Mutex
+	owners         map[string]processOwner
+	threads        map[string]string
+	turns          map[string]*codexActiveTurn
+	models         atomic.Pointer[codexModelCatalog]
+	modelEpoch     atomic.Uint64
+	initialCatalog atomic.Bool
 
 	onExit func(*codexWorker)
 }
@@ -95,6 +96,7 @@ func (a *CodexAppServerAdapter) spawnCodexWorker(
 		turns:   make(map[string]*codexActiveTurn),
 		onExit:  a.detachWorker,
 	}
+	w.initialCatalog.Store(true)
 	go w.ReadStderr(stderr, w.getScrub)
 	go w.readLoop(stdout)
 
@@ -145,6 +147,9 @@ func (w *codexWorker) dispatchLine(line []byte) {
 
 func (w *codexWorker) routeServerEvent(env agentio.Envelope) {
 	if env.Method == codexAccountUpdated || env.Method == codexModelListChanged {
+		if env.Method == codexModelListChanged {
+			w.initialCatalog.Store(false)
+		}
 		w.invalidateModels()
 		return
 	}
