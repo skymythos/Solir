@@ -1,4 +1,4 @@
-import { findElement, takeShot, waitPress } from "./cua-ax-helpers.mjs";
+import { findAllElements, findElement } from "./cua-ax-helpers.mjs";
 
 export const PROJECT_ACCESS = {
   role: "AXButton",
@@ -6,10 +6,16 @@ export const PROJECT_ACCESS = {
 };
 
 export function selectedAccess(els, mode) {
-  const trigger = findElement(els, PROJECT_ACCESS);
-  if (!trigger) return false;
-  const parts = trigger.label.split(" · ");
-  return parts.at(-1) === mode;
+  const triggers = findAllElements(els, { ...PROJECT_ACCESS, enabled: false });
+  if (triggers.length !== 1 || triggers[0].enabled === false) return false;
+  return triggers[0].label === "Conversation permissions · " + mode;
+}
+
+export function manualProject(els) {
+  return (
+    selectedAccess(els, "Auto") &&
+    Boolean(findElement(els, { role: "AXStaticText", text: /^Suggest threads first$/ }))
+  );
 }
 
 const draftChat = { role: "AXCheckBox", text: /^Chat only No access to project files$/ };
@@ -26,23 +32,4 @@ export function draftAccessOptions(els) {
       text: /^(?:Full Access|Auto|Ask)(?:\s|$)/,
     })
   );
-}
-
-export async function checkDraftAccess(ctx) {
-  await waitPress(ctx, PROJECT_ACCESS, "Draft access", draftAccessOptions);
-  takeShot(ctx, "13a-draft-options");
-  await waitPress(
-    ctx,
-    draftChat,
-    "Choose chat only",
-    (els) => selectedAccess(els, "Chat only") && !findElement(els, draftEdit)
-  );
-  await waitPress(ctx, PROJECT_ACCESS, "Reopen draft access", draftAccessOptions);
-  await waitPress(
-    ctx,
-    draftPlan,
-    "Restore draft plan",
-    (els) => selectedAccess(els, "Plan") && !findElement(els, draftEdit)
-  );
-  takeShot(ctx, "13b-draft-restored");
 }

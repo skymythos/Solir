@@ -1,4 +1,5 @@
-import { checkDraftAccess, selectedAccess } from "./cua-access.mjs";
+import { checkWorkspaces } from "./cua-workspaces.mjs";
+import { selectedAccess } from "./cua-access.mjs";
 import { realpathSync } from "node:fs";
 import { findElement, MissingView, takeShot, waitForView, waitPress } from "./cua-ax-helpers.mjs";
 
@@ -194,18 +195,32 @@ function tab(text) {
 
 export async function runChatControlsJourney(ctx) {
   const summary = { text: /^Background processes$/i };
-  const toggle = { role: "AXCheckBox", text: /^Summary$/ };
+  const toggle = { role: "AXCheckBox", text: /^Overview$/ };
   await waitPress(ctx, tab(/^Context$/), "Project files", (els) =>
     findElement(els, { role: "AXButton", text: /^Browse project files$/ })
   );
+  await waitForView(
+    ctx,
+    "Both project input pickers are available",
+    (els) =>
+      findElement(els, { role: "AXButton", text: /^Add files$/ }) &&
+      findElement(els, { role: "AXButton", text: /^Add folder$/ })
+  );
   takeShot(ctx, "11-project-files");
+  await waitPress(
+    ctx,
+    { role: "AXButton", text: /^README\.md$/ },
+    "Preview project context in place",
+    (els) => findElement(els, { role: "AXStaticText", text: /Sample Repo/ })
+  );
+  takeShot(ctx, "11-project-preview");
   await waitPress(ctx, tab(/^Project$/), "Project summary", (els) => findElement(els, summary));
   takeShot(ctx, "11a-project-summary");
   await waitPress(ctx, tab(/^Threads$/), "Project threads", projectOpened);
   await waitPress(
     ctx,
     toggle,
-    "Summary close",
+    "Overview close",
     (els) =>
       !findElement(els, tab(/^Threads$/)) &&
       !findElement(els, { role: "AXSlider", text: /^Resize summary$/ }) &&
@@ -213,7 +228,7 @@ export async function runChatControlsJourney(ctx) {
       selectedAccess(els, "Auto")
   );
   takeShot(ctx, "11b-summary-closed");
-  await waitPress(ctx, toggle, "Summary reopen", projectOpened);
+  await waitPress(ctx, toggle, "Overview reopen", projectOpened);
   takeShot(ctx, "11c-summary-reopened");
   await waitPress(
     ctx,
@@ -224,22 +239,20 @@ export async function runChatControlsJourney(ctx) {
       findElement(els, { role: "AXTextArea", text: /Ask anything|Ask Solir/i })
   );
   takeShot(ctx, "12-new-chat");
-  await waitPress(
-    ctx,
-    { role: "AXButton", text: /^New Thread$/ },
-    "New project thread",
-    (els) =>
-      selectedAccess(els, "Plan") &&
-      findElement(els, { role: "AXPopUpButton", text: "sample-repo" }) &&
-      !findElement(els, { role: "AXStaticText", text: /^Coordinator$/ })
-  );
-  takeShot(ctx, "13-project-thread");
-  await checkDraftAccess(ctx);
+  await checkWorkspaces(ctx);
   ctx.gaps.push(
     "Sidebar Search is covered headlessly because the macOS input indicator can leave the leased display."
   );
   return {
     status: "PASS",
-    controls: ["Context", "Project", "Threads", "Summary", "New Chat", "New project thread"],
+    controls: [
+      "Context",
+      "Project",
+      "Threads",
+      "Overview",
+      "New Chat",
+      "Original folder",
+      "Isolated workspace",
+    ],
   };
 }

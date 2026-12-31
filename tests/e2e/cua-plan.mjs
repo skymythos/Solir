@@ -14,6 +14,7 @@ const groups = {
   proposals: ["projectSuggestions"],
   desktop: ["computerUse"],
   providers: ["modelManagement"],
+  decisions: ["decisionSettings"],
   skills: ["skillsAndChat"],
   browser: ["embeddedBrowser"],
   delivery: ["projectDelivery"],

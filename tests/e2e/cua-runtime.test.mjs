@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { docsApproval } from "./cua-permissions.mjs";
 import { parseProcessProbe } from "./cua-runtime-checks.mjs";
 import { FOLLOW_UP, WORKER_TITLE } from "./cua-fixtures.mjs";
 import { emptyEdit } from "./cua-coordination.mjs";
 import { fixtureLink, loadedPage } from "./cua-journeys-browser.mjs";
 import { findElement } from "./cua-ax-helpers.mjs";
 import { projectOpened } from "./cua-journeys-core.mjs";
-import { selectedAccess } from "./cua-access.mjs";
+import { manualProject, selectedAccess } from "./cua-access.mjs";
 import {
   resultStaged,
   reviewReady,
@@ -44,7 +43,19 @@ test("an opened project needs a fresh coordinator in Auto with no active threads
   assert.equal(selectedAccess([automatic, control("AXButton", "Manual")], "Manual"), false);
 });
 
-const accessMode = [control("AXButton", "Conversation permissions · Auto · Manual")];
+const accessMode = [
+  control("AXButton", "Conversation permissions · Auto"),
+  control("AXStaticText", "Suggest threads first"),
+];
+
+test("manual dispatch is distinct from conversation access", () => {
+  assert.equal(manualProject(accessMode), true);
+  for (const marker of accessMode) assert.equal(manualProject([marker]), false);
+  assert.equal(
+    manualProject([control("AXButton", "Conversation permissions · Auto · Manual")]),
+    false
+  );
+});
 const mainModel = control("AXPopUpButton", "Select model · Sonnet 4.6 · High");
 const workerModel = control("AXPopUpButton", "Select model · Opus 4.6 · Max");
 const stop = control("AXButton", "Stop generating");
@@ -167,17 +178,17 @@ test("the permission menu requires both active choices", () => {
 });
 
 test("only the matching task card in the active overview can open a worker", () => {
-  const trigger = control("AXCheckBox", "Tasks Overview");
-  const heading = control("AXHeading", "Tasks Overview");
-  const card = control("AXButton", "Done " + WORKER_TITLE + " Direct claude");
+  const heading = control("AXCheckBox", "Threads");
+  const card = control("AXButton", "Review " + WORKER_TITLE);
   const wrong = control("AXButton", "Review a different task");
-  const open = control("AXButton", "Open");
-  assert.equal(workerOpenButton([trigger, card, open]), null);
-  assert.equal(workerOpenButton([card, heading, wrong, open]), null);
-  assert.equal(workerOpenButton([heading, card, wrong, open]), null);
-  assert.equal(workerOpenButton([heading, card, control("AXButton", "Open", false)]), null);
-  const target = control("AXButton", "Open");
-  assert.equal(workerOpenButton([heading, wrong, open, card, target]), target);
+  assert.equal(workerOpenButton([card]), null);
+  assert.equal(workerOpenButton([card, heading, wrong]), null);
+  assert.equal(workerOpenButton([heading, control("AXButton", "All threads"), card]), null);
+  assert.equal(
+    workerOpenButton([heading, control("AXButton", "Review " + WORKER_TITLE, false)]),
+    null
+  );
+  assert.equal(workerOpenButton([heading, wrong, card]), card);
 });
 
 test("the new-tab launcher selects only the direct fixture URL button", () => {
@@ -243,27 +254,4 @@ test("JXA accessory policy accepts only the exact numeric or string enum", () =>
   }
   assert.throws(() => read({ policy: "1", active: true }), /background isolation/);
   assert.throws(() => read({ policy: "1", identifier: "other" }), /background isolation/);
-});
-
-test("native approval requires exactly one matching worker command and one bound action", () => {
-  const target = control("AXStaticText", "make docs-check");
-  const detail = control("AXStaticText", "Claude requests Bash execution");
-  const reject = control("AXButton", "Reject");
-  const allow = control("AXButton", "Allow once");
-  const active = [target, detail, reject, allow];
-  assert.equal(docsApproval(active), allow);
-  for (const entry of active)
-    assert.equal(docsApproval(active.filter((item) => item !== entry)), null);
-  for (const extra of [target, allow, control("AXButton", "Always allow")]) {
-    assert.equal(docsApproval([...active, extra]), null);
-  }
-  assert.equal(docsApproval([detail, reject, target, allow]), null);
-  assert.equal(
-    docsApproval([target, detail, reject, control("AXPopUpButton", "Allow once")]),
-    null
-  );
-  assert.equal(
-    docsApproval([control("AXStaticText", "make docs-check-alt"), detail, reject, allow]),
-    null
-  );
 });

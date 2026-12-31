@@ -1,6 +1,7 @@
+import { runDecisionSettings } from "./cua-journeys-decisions.mjs";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { withVirtualDisplay } from "../../scripts/solir-virtual-display.mjs";
+import { journeyLease, withVirtualDisplay } from "../../scripts/solir-virtual-display.mjs";
 import { withAppSession } from "./cua-session.mjs";
 import { prepareTestApp } from "./cua-dock.mjs";
 import { runPermissionJourney } from "./cua-permissions.mjs";
@@ -59,6 +60,7 @@ const drivers = {
   chatControls: runChatControlsJourney,
   computerUse: (ctx) => runComputerUseJourney(ctx, ctx.appPid, ctx.home),
   modelManagement: runModelManagementJourney,
+  decisionSettings: runDecisionSettings,
   skillsAndChat: verifySkills,
   superAgent: runSuperAgentJourney,
   permissionAuto: (ctx) => runPermissionJourney(ctx, "Auto"),
@@ -104,7 +106,8 @@ async function executeSuite(scope) {
 }
 
 try {
-  await withVirtualDisplay(executeSuite);
+  const selected = Object.keys(report.journeys).length;
+  await withVirtualDisplay(executeSuite, undefined, journeyLease(selected));
   report.displayReleased = true;
 } catch (error) {
   report.error = error.message;

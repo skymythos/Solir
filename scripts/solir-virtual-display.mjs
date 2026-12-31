@@ -206,6 +206,15 @@ function release(invoke, session, display_id) {
   );
 }
 
+const displayTimeoutMs = 240_000;
+const journeyAllowanceMs = 30_000;
+
+export function journeyLease(count, lease = environmentLease()) {
+  requireSafe(Number.isSafeInteger(count) && count > 0, "Expected a nonempty desktop plan.");
+  const timeoutMs = lease.timeoutMs ?? Math.max(displayTimeoutMs, count * journeyAllowanceMs);
+  return { ...lease, timeoutMs };
+}
+
 export async function withVirtualDisplay(run, invoke, lease = environmentLease()) {
   const { session, display_id, socket } = lease;
   const send = invoke ?? driver(socket);
@@ -241,7 +250,7 @@ export async function withVirtualDisplay(run, invoke, lease = environmentLease()
       })
     );
     return result;
-  }, lease.timeoutMs ?? 240000);
+  }, lease.timeoutMs ?? displayTimeoutMs);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

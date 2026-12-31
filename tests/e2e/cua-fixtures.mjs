@@ -1,15 +1,20 @@
+import { coordinatorFixture, auditFixture, WORKER_TITLE } from "./cua-fixture-coordinator.mjs";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 
 export const SKILL_NAME = "solir-qa-notes";
-export const WORKER_TITLE = "Audit sample-repo modules";
+export { WORKER_TITLE };
 export const FIRST_QUESTION = "Describe the sample repository layout.";
 export const FOLLOW_UP = "Suggest a read-only review of the greeting.";
 export const DELIVERY_REVIEW = "Research complete. The proposed fix has no file changes to review.";
 export const DELIVERY_REQUEST = "Locate the greeting and propose a separate edit to fix it.";
 export const SIDE_QUESTION = "Which file defines the greeting?";
 export const TURN_GATE = ".qa-release";
+export const DOCS_GATE = ".qa-docs-release";
+export const GUIDE_GATE = ".qa-guide-release";
+export const PARALLEL_QUESTION =
+  "Review the README and run the documentation check in the original folder.";
 const SKILL_BODY = "Include the QA notebook reference in the summary.";
 
 const FAKE_CLAUDE_SCRIPT = [
@@ -59,40 +64,7 @@ const FAKE_CLAUDE_SCRIPT = [
   "            return args[idx + 1]",
   '    return ""',
   "",
-  "def request_thread(tool, prompt, **options):",
-  '    run_dir = os.environ.get("SOLIR_EPHEMERAL_RUN_DIR", "")',
-  '    cfg_path = os.path.join(run_dir, "mcp-config.json")',
-  '    with open(cfg_path, "r", encoding="utf-8") as fh:',
-  "        cfg = json.load(fh)",
-  '    entry = cfg["mcpServers"]["solir-coordinator"]',
-  '    cmd = entry["command"]',
-  '    args = entry["args"]',
-  '    sock = extract_flag(args, "--socket")',
-  '    pid = extract_flag(args, "--project-id")',
-  '    sid = extract_flag(args, "--session-id")',
-  "    payload = json.dumps({",
-  '        "title": ' + JSON.stringify(WORKER_TITLE) + ",",
-  '        "prompt": prompt,',
-  "        **options,",
-  '        "cli": "claude",',
-  '        "use_worktree": options.get("use_worktree", False),',
-  '        "wait": False,',
-  "    })",
-  "    subprocess.run(",
-  "        [",
-  '            cmd, "coordinator-call",',
-  '            "--socket", sock,',
-  '            "--project-id", pid,',
-  '            "--session-id", sid,',
-  '            "--tool", tool,',
-  '            "--input", payload,',
-  "        ],",
-  "        check=True,",
-  "        capture_output=True,",
-  "        text=True,",
-  "    )",
-
-  "",
+  ...coordinatorFixture,
   "def emit_json(obj):",
   "    sys.stdout.write(json.dumps(obj) + chr(10))",
   "    sys.stdout.flush()",
@@ -102,6 +74,11 @@ const FAKE_CLAUDE_SCRIPT = [
   "    if not run_dir:",
   "        return False",
   '    return os.path.exists(os.path.join(run_dir, "mcp-config.json"))',
+  "",
+  "def await_release(path):",
+  '    with open(path, "rb", buffering=0) as gate:',
+  '        if gate.read(1) != b"1":',
+  '            raise RuntimeError("Turn gate closed without release")',
   "",
   "def main():",
   "    args = sys.argv[1:]",
@@ -127,9 +104,7 @@ const FAKE_CLAUDE_SCRIPT = [
   '            raise RuntimeError("Missing empty edit evidence")',
   "        reply = " + JSON.stringify(DELIVERY_REVIEW),
   "    elif " + JSON.stringify(FIRST_QUESTION) + " in prompt:",
-  '        with open("' + TURN_GATE + '", "rb", buffering=0) as gate:',
-  '            if gate.read(1) != b"1":',
-  '                raise RuntimeError("Turn gate closed without release")',
+  '        await_release("' + TURN_GATE + '")',
   '        reply = "Layout reviewed with " + pair',
   "    elif " + JSON.stringify(FOLLOW_UP) + " in prompt:",
   '        request_thread("project_propose_thread", "Review the greeting in hello.ts.", model="claude-opus-4-6", effort="max")',
@@ -146,25 +121,31 @@ const FAKE_CLAUDE_SCRIPT = [
   '        reply = "The greeting is in src/hello.ts. Checked with " + pair',
   '    elif "Review the greeting in hello.ts." in prompt:',
   '        reply = "Greeting reviewed with " + pair',
-  '    elif "VERIFY_DELEGATION:" in prompt and has_coordinator_cfg() and "automatic completion notification wakeup" not in prompt:',
-  '        request_thread("project_dispatch_thread", "CHECK_WORKTREE_DOCS", title="Check documentation", use_worktree=True)',
-  '        reply = "SOLIR_DOCS_DISPATCHED"',
-  '    elif "CHECK_WORKTREE_DOCS" in prompt and not has_coordinator_cfg():',
+  "    elif " +
+    JSON.stringify(PARALLEL_QUESTION) +
+    ' in prompt and has_coordinator_cfg() and "automatic completion notification wakeup" not in prompt:',
+  '        request_thread("project_dispatch_thread", "Read the README and confirm the project name.", title="Review the README")',
+  '        request_thread("project_dispatch_thread", "Run the documentation check.", title="Check documentation", use_worktree=True)',
+  '        reply = "I started two threads to review the README and check the documentation."',
+  '    elif "Read the README and confirm the project name." in prompt and not has_coordinator_cfg():',
+  '        await_release("' + GUIDE_GATE + '")',
+  '        with open("README.md", "r", encoding="utf-8") as guide:',
+  '            if "# Sample Repo" not in guide.read():',
+  '                raise RuntimeError("Unexpected README")',
+  '        reply = "The README identifies the project as Sample Repo."',
+  '    elif "Run the documentation check." in prompt and not has_coordinator_cfg():',
+  '        await_release("' + DOCS_GATE + '")',
   '        emit_json({"type":"control_request","request_id":"docs-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make docs-check"}}})',
   '        answer=json.loads(sys.stdin.readline())["response"]',
   '        if answer["request_id"] != "docs-1" or answer["response"]["behavior"] != "allow":',
   '            raise RuntimeError("Documentation check denied")',
   '        subprocess.run(["/usr/bin/make", "docs-check"], check=True, capture_output=True)',
-  '        reply = "SOLIR_DOCS_DONE"',
-  '    elif "automatic completion notification wakeup" in prompt and "SOLIR_DOCS_DONE" in prompt:',
-  '        reply = "SOLIR_DOCS_REVIEWED"',
-  '    elif "SUPER_AGENT_DISPATCH:" in prompt and has_coordinator_cfg():',
-  '        request_thread("project_dispatch_thread", "WORKER_TASK: inspect README and hello.ts")',
-  "        reply = " + JSON.stringify("SOLIR_COORDINATOR_DISPATCHED: " + WORKER_TITLE),
-  '    elif "SUPER_AGENT_DISPATCH:" in prompt:',
-  '        reply = "SOLIR_WAKE_SUMMARY_OK: delegated worker finished"',
-  '    elif "WORKER_TASK:" in prompt:',
-  '        reply = "SOLIR_WORKER_DONE: sample-repo modules audited"',
+  '        reply = "The documentation check passed."',
+  '    elif "automatic completion notification wakeup" in prompt and "The documentation check passed." in prompt:',
+  '        reply = "The documentation check passed in the original folder."',
+  '    elif "automatic completion notification wakeup" in prompt and "The README identifies the project" in prompt:',
+  '        reply = "The README confirms the project name is Sample Repo."',
+  ...auditFixture,
   '    elif "CHAT_SKILL_CHECK:" in prompt:',
   '        status = "missing"',
   "        if has_body:",

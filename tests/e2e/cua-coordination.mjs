@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DELIVERY_REQUEST, DELIVERY_REVIEW } from "./cua-fixtures.mjs";
 import { typeDraft } from "./cua-journeys-runtime.mjs";
 import { findElement, takeShot, waitForView, waitPress } from "./cua-ax-helpers.mjs";
-import { selectedAccess } from "./cua-access.mjs";
+import { manualProject } from "./cua-access.mjs";
 
 const button = (text) => ({ role: "AXButton", text });
 const PROJECTS = button(/^Projects$/);
@@ -38,7 +38,8 @@ const MANUAL = choice(/^Manual$/);
 export function simpleProjectControls(els) {
   return Boolean(
     findElement(els, { role: "AXHeading", text: /^Project settings$/ }) &&
-    findElement(els, { role: "AXHeading", text: /^Project instructions$/ }) &&
+    findElement(els, { role: "AXTextArea", text: /^Project instructions$/ }) &&
+    findElement(els, { role: "AXTextArea", text: /^Project memory$/ }) &&
     !findElement(els, choice(/^Automatic$/)) &&
     !findElement(els, MANUAL) &&
     findElement(els, ADVANCED) &&
@@ -67,9 +68,7 @@ async function chooseManual(ctx) {
     ctx,
     button(/^Back$/),
     "Return to the manual composer",
-    (els) =>
-      selectedAccess(els, "Manual") &&
-      findElement(els, { role: "AXHeading", text: /^No threads yet$/ })
+    (els) => manualProject(els) && findElement(els, { role: "AXHeading", text: /^No threads yet$/ })
   );
   takeShot(ctx, "mode-main");
 }

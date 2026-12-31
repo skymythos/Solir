@@ -10,7 +10,15 @@ import {
   refusedPreflight,
   windowChanges,
 } from "./solir-virtual-display-fixture.mjs";
-import { withVirtualDisplay } from "./solir-virtual-display.mjs";
+import { journeyLease, withVirtualDisplay } from "./solir-virtual-display.mjs";
+
+test("desktop plans share one bounded lease without overriding an explicit deadline", () => {
+  assert.equal(journeyLease(2, lease).timeoutMs, 240_000);
+  assert.equal(journeyLease(13, lease).timeoutMs, 390_000);
+  assert.equal(journeyLease(13, { ...lease, timeoutMs: 10 }).timeoutMs, 10);
+  assert.throws(() => journeyLease(0, lease), /nonempty/);
+  assert.throws(() => journeyLease(NaN, lease), /nonempty/);
+});
 
 function clicks(state) {
   return state.calls.filter((c) => c.tool === "click").length;

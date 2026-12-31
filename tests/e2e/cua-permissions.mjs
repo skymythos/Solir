@@ -22,6 +22,9 @@ import {
 import { PROJECT_ACCESS } from "./cua-access.mjs";
 import { createSampleRepo } from "./cua-runtime-checks.mjs";
 
+import { DOCS_GATE, GUIDE_GATE, PARALLEL_QUESTION } from "./cua-fixtures.mjs";
+import { withTurnGate } from "./cua-turn-gate.mjs";
+
 const command = "make docs-check";
 const once = { role: "AXButton", text: /^Allow once$/ };
 const proofFile = "docs-proof.txt";
@@ -84,14 +87,47 @@ function verifyOriginal(home, repo) {
   return files.length;
 }
 
+const back = { role: "AXButton", text: /^All threads$/ };
+const review = { role: "AXButton", text: /^Review Check documentation$/ };
+const threads = { role: "AXCheckBox", text: /^Threads$/ };
+
+export function overviewApproval(els) {
+  const tab = findElement(els, threads);
+  if (!tab || findElement(els, back)) return null;
+  const panel = els.slice(els.indexOf(tab) + 1);
+  const waiting = findElement(panel, { role: "AXButton", text: /^Waiting on you.*1/ });
+  if (!waiting) return null;
+  const item = findElement(panel.slice(panel.indexOf(waiting) + 1), review);
+  if (!item) return null;
+  const action = docsApproval(els);
+  if (!action || docsApproval(panel.slice(panel.indexOf(item) + 1)) !== action) return null;
+  return { item, action };
+}
+
 async function allowWorker(ctx) {
-  await waitForView(ctx, "One approval for the worker command", docsApproval);
+  const blocked = await waitForView(ctx, "One bound approval in Overview", overviewApproval);
+  assert.ok(
+    findElement(blocked.elements, {
+      role: "AXButton",
+      text: /^Overview · 1 running · Waiting on you$/,
+    })
+  );
+  assert.ok(findElement(blocked.elements, { role: "AXButton", text: /^Working 1$/ }));
+  takeShot(ctx, "command-waiting");
+  ctx.win.press(blocked.result.item.row);
+  await waitForView(ctx, "One approval in the selected thread", (els) => {
+    const thread = findElement(els, back);
+    if (!thread || !docsApproval(els)) return null;
+    return docsApproval(els.slice(els.indexOf(thread) + 1));
+  });
+  takeShot(ctx, "command-inspected");
+  await waitPress(ctx, back, "Return the same request to Overview", overviewApproval);
   const shot = takeShot(ctx, "command-approval");
-  const action = docsApproval(shot.elements);
-  if (!action) throw new MissingView("Worker approval changed before confirmation", shot.elements);
+  const binding = overviewApproval(shot.elements);
+  if (!binding) throw new MissingView("Worker approval changed before confirmation", shot.elements);
   assert.deepEqual(proofs(ctx.home), []);
   verifyDecision(ctx.home, "Auto");
-  ctx.win.press(action.row);
+  ctx.win.press(binding.action.row);
 }
 
 async function waitForProof(ctx, mode) {
@@ -103,7 +139,9 @@ async function waitForProof(ctx, mode) {
       return (
         !findElement(els, once) &&
         selectedPermission(els, mode) &&
-        findElement(els, { role: "AXStaticText", text: /^SOLIR_DOCS_REVIEWED$/ })
+        proofs(ctx.home).length === 1 &&
+        findElement(els, { role: "AXButton", text: /^Idle 1$/ }) &&
+        findElement(els, { role: "AXButton", text: /^Overview · 1 running$/ })
       );
     },
     {
@@ -125,16 +163,11 @@ export async function runPermissionJourney(ctx, mode) {
     await waitPress(ctx, PROJECT_ACCESS, "Open conversation permissions", permissionChoices);
     await confirmFullAccess(ctx);
   }
-  await typeDraft(ctx, "VERIFY_DELEGATION: check the documentation in the original folder");
-  await waitPress(
-    ctx,
-    { role: "AXButton", text: /^Send message$/i },
-    "Delegate the documentation check",
-    (els) => findElement(els, { role: "AXStaticText", text: /SOLIR_DOCS_DISPATCHED/ })
+  await withTurnGate(ctx, GUIDE_GATE, (releaseGuide) =>
+    withTurnGate(ctx, DOCS_GATE, (releaseDocs) =>
+      runBothWorkers(ctx, mode, releaseGuide, releaseDocs)
+    )
   );
-  takeShot(ctx, "command-delegated");
-  if (mode === "Auto") await allowWorker(ctx);
-  await waitForProof(ctx, mode);
   const receipt = verifyDecision(ctx.home, mode);
   const executions = verifyOriginal(ctx.home, repo);
   takeShot(ctx, "command-complete");
@@ -148,4 +181,64 @@ export async function runPermissionJourney(ctx, mode) {
     executions,
     destination: "original",
   };
+}
+
+const collapse = { role: "AXButton", text: /^Collapse threads in sample-repo$/ };
+const expand = { role: "AXButton", text: /^Expand threads in sample-repo$/ };
+const sidebarGuide = { role: "AXCheckBox", text: /^Running Review the README$/ };
+const sidebarCheck = { role: "AXCheckBox", text: /^Running Check documentation$/ };
+
+export function parallelWorkers(els) {
+  return Boolean(
+    findElement(els, { role: "AXButton", text: /^Overview · 2 running$/ }) &&
+    findElement(els, { role: "AXButton", text: /^Working 2$/ }) &&
+    findElement(els, { role: "AXStaticText", text: /I started two threads/ }) &&
+    findElement(els, { role: "AXButton", text: /^Review Review the README$/ }) &&
+    findElement(els, review) &&
+    !findElement(els, once)
+  );
+}
+
+async function runBothWorkers(ctx, mode, releaseGuide, releaseDocs) {
+  await typeDraft(ctx, PARALLEL_QUESTION);
+  await waitPress(
+    ctx,
+    { role: "AXButton", text: /^Send message$/i },
+    "Two active threads in the project and Overview",
+    parallelWorkers
+  );
+  takeShot(ctx, "command-delegated");
+  await waitPress(
+    ctx,
+    collapse,
+    "Hide the sidebar threads",
+    (els) =>
+      parallelWorkers(els) && !findElement(els, sidebarCheck) && !findElement(els, sidebarGuide)
+  );
+  takeShot(ctx, "command-collapsed");
+  await waitPress(
+    ctx,
+    expand,
+    "Restore both sidebar threads",
+    (els) =>
+      parallelWorkers(els) && findElement(els, sidebarGuide) && findElement(els, sidebarCheck)
+  );
+  takeShot(ctx, "command-expanded");
+  releaseDocs();
+  if (mode === "Auto") await allowWorker(ctx);
+  await waitForProof(ctx, mode);
+  takeShot(ctx, "command-checked");
+  releaseGuide();
+  await waitForView(
+    ctx,
+    "Both workers returned to idle",
+    (els) =>
+      findElement(els, { role: "AXButton", text: /^Overview · 0 running$/ }) &&
+      findElement(els, { role: "AXButton", text: /^Idle 2$/ }) &&
+      findElement(els, {
+        role: "AXStaticText",
+        text: /^The documentation check passed in the original folder\.$/,
+      }) &&
+      !findElement(els, once)
+  );
 }

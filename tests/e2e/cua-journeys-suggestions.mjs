@@ -1,6 +1,4 @@
-import { execFileSync } from "node:child_process";
-import { closeSync, constants, openSync, unlinkSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { withTurnGate } from "./cua-turn-gate.mjs";
 import {
   findAllElements,
   findElement,
@@ -15,7 +13,7 @@ import {
   TURN_GATE,
   WORKER_TITLE,
 } from "./cua-fixtures.mjs";
-import { selectedAccess } from "./cua-access.mjs";
+import { manualProject } from "./cua-access.mjs";
 import { reviewProjectLimits } from "./cua-coordination.mjs";
 import { typeDraft } from "./cua-journeys-runtime.mjs";
 
@@ -40,7 +38,7 @@ function hasText(els, text) {
 function runningMain(els) {
   const picker = findElement(els, PICKER);
   return Boolean(
-    selectedAccess(els, "Manual") &&
+    manualProject(els) &&
     findElement(els, STOP) &&
     picker?.label ===
       "Select model · Next turn · Sonnet 4.6 · High · Running with Sonnet 4.6 · High"
@@ -61,24 +59,18 @@ export function suggestionQueued(els) {
 }
 
 async function queueSuggestion(ctx) {
-  const path = join(ctx.home, "sample-repo", TURN_GATE);
-  execFileSync("/usr/bin/mkfifo", ["-m", "600", path]);
-  const gate = openSync(path, constants.O_RDWR | constants.O_NONBLOCK);
-  try {
+  await withTurnGate(ctx, TURN_GATE, async (release) => {
     await typeDraft(ctx, FIRST_QUESTION);
     await waitPress(ctx, SEND, "First project turn", runningMain);
     takeShot(ctx, "24-running-main");
     await typeDraft(ctx, FOLLOW_UP);
     await waitPress(ctx, SEND, "Queued suggestion after the current turn", suggestionQueued);
     takeShot(ctx, "25-queued-suggestion");
-    if (writeSync(gate, "1") !== 1) throw new Error("Missing turn release");
+    release();
     await waitForView(ctx, "First turn completed", (els) =>
       hasText(els, "Layout reviewed with " + PAIR)
     );
-  } finally {
-    closeSync(gate);
-    unlinkSync(path);
-  }
+  });
 }
 
 export function suggestedCard(els) {
@@ -173,7 +165,7 @@ function unsentDraft(main, draft) {
   return Boolean(
     findElement(main, SEND) &&
     !hasText(conversation, CHILD_RESPONSE) &&
-    selectedAccess(main, "Manual") &&
+    manualProject(main) &&
     findElement(main, PICKER)?.label === READY
   );
 }

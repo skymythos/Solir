@@ -1,3 +1,4 @@
+import { seedDecisionSettings } from "./cua-journeys-decisions.mjs";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -114,6 +115,7 @@ export async function withAppSession(scope, info, dir, run) {
   const evidenceDir = join(dir, info.group);
   mkdirSync(evidenceDir, { mode: 0o700 });
   mkdirSync(home, { mode: 0o700 });
+  if (info.group === "decisions") seedDecisionSettings(home);
   info.frontmostBefore = readFrontmostPid();
   const proc = startTestProcess(scope, join(binaries, "Solir"), ["-AppleLanguages", "(en-US)"], {
     env: launchEnvironment(home, scope.bounds, binaries),

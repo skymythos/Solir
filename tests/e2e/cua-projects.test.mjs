@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { draftAccessOptions } from "./cua-access.mjs";
+import { draftAccessOptions, selectedAccess } from "./cua-access.mjs";
 import { inheritedProjectLimits, simpleProjectControls } from "./cua-coordination.mjs";
+
+import { workspaceProjectTitle } from "./cua-workspaces.mjs";
 
 function element(label, role = "AXStaticText", enabled = true) {
   return { role, label, enabled, value: "" };
@@ -15,11 +17,36 @@ function button(label) {
   return element(label, "AXButton");
 }
 
+test("workspace return uses one sidebar project title, even with another project picker", () => {
+  const title = button("sample-repo");
+  const workspace = button("docs/review Isolated workspace");
+  const sidebar = [title, button("Collapse threads in sample-repo"), workspace];
+  const rest = [
+    element("Resize sidebar", "AXSlider"),
+    button("sample-repo"),
+    element("Isolated workspace ready", "AXHeading"),
+  ];
+  assert.equal(workspaceProjectTitle([...sidebar, ...rest]), title);
+  for (const extra of [
+    title,
+    workspace,
+    button("main Original folder"),
+    { ...title, enabled: false },
+  ]) {
+    assert.equal(workspaceProjectTitle([...sidebar, extra, ...rest]), null);
+  }
+  for (const item of sidebar) {
+    assert.equal(workspaceProjectTitle([...sidebar.filter((x) => x !== item), ...rest]), null);
+  }
+  assert.equal(workspaceProjectTitle([...sidebar, ...rest.slice(1)]), null);
+});
+
 test("Projects opens with instructions and keeps execution options behind one disclosure", () => {
   const title = element("Project settings", "AXHeading");
   const controls = [
     title,
-    element("Project instructions", "AXHeading"),
+    element("Project instructions", "AXTextArea"),
+    element("Project memory", "AXTextArea"),
     button("Advanced settings"),
   ];
   assert.equal(simpleProjectControls(controls), true);
@@ -72,4 +99,16 @@ test("an unbound thread cannot use a prompt shortcut or a runtime grant as a dra
   for (const grant of ["Ask", "Auto", "Full Access"]) {
     assert.equal(draftAccessOptions([...choices, toggle(grant)]), false);
   }
+});
+
+test("the active conversation has exactly one permission picker", () => {
+  const auto = { role: "AXButton", label: "Conversation permissions · Auto", enabled: true };
+  const full = { ...auto, label: "Conversation permissions · Full Access" };
+  const disabled = { ...auto, enabled: false };
+  assert.equal(selectedAccess([auto], "Auto"), true);
+  assert.equal(selectedAccess([full], "Full Access"), true);
+  assert.equal(selectedAccess([full], "Auto"), false);
+  assert.equal(selectedAccess([auto, full], "Auto"), false);
+  assert.equal(selectedAccess([auto, disabled], "Auto"), false);
+  assert.equal(selectedAccess([disabled], "Auto"), false);
 });

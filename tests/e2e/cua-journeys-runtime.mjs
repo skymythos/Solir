@@ -1,4 +1,5 @@
 import {
+  findAllElements,
   findElement,
   pollSnapshot,
   READ_OPTS,
@@ -13,7 +14,9 @@ import { SKILL_NAME, WORKER_TITLE } from "./cua-fixtures.mjs";
 export { runEmbeddedBrowserJourney } from "./cua-journeys-browser.mjs";
 
 const COMPOSER = { role: ["AXTextArea", "AXTextField"], text: /Ask anything|Ask Solir/i };
-const OVERVIEW = { role: ["AXButton", "AXCheckBox"], text: /^Tasks Overview$/i };
+const THREADS = { role: "AXCheckBox", text: /^Threads$/ };
+const REVIEW_WORKER = { role: "AXButton", text: new RegExp("^Review " + WORKER_TITLE + "$") };
+const BACK = { role: "AXButton", text: /^All threads$/ };
 const permissionChoice = (text) => ({ role: ["AXCheckBox", "AXButton"], text });
 const fullAccess = permissionChoice(/^Full Access(?:\s|$)/);
 const confirmAccess = permissionChoice(/^Confirm full access$/);
@@ -79,17 +82,20 @@ function coordinatorActive(els) {
 }
 
 async function selectCoordinator(ctx) {
-  const project = await waitForView(ctx, "Project coordinator row", (els) => {
-    if (coordinatorActive(els)) return true;
-    const overview = findElement(els, OVERVIEW);
-    if (!overview) return null;
-    const previous = els[els.indexOf(overview) - 1];
-    if (!previous) return null;
-    return findElement([previous], { role: "AXButton", text: /^sample-repo$/i });
-  });
-  if (project.result !== true) {
+  const project = await waitForView(
+    ctx,
+    "Project coordinator row",
+    (els) =>
+      (coordinatorActive(els) && findElement(els, THREADS)) ||
+      findElement(els, { role: "AXButton", text: /^sample-repo$/i })
+  );
+  if (project.result.role === "AXButton") {
     ctx.win.press(project.result.row);
-    await waitForView(ctx, "Project coordinator selected", coordinatorActive);
+    await waitForView(
+      ctx,
+      "Project coordinator selected",
+      (els) => coordinatorActive(els) && findElement(els, THREADS)
+    );
   }
 }
 
@@ -127,45 +133,125 @@ async function checkPermissionMenu(ctx) {
 }
 
 export function workerOpenButton(els) {
-  const overview = findElement(els, { role: "AXHeading", text: /^Tasks Overview$/i });
-  if (!overview) return null;
-  const panel = els.slice(els.indexOf(overview) + 1);
-  const card = findElement(panel, {
-    role: ["AXHeading", "AXButton", "AXStaticText"],
-    text: WORKER_TITLE,
-  });
-  if (!card) return null;
-  const following = panel.slice(panel.indexOf(card) + 1);
-  const action = findElement(following, { role: "AXButton", enabled: false });
-  if (!action) return null;
-  return findElement([action], { role: "AXButton", text: /^Open$/i });
+  const tab = findElement(els, THREADS);
+  if (!tab || findElement(els, BACK)) return null;
+  return findElement(els.slice(els.indexOf(tab) + 1), REVIEW_WORKER);
+}
+
+function visibleWorker(els) {
+  const back = findElement(els, BACK);
+  if (!back || !coordinatorActive(els)) return false;
+  const detail = els.slice(els.indexOf(back) + 1);
+  return (
+    findElement(detail, { role: "AXHeading", text: WORKER_TITLE }) &&
+    findElement(detail, { role: "AXStaticText", text: /^Original folder$/ }) &&
+    !findElement(detail, { role: "AXStaticText", text: /^Workspace unavailable$/ }) &&
+    findElement(detail, {
+      role: "AXStaticText",
+      text: "Sample Repo exports its greeting from src/hello.ts.",
+    })
+  );
 }
 
 async function inspectWorker(ctx) {
-  await waitPress(ctx, OVERVIEW, "Tasks Overview", workerOpenButton);
-  takeShot(ctx, "22-super-agent-tasks-overview");
-  const worker = await waitForView(ctx, "Open delegated task", workerOpenButton);
+  const worker = await waitForView(ctx, "Overview contains the delegated worker", workerOpenButton);
   ctx.win.press(worker.result.row);
+  await waitForView(ctx, "Delegated worker reply beside coordinator", visibleWorker);
+  takeShot(ctx, "22b-super-agent-worker");
+  await waitPress(
+    ctx,
+    { role: "AXButton", text: /^Mark as resolved$/ },
+    "Resolve current run",
+    (els) => findElement(els, { role: "AXButton", text: /^Reopen thread$/ })
+  );
+  await waitPress(
+    ctx,
+    BACK,
+    "Resolved thread is folded",
+    (els) => findElement(els, { role: "AXButton", text: /Resolved/ }) && !workerOpenButton(els)
+  );
+  takeShot(ctx, "22-super-agent-tasks-overview");
+  await waitPress(ctx, REVIEW_WORKER, "Main message opens the same resolved thread", visibleWorker);
+  await waitPress(ctx, { role: "AXButton", text: /^Reopen thread$/ }, "Reopen worker", (els) =>
+    findElement(els, { role: "AXButton", text: /^Mark as resolved$/ })
+  );
+  await waitPress(ctx, BACK, "Worker returns to Overview", workerOpenButton);
+  takeShot(ctx, "22c-worker-reopened");
+}
+
+async function saveProjectMemory(ctx) {
+  const field = { role: "AXTextArea", text: /^Project memory$/ };
+  const note = "Always check hello.ts";
+  const editor = await waitPress(
+    ctx,
+    { role: "AXButton", text: /^Project settings$/ },
+    "Open project settings",
+    (els) => findElement(els, field)
+  );
+  ctx.win.typeText(editor.result.row, note);
+  await waitPress(
+    ctx,
+    { role: "AXButton", text: /^Save memory$/ },
+    "Persist project memory",
+    (els) =>
+      findElement(els, field)?.value === note &&
+      findElement(els, { role: "AXButton", text: /^Reload$/ }) &&
+      findElement(els, { role: "AXButton", text: /^Save instructions$/, enabled: false })
+        ?.enabled === false
+  );
+  takeShot(ctx, "20c-memory-saved");
+  await waitPress(
+    ctx,
+    { role: "AXButton", text: /^Back$/ },
+    "Return to project",
+    coordinatorActive
+  );
+}
+
+async function verifyContinuity(ctx) {
+  await sendAndRead(
+    ctx,
+    "Check the current greeting in that same thread.",
+    "I continued the audit in the same thread."
+  );
+  const anchors = await waitForView(
+    ctx,
+    "Two main conversation links and one Overview row",
+    (els) => {
+      const tab = findElement(els, THREADS);
+      if (!tab) return null;
+      const cards = findAllElements(els.slice(0, els.indexOf(tab)), REVIEW_WORKER);
+      const listed = findAllElements(els.slice(els.indexOf(tab) + 1), REVIEW_WORKER);
+      if (cards.length === 2 && listed.length === 1) return cards[0];
+    }
+  );
+  ctx.win.press(anchors.result.row);
   await waitForView(
     ctx,
-    "Delegated worker reply",
+    "The first link opens both rounds",
     (els) =>
-      findElement(els, { role: "AXHeading", text: WORKER_TITLE }) &&
-      findElement(els, { role: "AXStaticText", text: "SOLIR_WORKER_DONE" })
+      visibleWorker(els) &&
+      findElement(els, { role: "AXStaticText", text: "The current greeting is hello solir." })
   );
-  takeShot(ctx, "22b-super-agent-worker");
+  takeShot(ctx, "23-worker-history");
 }
 
 export async function runSuperAgentJourney(ctx) {
   await selectCoordinator(ctx);
   await checkPermissionMenu(ctx);
+  await saveProjectMemory(ctx);
   await ensureClaudeRuntime(ctx);
   await sendAndRead(
     ctx,
-    "SUPER_AGENT_DISPATCH: audit sample-repo modules",
-    "SOLIR_COORDINATOR_DISPATCHED"
+    "Audit the sample project and locate the greeting.",
+    "I started a thread to review the README and find the greeting."
   );
   takeShot(ctx, "21-super-agent-coordinator");
   await inspectWorker(ctx);
-  return { status: "PASS", dispatchedTitle: WORKER_TITLE, workerReply: "SOLIR_WORKER_DONE" };
+  await verifyContinuity(ctx);
+  return {
+    status: "PASS",
+    dispatchedTitle: WORKER_TITLE,
+    workerReply: "Sample Repo exports its greeting from src/hello.ts.",
+  };
 }
