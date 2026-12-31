@@ -1,6 +1,7 @@
 package sessionlog
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -152,6 +153,10 @@ func (s *Store) Close() error {
 	return db.Close()
 }
 
+func (s *Store) InitialEpoch() int64 {
+	return s.epoch
+}
+
 func (s *Store) Summary(sessionID string) (SessionSummary, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -236,6 +241,19 @@ func parseAppendInput(in AppendInput) (validatedAppendInput, error) {
 	}, nil
 }
 
+func (in validatedAppendInput) matchesNotice(event EventEnvelope) bool {
+	if in.blockKind != BlockNotice && event.BlockKind != BlockNotice {
+		return true
+	}
+	if event.Restored || event.BlockKind != in.blockKind || event.BlockID != in.blockID || event.Type != in.eventType || event.SessionID != string(in.sessionID) {
+		return false
+	}
+	if event.AttachmentURI != "" {
+		return event.AttachmentURI == "solir://attachments/"+event.SessionID+"/"+digestOf(in.rawPayload)
+	}
+	return bytes.Equal(event.Payload, in.rawPayload)
+}
+
 // Append writes a new causal event with strictly monotonic seq. Duplicate
 // idempotencyKey calls return the previously committed envelope without duplicating.
 func (s *Store) Append(in AppendInput) (EventEnvelope, bool, error) {
@@ -253,6 +271,9 @@ func (s *Store) Append(in AppendInput) (EventEnvelope, bool, error) {
 	}
 	if parsed.idempotencyKey != "" {
 		if existing, ok := s.idemIndex[sidStr][parsed.idempotencyKey]; ok {
+			if !parsed.matchesNotice(existing) {
+				return EventEnvelope{}, false, errors.New("notice key already used for another result")
+			}
 			return existing, true, nil
 		}
 	}
@@ -391,7 +412,7 @@ func (s *Store) persistEventLocked(sessionDir string, sum *SessionSummary, env E
 		return err
 	}
 	_, writeErr := f.Write(append(line, '\n'))
-	if writeErr == nil && env.Run != nil {
+	if writeErr == nil && (env.Run != nil || env.BlockKind == BlockNotice && env.IdempotencyKey != "") {
 		writeErr = f.Sync()
 	}
 	closeErr := f.Close()

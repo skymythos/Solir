@@ -31,6 +31,35 @@ func (s *Store) Replay(sessionID string, sinceSeq int64) ([]EventEnvelope, error
 	return slices.DeleteFunc(events, func(e EventEnvelope) bool { return strings.HasPrefix(e.Type, "run.") }), err
 }
 
+func (s *Store) RunReceipt(sessionID, run string) (string, error) {
+	sid, err := parseSessionID(sessionID)
+	if err != nil {
+		return "", err
+	}
+	if run == "" {
+		return "", errors.New("missing execution identity")
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := s.rewriteErrors[sessionID]; err != nil {
+		return "", err
+	}
+	h := s.threads[sessionID]
+	if h == nil {
+		return "", nil
+	}
+	for _, f := range []RunFact{h.Latest, h.Previous} {
+		if f.ID == run && !f.Restored && f.AcceptedSeq >= h.First.Seq {
+			return f.Status, nil
+		}
+	}
+	events, err := s.readSessionEventsLocked(sid, max(0, h.First.Seq-1))
+	if err != nil {
+		return "", err
+	}
+	return receiptFromHistory(events, run)
+}
+
 func (s *Store) readSessionEventsLocked(sessionID validatedSessionID, sinceSeq int64) ([]EventEnvelope, error) {
 	if err := s.rewriteErrors[string(sessionID)]; err != nil {
 		return nil, err
@@ -171,4 +200,23 @@ func scanEvents(reader io.Reader) ([]EventEnvelope, error) {
 		out = append(out, ev)
 	}
 	return out, scanner.Err()
+}
+
+func receiptFromHistory(events []EventEnvelope, run string) (string, error) {
+	var status string
+	for _, event := range slices.Backward(events) {
+		if event.Run == nil || event.Run.ID != run {
+			continue
+		}
+		if event.Restored {
+			return "", nil
+		}
+		if status == "" {
+			status = event.Run.Status
+		}
+		if event.Run.Status == RunAccepted {
+			return status, nil
+		}
+	}
+	return "", nil
 }

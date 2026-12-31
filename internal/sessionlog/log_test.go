@@ -236,3 +236,37 @@ func TestCommittedEventSurvivesSummaryFailure(t *testing.T) {
 		t.Fatalf("inconsistent recovered summary: %v", sums)
 	}
 }
+
+func TestNoticeReceiptBindsContentAndKind(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, text := range []string{"result", strings.Repeat("x", MaxInlinePayloadBytes)} {
+		input := AppendInput{SessionID: "session", Type: "thread.notice", BlockID: "block", BlockKind: BlockNotice, IdempotencyKey: digestOf([]byte(text)), Payload: map[string]string{"content": text, "threadId": "one", "role": "system"}}
+		first, duplicate, err := s.Append(input)
+		if err != nil || duplicate {
+			t.Fatal(err)
+		}
+		next, duplicate, err := s.Append(input)
+		if err != nil || !duplicate || first.Seq != next.Seq {
+			t.Fatal("retry did not match", err)
+		}
+		for _, payload := range []map[string]string{{"role": "system", "threadId": "two", "content": text}, {"role": "system", "threadId": "one", "content": text, "isError": "true"}, {"role": "system", "threadId": "one", "content": text + "!"}} {
+			changed := input
+			changed.Payload = payload
+			if _, _, err = s.Append(changed); err == nil {
+				t.Fatal("notice key acknowledged a different payload")
+			}
+		}
+		input.BlockKind = BlockText
+		if _, _, err = s.Append(input); err == nil {
+			t.Fatal("a text block reused a notice key")
+		}
+	}
+}
