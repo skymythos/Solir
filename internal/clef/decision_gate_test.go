@@ -7,10 +7,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
-	"google.golang.org/protobuf/proto"
 )
 
 func TestDecisionGateHasOneQuestionAndAnswer(t *testing.T) {
