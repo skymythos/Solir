@@ -497,7 +497,7 @@ func TestDarwinSeatbeltIsolatesThreadAndHostSecrets(t *testing.T) {
 		Grants: []PathGrant{{Path: orig, ProjectID: "proj", Scope: ScopeProject, Access: AccessReadWrite}},
 		Args: []string{"-c", `
  test -z "$SOLIR_HOST_SECRET" || exit 1
- git --version > "$TMPDIR/version" 2> "$TMPDIR/git-error" || exit 6
+ git --version > "$TMPDIR/version" 2> "$TMPDIR/git-error" || { cat "$TMPDIR/git-error"; exit 6; }
  if grep -q xcrun_db "$TMPDIR/git-error"; then cat "$TMPDIR/git-error"; exit 7; fi
  cat source && echo startup > own || exit 2
  if echo data > .git/config; then exit 3; fi

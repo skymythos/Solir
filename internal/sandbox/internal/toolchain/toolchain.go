@@ -89,7 +89,7 @@ func (b *pathListBuilder) addAll(dirs []string) {
 func BuildCommandPath(extraFront []string, inheritedPath, userHome string, includeHostToolchains bool, validate func(string, string) error) string {
 	b := newPathListBuilder()
 	b.addAll(extraFront)
-	regular, system, shims := partitionPathEntries(inheritedPath)
+	regular, system, fallbacks := partitionPathEntries(inheritedPath)
 	b.addAll(regular)
 	if includeHostToolchains {
 		b.addAll(HostUserBinDirs(userHome, validate))
@@ -99,7 +99,7 @@ func BuildCommandPath(extraFront []string, inheritedPath, userHome string, inclu
 	if includeHostToolchains {
 		b.addAll(existingDirs(baseSystemBinDirs))
 	}
-	b.addAll(shims)
+	b.addAll(fallbacks)
 	if includeHostToolchains {
 		b.addAll(HostShimDirs(userHome, validate))
 	}
@@ -107,15 +107,15 @@ func BuildCommandPath(extraFront []string, inheritedPath, userHome string, inclu
 }
 
 func partitionPathEntries(rawPath string) ([]string, []string, []string) {
-	var regular, system, shims []string
+	var regular, system, fallbacks []string
 	for _, entry := range filepath.SplitList(rawPath) {
 		trimmed := strings.TrimSpace(entry)
 		if trimmed == "" {
 			continue
 		}
 		clean := filepath.Clean(trimmed)
-		if isVersionManagerShimDir(clean) {
-			shims = append(shims, clean)
+		if isFallbackBinDir(clean) {
+			fallbacks = append(fallbacks, clean)
 			continue
 		}
 		if isBaseSystemBinDir(clean) {
@@ -124,11 +124,14 @@ func partitionPathEntries(rawPath string) ([]string, []string, []string) {
 		}
 		regular = append(regular, clean)
 	}
-	return regular, system, shims
+	return regular, system, fallbacks
 }
 
-func isVersionManagerShimDir(cleanDir string) bool {
+func isFallbackBinDir(cleanDir string) bool {
 	slashed := filepath.ToSlash(cleanDir)
+	if strings.HasSuffix(slashed, "/dependencies/bin/fallback") {
+		return true
+	}
 	for _, rel := range versionManagerShimRelDirs {
 		if strings.HasSuffix(slashed, "/"+rel) {
 			return true
