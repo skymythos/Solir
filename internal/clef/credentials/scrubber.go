@@ -1,8 +1,7 @@
-package clef
+package credentials
 
 import (
 	"bytes"
-	"maps"
 	"strings"
 	"sync"
 
@@ -10,23 +9,17 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-const (
-	minScrubLength     = 6
-	responseCacheLimit = 512
-)
+const minScrubLength = 6
 
-// SecretScrubber masks known secret values before bytes leave solird or hit disk logs.
 type SecretScrubber struct {
 	mu      sync.RWMutex
 	secrets []string
 }
 
-// NewSecretScrubber creates an empty scrubber.
 func NewSecretScrubber() *SecretScrubber {
 	return &SecretScrubber{}
 }
 
-// SetSecrets replaces the active list of secret values to scrub (ignores short <6 char tokens).
 func (s *SecretScrubber) SetSecrets(values []string) {
 	cleaned := make([]string, 0, len(values))
 	for _, v := range values {
@@ -46,7 +39,6 @@ func (s *SecretScrubber) SnapshotSecrets() []string {
 	return append([]string(nil), s.secrets...)
 }
 
-// ScrubString replaces any known secret occurrences with "[REDACTED]".
 func (s *SecretScrubber) ScrubString(input string) string {
 	s.mu.RLock()
 	list := s.secrets
@@ -58,8 +50,6 @@ func (s *SecretScrubber) ScrubString(input string) string {
 	return out
 }
 
-// ScrubBytes replaces any known secret byte sequences with "[REDACTED]" in UTF-8 text logs.
-// Never pass already-marshaled Protobuf wire bytes here; use ScrubProto prior to proto.Marshal.
 func (s *SecretScrubber) ScrubBytes(input []byte) []byte {
 	s.mu.RLock()
 	list := s.secrets
@@ -77,9 +67,6 @@ func (s *SecretScrubber) ScrubBytes(input []byte) []byte {
 	return out
 }
 
-// ScrubProto returns a deep-cloned Protobuf message with all string fields scrubbed
-// and normalized to valid UTF-8 before marshaling.
-// Scrubbing via protoreflect preserves valid Protobuf varint length prefixes for secrets of any length.
 func (s *SecretScrubber) ScrubProto(msg proto.Message) proto.Message {
 	if msg == nil {
 		return nil
@@ -190,116 +177,4 @@ func scrubStringWithList(input string, secrets []string) (string, bool) {
 		changed = true
 	}
 	return out, changed
-}
-
-type responseCache struct {
-	mu      sync.Mutex
-	entries map[string][]byte
-	order   []string
-}
-
-func (c *responseCache) get(key string) ([]byte, bool) {
-	if key == "" {
-		return nil, false
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	response, ok := c.entries[key]
-	return response, ok
-}
-
-func (c *responseCache) put(key string, payload []byte) {
-	if key == "" {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.entries == nil {
-		c.entries = make(map[string][]byte)
-	}
-	if _, cached := c.entries[key]; cached {
-		return
-	}
-	if len(c.order) >= responseCacheLimit {
-		delete(c.entries, c.order[0])
-		c.order = c.order[1:]
-	}
-	c.order = append(c.order, key)
-	c.entries[key] = payload
-}
-
-// RuntimeSecretStore holds host-Keychain secrets strictly in RAM (never written to disk by solird).
-// Updated exclusively via the OS-private Native Host -> solird stdin pipe.
-type RuntimeSecretStore struct {
-	mu      sync.RWMutex
-	secrets map[string]string
-}
-
-// NewRuntimeSecretStore creates an empty RAM-only secret map.
-func NewRuntimeSecretStore() *RuntimeSecretStore {
-	return &RuntimeSecretStore{
-		secrets: make(map[string]string),
-	}
-}
-
-// Apply updates or removes secret key/value entries atomically.
-func (r *RuntimeSecretStore) Apply(set map[string]string, del []string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for k, v := range set {
-		cleanKey := strings.TrimSpace(k)
-		if cleanKey == "" {
-			continue
-		}
-		if v == "" {
-			delete(r.secrets, cleanKey)
-			continue
-		}
-		r.secrets[cleanKey] = v
-	}
-	for _, k := range del {
-		if cleanKey := strings.TrimSpace(k); cleanKey != "" {
-			delete(r.secrets, cleanKey)
-		}
-	}
-}
-
-const (
-	MaasSecretKeyPrefix     = "maas:"
-	RelaySecretKeyPrefix    = "relay:"
-	RelayTargetURLKeyPrefix = "relay_url:"
-)
-
-func MaasSecretKey(providerID string) string {
-	return MaasSecretKeyPrefix + strings.TrimSpace(providerID)
-}
-
-func (r *RuntimeSecretStore) Get(key string) (string, bool) {
-	cleanKey := strings.TrimSpace(key)
-	if cleanKey == "" {
-		return "", false
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	val, ok := r.secrets[cleanKey]
-	return val, ok
-}
-
-func (r *RuntimeSecretStore) Snapshot() map[string]string {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	cp := make(map[string]string, len(r.secrets))
-	maps.Copy(cp, r.secrets)
-	return cp
-}
-
-// Values returns all active secret values so SecretScrubber masks them from outbound frames.
-func (r *RuntimeSecretStore) Values() []string {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	vals := make([]string, 0, len(r.secrets))
-	for _, v := range r.secrets {
-		vals = append(vals, v)
-	}
-	return vals
 }

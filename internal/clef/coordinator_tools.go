@@ -257,11 +257,8 @@ func (g *Gateway) executeKnowledgeCoordinatorTool(
 	case "project_memory_write":
 		res, err := g.coordWriteProjectMemory(projectID, parentSessionID, rawInput)
 		return res, true, err
-	case "project_artifact_list":
-		res, err := g.coordListProjectArtifacts(projectID)
-		return res, true, err
-	case "project_artifact_read":
-		res, err := g.coordReadProjectArtifact(projectID, rawInput)
+	case orchestration.ArtifactList, orchestration.ArtifactRead:
+		res, err := g.coordProjectFiles(projectID, name, rawInput)
 		return res, true, err
 	case "project_artifact_write":
 		res, err := g.coordWriteProjectArtifact(projectID, parentSessionID, rawInput)
@@ -280,10 +277,11 @@ func (g *Gateway) executeThreadCoordinatorTool(
 	rawInput json.RawMessage,
 ) (mcp.ToolResult, error) {
 	scope := ""
-	if g.proposing(parentSessionID) {
+	mode, _ := g.turnModes.Load(parentSessionID)
+	if mode == proposeMode || mode == workspaceMode {
 		scope = parentSessionID
 	}
-	if orchestration.ProposalKnowledgeRead(name) && scope != "" && g.proposalKnowledgeEnabled(parentSessionID) {
+	if orchestration.ProposalKnowledgeRead(name) && mode == proposeMode && g.proposalKnowledgeEnabled(parentSessionID) {
 		result, _, err := g.executeKnowledgeCoordinatorTool(projectID, parentSessionID, name, rawInput)
 		return result, err
 	}
@@ -297,7 +295,7 @@ func (g *Gateway) executeThreadCoordinatorTool(
 	case "project_inspect_thread":
 		return g.coordInspectThread(ctx, projectID, scope, rawInput)
 	case "project_stop_thread":
-		return g.coordStopThread(projectID, rawInput)
+		return g.coordStopThread(projectID, scope, rawInput)
 	default:
 		return mcp.ToolResult{}, fmt.Errorf("unknown coordinator tool %q", name)
 	}

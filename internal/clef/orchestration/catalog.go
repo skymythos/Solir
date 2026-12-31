@@ -65,7 +65,7 @@ func stopThreadTool() mcp.ToolDef {
 
 func ProposalKnowledgeRead(name string) bool {
 	switch name {
-	case "project_memory_read", "project_artifact_list", "project_artifact_read":
+	case "project_memory_read", ArtifactList, ArtifactRead:
 		return true
 	}
 	return false
@@ -137,22 +137,16 @@ func KnowledgeTools() []mcp.ToolDef {
 			},
 		},
 		{
-			Name:        "project_artifact_list",
-			Label:       "List Project Artifacts",
-			Description: "List deposited artifacts in workspace/artifacts/ for this project.",
-			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			Name:        ArtifactList,
+			Label:       "List Project Files",
+			Description: "List thread artifacts, or read-only project inputs when scope is inputs.",
+			Parameters:  artifactQuery(false),
 		},
 		{
-			Name:        "project_artifact_read",
-			Label:       "Read Project Artifact",
-			Description: "Read a deposited artifact from workspace/artifacts/ by relative path.",
-			Parameters: map[string]any{
-				"type":     "object",
-				"required": []string{"path"},
-				"properties": map[string]any{
-					"path": map[string]any{"type": "string", "description": "Relative artifact path under workspace/artifacts/"},
-				},
-			},
+			Name:        ArtifactRead,
+			Label:       "Read Project File",
+			Description: "Read a thread artifact or a versioned read-only project input.",
+			Parameters:  artifactQuery(true),
 		},
 		{
 			Name:        "project_artifact_write",

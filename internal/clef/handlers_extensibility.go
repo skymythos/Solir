@@ -81,14 +81,17 @@ func (g *Gateway) registerBuiltinPluginRuntimes() {
 	if g.pluginMgr == nil {
 		return
 	}
-	limiter := &githubMergedSyncLimiter{}
+	limiter := &ghplugin.MergeSyncLimiter{}
 	ghRuntime := ghplugin.NewRuntime(ghplugin.RuntimeConfig{
 		BridgeIndex: g.bridgeIndex,
 		ResolveCLIToken: func(ctx context.Context, host string) (string, bool) {
 			return tools.ResolveGitHubCLIToken(ctx, host, g.currentDiscoveryGrant())
 		},
 		OnSessionPRsChanged: g.updateSessionBoundPRs,
+		ObserveThread:       g.observeThreadPR,
 		OnPRWatchEvent:      g.handleGitHubPRWatchEvent,
+		RepairEnabled:       g.repairEnabled,
+		OnRepairCandidate:   g.handleRepairCandidate,
 		OnPRMerged: func(sessionID string, ref ghplugin.PRRef, baseBranch string) {
 			g.handleGitHubPRMerged(limiter, sessionID, ref, baseBranch)
 		},

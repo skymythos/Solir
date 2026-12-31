@@ -3,6 +3,8 @@ package clef
 import (
 	"context"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/clef/models"
 )
 
 type gatewayBudget time.Duration
@@ -14,6 +16,8 @@ const (
 	connectorPairBudget        = gatewayBudget(20 * time.Second)
 	connectorUnpairBudget      = gatewayBudget(10 * time.Second)
 	coordinatorShutdownBudget  = gatewayBudget(2 * time.Second)
+	decisionActiveBudget       = gatewayBudget(1500 * time.Millisecond)
+	decisionShadowBudget       = gatewayBudget(8 * time.Second)
 	directorySaveBudget        = gatewayBudget(15 * time.Second)
 	materialPushBudget         = gatewayBudget(30 * time.Second)
 	mergedPullSyncBudget       = gatewayBudget(30 * time.Second)
@@ -46,4 +50,11 @@ func navigationBudget(language string) gatewayBudget {
 
 func approvalContext(ctx context.Context, expiresAt time.Time) (context.Context, context.CancelFunc) {
 	return context.WithDeadline(ctx, expiresAt)
+}
+
+func decisionContext(ctx context.Context, r models.Request) (context.Context, context.CancelFunc) {
+	if r.Mode == models.Shadow {
+		return decisionShadowBudget.bind(ctx)
+	}
+	return decisionActiveBudget.bind(ctx)
 }

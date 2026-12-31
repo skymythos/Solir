@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
@@ -34,6 +34,8 @@ func (g *Gateway) registerWorkspaceHandlers() {
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_DELETE_PATH] = g.opProjectDeletePath
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_MEMORY_GET] = g.opProjectMemoryGet
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_MEMORY_SET] = g.opProjectMemorySet
+	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_RESOLVE_THREAD] = g.opResolveThread
+	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_INPUTS] = g.opProjectInputs
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_ARTIFACTS_LIST] = g.opProjectArtifactsList
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_ARTIFACT_READ] = g.opProjectArtifactRead
 	g.handlers[clefpb.ClefOp_CLEF_OP_PROJECT_ARTIFACT_DELETE] = g.opProjectArtifactDelete
@@ -72,7 +74,7 @@ func (g *Gateway) opProjectCreate(ctx context.Context, conn *peerConn, req *clef
 		return nil, err
 	}
 	isLocal := conn != nil && isLocalIPCTransport(conn.peer.Transport)
-	if err := projection.ParseProjectOptions(&in, isLocal); err != nil {
+	if err := orchestration.ParseProjectOptions(&in, isLocal); err != nil {
 		return nil, err
 	}
 	if in.GetExecutionEnv() == clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_SSH {
@@ -273,13 +275,7 @@ func sumDiffCounts(files []projects.DiffFile) (added, deleted int) {
 }
 
 func clampInt32(v int) int32 {
-	if v > math.MaxInt32 {
-		return math.MaxInt32
-	}
-	if v < math.MinInt32 {
-		return math.MinInt32
-	}
-	return int32(v)
+	return projection.ClampIntToInt32(v)
 }
 
 func (g *Gateway) opSettingsSetLocale(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -372,4 +368,49 @@ func (g *Gateway) verifiedProjectRoots(ctx context.Context, in *clefpb.CreatePro
 	}
 
 	return dirs, nil
+}
+
+func (g *Gateway) opResolveThread(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.ResolveThreadRequest
+	sid, err := parseSessionRequest(req, &in)
+	if err != nil {
+		return nil, err
+	}
+	if err := g.commitResolution(sid, &in); err != nil {
+		return nil, err
+	}
+	s := g.sessionSnapshot(sid)
+	if s == nil {
+		return nil, historyChanged()
+	}
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, s)
+	return s, nil
+}
+
+func (g *Gateway) commitResolution(sid string, in *clefpb.ResolveThreadRequest) error {
+	g.persistMu.Lock()
+	defer g.persistMu.Unlock()
+	payload := g.snapshotPersistPayload()
+	g.stateMu.RLock()
+	next := proto.CloneOf(g.sessionsMeta[sid])
+	err := orchestration.ResolveThread(g.projectsMeta[in.ProjectId], g.sessionsMeta[in.ParentSessionId], next, g.runSnapshot(sid), in)
+	g.stateMu.RUnlock()
+	if err != nil {
+		return err
+	}
+	if g.turnInProgress(sid) || !orchestration.StageResolution(payload.Sessions, next) {
+		return historyChanged()
+	}
+	if err := g.writePersistedPayloadLocked(payload); err != nil {
+		return err
+	}
+	g.stateMu.Lock()
+	defer g.stateMu.Unlock()
+	current := proto.CloneOf(g.sessionsMeta[sid])
+	if current == nil {
+		return historyChanged()
+	}
+	current.ThreadResolution = next.ThreadResolution
+	g.sessionsMeta[sid] = current
+	return nil
 }

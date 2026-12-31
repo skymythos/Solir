@@ -39,7 +39,8 @@ func coordinatorToolsPromptList(isMainChat, isGeneralChat bool, pluginTools []Br
 	if !isGeneralChat {
 		b.WriteString("- project_memory_read: {}\n")
 		b.WriteString("- project_memory_write: {\"content\":\"...\",\"mode\":\"append\"}\n")
-		b.WriteString("- project_artifact_list: {}\n")
+		b.WriteString("- project_artifact_list: {} for outputs or {\"scope\":\"inputs\"} for read-only project copies\n")
+		b.WriteString("- project_artifact_read: {\"scope\":\"inputs\",\"path\":\"...\",\"revision\":\"...\",\"offset\":0} using the listed revision\n")
 		b.WriteString("- project_artifact_read: {\"path\":\"...\"}\n")
 		b.WriteString("- project_artifact_write: {\"path\":\"...\",\"title\":\"...\",\"content\":\"...\"}\n")
 	}

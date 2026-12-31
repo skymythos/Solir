@@ -541,7 +541,7 @@ func TestSubagentDrilldownIncrementalMergeCoordinatorSyncAndRestartPersistence(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw1.coordStopThread(proj.GetId(), stopRaw); err != nil {
+	if _, err := gw1.coordStopThread(proj.GetId(), "", stopRaw); err != nil {
 		t.Fatalf("coordStopThread: %v", err)
 	}
 	waitSubagentStatus(t, busCh, child2.GetId(), clefpb.SubagentStatus_SUBAGENT_STATUS_INTERRUPTED, 5*time.Second)

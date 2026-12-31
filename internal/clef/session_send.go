@@ -186,17 +186,13 @@ func (g *Gateway) acceptLocalPrompt(ctx context.Context, conn *peerConn, in *cle
 	if err != nil {
 		return nil, err
 	}
-	permission := g.permissionFor(conn, in)
-	payload := map[string]any{"runPermission": permission.mode}
-	if grant != nil {
-		payload["coordinationLimits"] = grant.limits
+	permission, err := g.submissionPermission(ctx, conn, in)
+	if err != nil {
+		return nil, err
 	}
-	if in.GetWorkspaceMode() == startThreadsMode {
-		review, err := g.claimThreadBatch(sess, in, runID)
-		if err != nil {
-			return nil, err
-		}
-		payload["threadRequest"] = review
+	payload, err := g.submissionPayload(sess, in, runID, permission, grant)
+	if err != nil {
+		return nil, err
 	}
 	treeSHA, workDir, hasGit := g.captureInitialTurnCheckpoint(ctx, sid, runID, "")
 	scrubbed := g.scrubber.ScrubString(prompt)
@@ -206,6 +202,9 @@ func (g *Gateway) acceptLocalPrompt(ctx context.Context, conn *peerConn, in *cle
 	payload["attachments"], payload["attachmentNames"] = in.GetAttachments(), in.AttachmentNames
 	payload["checkpointId"], payload["hasGitCheckpoint"] = runID, hasGit
 	payload["verifyScriptSHA256"] = in.GetVerifyScriptSha256()
+	if err := g.reserveWatchedRepair(ctx, permission.repair, runID); err != nil {
+		return nil, err
+	}
 	response, duplicate, err := g.recordUserEvent(sessionlog.AppendInput{
 		Replace: replacementFor(in), Run: fact, SessionID: sid, Title: sess.GetTitle(), ProjectID: hookProjectID, CLI: toolID,
 		Type: "chat.prompt", BlockID: "blk-u-" + runID, BlockKind: sessionlog.BlockText,
@@ -335,7 +334,11 @@ func (g *Gateway) prepareAcceptedFact(ctx context.Context, sess *clefpb.Session,
 	if err := g.validateCoordinationOwner(sess, in); err != nil {
 		return nil, err
 	}
-	fact := g.acceptedFact(fmt.Sprintf("run-%d", time.Now().UTC().UnixNano()), in)
+	prefix := "run-"
+	if _, ok := ctx.Value(repairContextKey{}).(*repairLaunch); ok {
+		prefix = repairRunPrefix
+	}
+	fact := g.acceptedFact(fmt.Sprintf("%s%d", prefix, time.Now().UTC().UnixNano()), in)
 	if err := g.checkPromptHistory(sess, in, fact); err != nil {
 		return nil, err
 	}
@@ -356,4 +359,19 @@ func (g *Gateway) resetCoordinationBudget(in *clefpb.SendPromptRequest) error {
 		delete(s.Depths, in.SessionId)
 		return nil
 	})
+}
+
+func (g *Gateway) submissionPayload(sess *clefpb.Session, in *clefpb.SendPromptRequest, runID string, permission agentRun, grant *coordinationGrant) (map[string]any, error) {
+	payload := map[string]any{"runPermission": permission.mode}
+	if grant != nil {
+		payload["coordinationLimits"] = grant.limits
+	}
+	if in.GetWorkspaceMode() == startThreadsMode {
+		review, err := g.claimThreadBatch(sess, in, runID)
+		if err != nil {
+			return nil, err
+		}
+		payload["threadRequest"] = review
+	}
+	return payload, nil
 }

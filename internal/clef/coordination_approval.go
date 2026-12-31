@@ -266,6 +266,11 @@ func (g *Gateway) guardOrigin(parent, run string) error {
 }
 
 func (g *Gateway) guardDelegatedPermission(permission agentRun, parentRun string, r orchestration.Reservation, req *clefpb.SendPromptRequest) error {
+	if permission.repair != nil {
+		if err := g.currentRepair(permission.repair, false); err != nil {
+			return err
+		}
+	}
 	if permission.parentRun != "" && (permission.parentRun != parentRun || permission.parent != r.Parent || permission.project != r.Project) {
 		return errors.New("child permission belongs to a different coordinator")
 	}

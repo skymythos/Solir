@@ -94,12 +94,13 @@ func (g *Gateway) coordDispatchThread(
 	if err := g.bindReservation(reservation, child, runID); err != nil {
 		return mcp.ToolResult{}, err
 	}
-	if err := g.recordChildDispatch(child, parentSessionID, runID, parsed, sendReq); err != nil {
+	if err := g.recordChildDispatch(ctx, child, parentSessionID, runID, parsed, sendReq); err != nil {
 		return mcp.ToolResult{}, err
 	}
 	bound = true
+	g.decisions.Dispatched(parsed.ParentRunID, child.Id, reused)
 	g.linkStartedThread(approved, child.Id, runID)
-	execution := threadExecution{reservation: reservation, child: child, run: runID, request: sendReq, permission: g.scopedPermission(parentSessionID, reservation.Wave, sendReq), async: !parsed.Wait, reused: reused, approved: approved != nil}
+	execution := threadExecution{reservation: reservation, origin: parsed.ParentRunID, child: child, run: runID, request: sendReq, permission: g.scopedPermission(parentSessionID, reservation.Wave, sendReq), async: !parsed.Wait, reused: reused, approved: approved != nil}
 	if !parsed.Wait {
 		waveID := reservation.Wave
 		g.asyncWG.Go(func() { g.runChild(g.baseCtx, execution) })
@@ -117,7 +118,7 @@ func (g *Gateway) coordDispatchThread(
 type threadExecution struct {
 	reservation             orchestration.Reservation
 	child                   *clefpb.Session
-	run                     string
+	run, origin             string
 	request                 *clefpb.SendPromptRequest
 	permission              agentRun
 	async, reused, approved bool
@@ -127,7 +128,7 @@ func (g *Gateway) runChild(ctx context.Context, x threadExecution) orchestration
 	r, child, req := x.reservation, x.child, x.request
 	cli, prompt := req.ToolId, req.Prompt
 	started := time.Now().UTC().UnixMilli()
-	g.recordThreadSubagentStart(r.Parent, child, cli, prompt, started, x.run, x.permission.mode)
+	g.recordThreadSubagentStart(r.Parent, child, cli, prompt, started, x.run, x.permission.mode, x.origin)
 	g.dispatchHook(ctx, r.Project, r.Parent, clefpb.HookEventKind_HOOK_EVENT_KIND_SUBAGENT_START, cli, map[string]any{
 		"childSessionId": child.Id, "waveId": r.Wave, "title": child.Title, "cli": cli, "model": req.Model, "async": x.async, "reused": x.reused,
 	})
@@ -229,14 +230,19 @@ func (g *Gateway) recordThreadSubagentStart(
 	parentSessionID string,
 	child *clefpb.Session,
 	cli, prompt string,
-	startedAtMs int64, runID, permission string,
+	startedAtMs int64, runID, permission, origin string,
 ) {
 	if strings.TrimSpace(parentSessionID) == "" || child == nil {
 		return
 	}
+	var requests []string
+	if origin != "" {
+		requests = []string{origin}
+	}
 	scrubbedPrompt := g.scrubber.ScrubString(prompt)
 	g.upsertAndPublishSubagent(&clefpb.SubagentActivity{
 		Id:              child.GetId(),
+		RequestRunIds:   requests,
 		ParentSessionId: parentSessionID,
 		ChildSessionId:  child.GetId(),
 		Role:            fallbackStr(child.GetTitle(), "thread"),
@@ -250,9 +256,17 @@ func (g *Gateway) recordThreadSubagentStart(
 	})
 }
 
-func (g *Gateway) recordChildDispatch(child *clefpb.Session, parent, run string, parsed orchestration.Assignment, req *clefpb.SendPromptRequest) error {
+func (g *Gateway) recordChildDispatch(ctx context.Context, child *clefpb.Session, parent, run string, parsed orchestration.Assignment, req *clefpb.SendPromptRequest) error {
 	if _, busy := g.admissions.LoadOrStore(child.Id, run); busy {
 		return errors.New("thread is being prepared")
+	}
+	if choice, ok := ctx.Value(decisionChoiceKey{}).(decisionSelection); ok {
+		g.decisions.commit.Lock()
+		defer g.decisions.commit.Unlock()
+		if err := g.recheckDecisionChoice(ctx, child, parent, parsed, choice); err != nil {
+			g.admissions.CompareAndDelete(child.Id, run)
+			return err
+		}
 	}
 	var err error
 	if parsed.Approved {

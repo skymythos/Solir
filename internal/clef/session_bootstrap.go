@@ -22,17 +22,17 @@ func (g *Gateway) opBootstrap(_ context.Context, conn *peerConn, _ *clefpb.RpcRe
 }
 
 func (g *Gateway) bootstrapForPeer(conn *peerConn, topic clefpb.SyncTopic) (*clefpb.BootstrapResponse, error) {
-	if topic != clefpb.SyncTopic_SYNC_TOPIC_SESSIONS || conn == nil || !isLocalIPCTransport(conn.peer.Transport) || conn.peer.DevicePubKeyHex == "" {
+	if conn == nil || !isLocalIPCTransport(conn.peer.Transport) {
 		return g.buildBootstrap()
 	}
-	return g.bootstrapState(true)
+	return g.bootstrapState(topic == clefpb.SyncTopic_SYNC_TOPIC_SESSIONS && conn.peer.DevicePubKeyHex != "", true)
 }
 
 func (g *Gateway) buildBootstrap() (*clefpb.BootstrapResponse, error) {
-	return g.bootstrapState(false)
+	return g.bootstrapState(false, false)
 }
 
-func (g *Gateway) bootstrapState(withStreams bool) (*clefpb.BootstrapResponse, error) {
+func (g *Gateway) bootstrapState(withStreams, local bool) (*clefpb.BootstrapResponse, error) {
 	daemonPub, epoch, topicSeqs, blocks := g.snapshotBootstrapRuntime(withStreams)
 	mode, locale, prefSeq, sessions, approvals := g.snapshotBootstrapMeta()
 	profiles := g.listProfilesSortedPB()
@@ -60,7 +60,7 @@ func (g *Gateway) bootstrapState(withStreams bool) (*clefpb.BootstrapResponse, e
 		Clis:          g.buildBootstrapCLIs(rawTools),
 		Skills:        skillsPB,
 		McpServers:    mcpsPB,
-		Maas:          g.maasStatePB(),
+		Maas:          g.maasSnapshot(local),
 		TopicSeqs:     topicSeqs,
 		InitialBlocks: blocks,
 		Connector:     g.connectorSnapshotPB(),
@@ -108,7 +108,7 @@ func (g *Gateway) sessionCatalogAllowed(tool string) bool {
 	g.stateMu.RLock()
 	defer g.stateMu.RUnlock()
 	route := g.maasRouting[tool]
-	provider := g.maasProviders[route.ProviderID]
+	provider := g.maasProviders.Chat(route.ProviderID)
 	return magpieModel(tool) == "" && (route.Mode != "maas" || provider == nil || !provider.Enabled)
 }
 

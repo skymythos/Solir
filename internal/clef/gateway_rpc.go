@@ -70,6 +70,7 @@ func (g *Gateway) ServeStream(ctx context.Context, rw io.ReadWriter, peer PeerCo
 			slog.Debug("clef peer detached with pending reverse RPC")
 		}
 		close(conn.disconnected)
+		g.dropPeerRepairs(conn)
 	}()
 	defer cancelSub()
 
@@ -295,4 +296,42 @@ func AuthorizeOp(peer PeerContext, op clefpb.ClefOp) (code clefpb.StatusCode, re
 
 func isLocalIPCTransport(transport string) bool {
 	return transport == "unix-socket" || transport == "named-pipe"
+}
+
+const responseCacheLimit = 512
+
+type responseCache struct {
+	mu      sync.Mutex
+	entries map[string][]byte
+	order   []string
+}
+
+func (c *responseCache) get(key string) ([]byte, bool) {
+	if key == "" {
+		return nil, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	response, ok := c.entries[key]
+	return response, ok
+}
+
+func (c *responseCache) put(key string, payload []byte) {
+	if key == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[string][]byte)
+	}
+	if _, cached := c.entries[key]; cached {
+		return
+	}
+	if len(c.order) >= responseCacheLimit {
+		delete(c.entries, c.order[0])
+		c.order = c.order[1:]
+	}
+	c.order = append(c.order, key)
+	c.entries[key] = payload
 }

@@ -2,20 +2,18 @@ package clef
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
-	"time"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/mcp"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
-	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
 const maxArtifactReadRPCBytes = 512 << 10
@@ -110,12 +108,7 @@ func (g *Gateway) opProjectArtifactRead(_ context.Context, _ *peerConn, req *cle
 	if err != nil {
 		return nil, err
 	}
-	content := ""
-	if rec.Text {
-		content = g.scrubber.ScrubString(string(data))
-	} else {
-		content = base64.StdEncoding.EncodeToString(data)
-	}
+	content, _ := orchestration.ArtifactContent(data, rec.Text, g.scrubber.ScrubString)
 	return &clefpb.ReadProjectArtifactResponse{
 		ProjectId: in.GetProjectId(),
 		Artifact:  artifactRecordToPB(rec),
@@ -198,33 +191,48 @@ func (g *Gateway) coordWriteProjectMemory(projectID, sessionID string, rawInput 
 	})
 }
 
-func (g *Gateway) coordListProjectArtifacts(projectID string) (mcp.ToolResult, error) {
-	items, err := g.projects.ListProjectArtifacts(projectID)
-	if err != nil {
-		return mcp.ToolResult{}, err
+func (g *Gateway) opProjectInputs(_ context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+	var in clefpb.ProjectInputsRequest
+	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
+		return nil, err
 	}
-	return jsonCoordinatorResult(items)
+	p := g.projectSnapshot(in.ProjectId)
+	if p == nil || p.Archived || !g.localProjectThread(g.sessionSnapshot(p.MainSessionId)) {
+		return nil, errors.New("local project required")
+	}
+	out, changed, err := orchestration.ProjectInputs(g.projects.Inputs(p.Id), &in, g.scrubber.ScrubString)
+	if changed {
+		g.broadcastProjectKnowledgeUpdated(p.Id)
+	}
+	return out, err
 }
 
-func (g *Gateway) coordReadProjectArtifact(projectID string, rawInput json.RawMessage) (mcp.ToolResult, error) {
-	var in struct {
-		Path string `json:"path"`
+func (g *Gateway) coordProjectFiles(projectID, tool string, raw json.RawMessage) (mcp.ToolResult, error) {
+	var in orchestration.ArtifactQuery
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return mcp.ToolResult{}, err
+		}
 	}
-	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return mcp.ToolResult{}, fmt.Errorf("invalid artifact read input: %w", err)
+	if in.Scope == orchestration.InputScope {
+		items, err := in.Inputs(g.projects.Inputs(projectID), tool, g.scrubber.ScrubString)
+		if err != nil {
+			return mcp.ToolResult{}, err
+		}
+		return jsonCoordinatorResult(items)
+	}
+	if tool == orchestration.ArtifactList {
+		items, err := g.projects.ListProjectArtifacts(projectID)
+		if err != nil {
+			return mcp.ToolResult{}, err
+		}
+		return jsonCoordinatorResult(items)
 	}
 	data, rec, truncated, err := g.projects.ReadProjectArtifact(projectID, in.Path, maxArtifactReadRPCBytes)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	content := ""
-	encoding := "utf8"
-	if rec.Text {
-		content = g.scrubber.ScrubString(string(data))
-	} else {
-		content = base64.StdEncoding.EncodeToString(data)
-		encoding = "base64"
-	}
+	content, encoding := orchestration.ArtifactContent(data, rec.Text, g.scrubber.ScrubString)
 	return jsonCoordinatorResult(map[string]any{
 		"path":               rec.Path,
 		"title":              rec.Title,
@@ -239,60 +247,23 @@ func (g *Gateway) coordReadProjectArtifact(projectID string, rawInput json.RawMe
 	})
 }
 
-func decodeArtifactPayload(content, encoding string) ([]byte, error) {
-	enc := strings.ToLower(strings.TrimSpace(encoding))
-	if enc == "base64" {
-		return base64.StdEncoding.DecodeString(strings.TrimSpace(content))
-	}
-	return []byte(content), nil
-}
-
 func (g *Gateway) publishArtifactStreamBlock(sessionID, cli string, rec projects.ArtifactRecord) {
 	if strings.TrimSpace(sessionID) == "" {
 		return
 	}
-	blockID := fmt.Sprintf("blk-art-%d", time.Now().UTC().UnixNano())
-	uri := "solir://artifact/" + rec.Path
-	summary := fmt.Sprintf("Deposited project artifact %s (%d bytes)", rec.Path, rec.Size)
+	item, block := orchestration.ArtifactPublication(sessionID, cli, rec.Path, rec.Title, rec.Size)
 	if g.cfg.Sessions != nil {
-		if _, _, err := g.cfg.Sessions.Append(sessionlog.AppendInput{
-			SessionID: sessionID,
-			CLI:       cli,
-			Type:      "item.completed",
-			BlockID:   blockID,
-			BlockKind: sessionlog.BlockArtifact,
-			Payload: map[string]string{
-				"role":          "assistant",
-				"title":         rec.Title,
-				"content":       summary,
-				"filePath":      rec.Path,
-				"attachmentUri": uri,
-				"cli":           cli,
-			},
-		}); err != nil {
+		if _, _, err := g.cfg.Sessions.Append(item); err != nil {
 			slog.Debug("append artifact block failed", "sessionId", sessionID, "err", err)
 		}
 	}
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sessionID, &clefpb.StreamBlock{
-		Id:        blockID,
-		SessionId: sessionID,
-		Role:      clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT,
-		Kind:      clefpb.StreamBlockKind_STREAM_BLOCK_KIND_ARTIFACT,
-		Title:     rec.Title,
-		Content:   summary,
-		ToolId:    cli,
-		Streaming: false,
-		Meta: &clefpb.StreamBlockMeta{
-			FilePath:      rec.Path,
-			AttachmentUri: uri,
-		},
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	})
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_ITEM_COMPLETED, sessionID, block)
 }
 
 func (g *Gateway) coordWriteProjectArtifact(projectID, sessionID string, rawInput json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		Path     string `json:"path"`
+		Scope    string `json:"scope"`
 		Title    string `json:"title"`
 		Content  string `json:"content"`
 		Encoding string `json:"encoding"`
@@ -300,7 +271,10 @@ func (g *Gateway) coordWriteProjectArtifact(projectID, sessionID string, rawInpu
 	if err := json.Unmarshal(rawInput, &in); err != nil {
 		return mcp.ToolResult{}, fmt.Errorf("invalid artifact write input: %w", err)
 	}
-	payload, err := decodeArtifactPayload(in.Content, in.Encoding)
+	if in.Scope != "" && in.Scope != "artifacts" {
+		return mcp.ToolResult{}, errors.New("project inputs are read only")
+	}
+	payload, err := orchestration.DecodeArtifactPayload(in.Content, in.Encoding)
 	if err != nil {
 		return mcp.ToolResult{}, fmt.Errorf("decode artifact content: %w", err)
 	}

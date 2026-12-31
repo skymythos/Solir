@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/mcp"
@@ -22,23 +23,27 @@ func (g *Gateway) coordListThreads(ctx context.Context, project, parent string) 
 	return jsonCoordinatorResult(projection.ThreadViews(threads, g.scrubber.ScrubString))
 }
 
-func (g *Gateway) parseThreadTarget(projectID string, rawInput json.RawMessage) (*clefpb.Session, error) {
+func (g *Gateway) parseThreadTarget(projectID, parent string, rawInput json.RawMessage) (*clefpb.Session, error) {
 	var in struct {
 		ThreadID string `json:"thread_id"`
 	}
 	if err := json.Unmarshal(rawInput, &in); err != nil {
 		return nil, err
 	}
-	return g.requireProjectThread(projectID, in.ThreadID)
+	sess, err := g.requireProjectThread(projectID, in.ThreadID)
+	if err != nil {
+		return nil, err
+	}
+	if parent != "" && !g.visibleCoordinatorChild(sess, parent) {
+		return nil, errors.New("thread unavailable to this coordinator")
+	}
+	return sess, nil
 }
 
 func (g *Gateway) coordInspectThread(ctx context.Context, projectID, parent string, rawInput json.RawMessage) (mcp.ToolResult, error) {
-	sess, err := g.parseThreadTarget(projectID, rawInput)
+	sess, err := g.parseThreadTarget(projectID, parent, rawInput)
 	if err != nil {
 		return mcp.ToolResult{}, err
-	}
-	if parent != "" && !g.visibleProposalChild(sess, parent) {
-		return mcp.ToolResult{}, errors.New("thread unavailable to this coordinator")
 	}
 	var diffSummary string
 	var diffFiles []projects.DiffFile
@@ -62,12 +67,21 @@ func (g *Gateway) coordInspectThread(ctx context.Context, projectID, parent stri
 		"status":        g.sessionStatus(sess.GetId()),
 		"diff_summary":  scrub(diffSummary),
 		"diff_files":    diffFiles,
-		"output_tail":   scrub(g.lastSessionOutput(sess.GetId())),
+		"output_tail":   scrub(g.inspectedOutput(sess)),
 	})
 }
 
-func (g *Gateway) coordStopThread(projectID string, rawInput json.RawMessage) (mcp.ToolResult, error) {
-	sess, err := g.parseThreadTarget(projectID, rawInput)
+func (g *Gateway) inspectedOutput(sess *clefpb.Session) string {
+	if output := g.lastSessionOutput(sess.Id); output != "" || g.cfg.Sessions == nil {
+		return output
+	}
+	history := g.cfg.Sessions.History(sess.Id)
+	output := orchestration.LatestAssistantOutput(history, sess.ToolId, envelopeToStreamBlock)
+	return truncateOutputTail(output, maxCoordinatorOutputTail)
+}
+
+func (g *Gateway) coordStopThread(projectID, parent string, rawInput json.RawMessage) (mcp.ToolResult, error) {
+	sess, err := g.parseThreadTarget(projectID, parent, rawInput)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}

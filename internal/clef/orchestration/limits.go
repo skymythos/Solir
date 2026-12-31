@@ -31,22 +31,42 @@ type Limits struct {
 }
 
 type Override struct {
-	Revision uint64                     `json:"revision"`
-	Limits   *clefpb.CoordinationLimits `json:"limits"`
-	Manual   *bool                      `json:"manual,omitempty"`
+	Revision   uint64                     `json:"revision"`
+	Limits     *clefpb.CoordinationLimits `json:"limits"`
+	Manual     *bool                      `json:"manual,omitempty"`
+	NewThreads *clefpb.ThreadPreference   `json:"newThreads,omitempty"`
+}
+
+type ThreadValidator func(*clefpb.ThreadPreference) bool
+
+func (o Override) Validate(project string, allowed ThreadValidator) error {
+	if o.Revision == 0 {
+		return errors.New("invalid coordination policy revision")
+	}
+	if o.NewThreads != nil && (project == "" || !allowed(o.NewThreads)) {
+		return errors.New("invalid stored thread preference")
+	}
+	if o.Limits != nil {
+		return ValidateOverrides(o.Limits)
+	}
+	return nil
 }
 
 type SettingsChange struct {
 	project, expected string
 	limits            *clefpb.CoordinationLimits
 	manual            *bool
+	threads           *clefpb.ThreadPreference
 }
 
-func ParseSettingsChange(in *clefpb.CoordinationSettingsRequest) (*SettingsChange, error) {
+func ParseSettingsChange(in *clefpb.CoordinationSettingsRequest, allowed ThreadValidator) (*SettingsChange, error) {
 	if in.Manual != nil && in.InheritMode {
 		return nil, errors.New("choose one execution mode")
 	}
 	mode := in.Manual != nil || in.InheritMode
+	if in.NewThreads != nil {
+		return parseThreadPreference(in, mode, allowed)
+	}
 	if !mode && in.Overrides == nil {
 		return nil, nil
 	}
@@ -61,16 +81,32 @@ func ParseSettingsChange(in *clefpb.CoordinationSettingsRequest) (*SettingsChang
 	return &SettingsChange{project: in.ProjectId, expected: in.ExpectedRevision, limits: in.Overrides, manual: in.Manual}, nil
 }
 
+func parseThreadPreference(in *clefpb.CoordinationSettingsRequest, mode bool, allowed ThreadValidator) (*SettingsChange, error) {
+	if in.ProjectId == "" || mode || in.Overrides != nil || len(in.NewThreads.ProtoReflect().GetUnknown()) != 0 {
+		return nil, errors.New("change new thread preferences separately for one project")
+	}
+	if proto.Size(in.NewThreads) != 0 && !allowed(in.NewThreads) {
+		return nil, errors.New("invalid thread model or effort")
+	}
+	return &SettingsChange{project: in.ProjectId, expected: in.ExpectedRevision, threads: proto.CloneOf(in.NewThreads)}, nil
+}
+
 func (c *SettingsChange) Apply(s *Ledger) bool {
 	if c.expected != s.Revision(c.project) {
 		return false
 	}
 	policy := s.Policies[c.project]
 	policy.Revision++
-	if c.limits == nil {
-		policy.Manual = c.manual
-	} else {
+	switch {
+	case c.threads != nil:
+		policy.NewThreads = nil
+		if c.threads.Model != "" {
+			policy.NewThreads = c.threads
+		}
+	case c.limits != nil:
 		policy.Limits = c.limits
+	default:
+		policy.Manual = c.manual
 	}
 	s.Policies[c.project] = policy
 	return true
@@ -159,6 +195,7 @@ func (s *Ledger) Settings(project, parent string, inherited Limits) *clefpb.Coor
 		ProjectId: project, Revision: s.Revision(project), Overrides: proto.CloneOf(policy.Limits),
 		Inherited: inherited.Message(), Effective: inherited.With(policy.Limits).Message(),
 		InheritedManual: new(s.inheritedManual(project)),
+		NewThreads:      proto.CloneOf(policy.NewThreads),
 		Ceiling:         Ceiling().Message(), Active: Count(s.ActiveCount(project)),
 		WavesUsed: Count(s.Depths[parent]),
 	}

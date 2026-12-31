@@ -68,6 +68,7 @@ func TestProjectKnowledgeRPCsAndChildThreadRoleIsolation(t *testing.T) {
 
 	client := newUnixCoordClient(coordCfg.SocketPath)
 	t.Cleanup(client.CloseIdleConnections)
+	checkProjectInputs(t, gw, clientPipe, client, coordCfg, &child)
 
 	toolsReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://unix/tools", nil)
 	if err != nil {
@@ -169,7 +170,7 @@ func TestProjectKnowledgeRPCsAndChildThreadRoleIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("prepareCoordinatorForRun main failed: %v", err)
 	}
-	if !strings.Contains(nextMainCfg.SystemPrompt, "[Project Memory]") || !strings.Contains(nextMainCfg.SystemPrompt, "reports/architecture.md") {
+	if !strings.Contains(nextMainCfg.SystemPrompt, "[Project Memory]") || !strings.Contains(nextMainCfg.SystemPrompt, "reports/architecture.md") || !strings.Contains(nextMainCfg.SystemPrompt, "research/brief.md") {
 		t.Fatalf("expected project knowledge prompt injection on subsequent run, got %q", nextMainCfg.SystemPrompt)
 	}
 
@@ -304,5 +305,59 @@ func TestCoordinatorTokenSessionBindingAndFailClosedScope(t *testing.T) {
 
 	if err := gw.authorizeCoordinatorSessionScope(proj.GetId(), "", "project_dispatch_thread"); err == nil {
 		t.Fatal("expected empty session_id to fail closed")
+	}
+}
+
+func checkProjectInputs(t *testing.T, g *Gateway, conn net.Conn, client *http.Client, cfg coordRunConfig, child *clefpb.Session) {
+	t.Helper()
+	const op = clefpb.ClefOp_CLEF_OP_PROJECT_INPUTS
+	peer := PeerContext{Transport: "iroh-p2p", DevicePubKeyHex: strings.Repeat("a", 64)}
+	if _, _, _, allowed := AuthorizeOp(peer, op); allowed {
+		t.Fatal("a paired peer could replace local project inputs")
+	}
+	call := func(key string, req *clefpb.ProjectInputsRequest) *clefpb.ProjectInputsResponse {
+		req.ProjectId = child.ProjectId
+		var out clefpb.ProjectInputsResponse
+		callGatewayTestRPC(t, conn, key, op, req, &out)
+		if out.ProjectId != child.ProjectId {
+			t.Fatal("input response changed project")
+		}
+		return &out
+	}
+	const path = "research/brief.md"
+	put := func(key, content, expected string) *clefpb.ProjectInput {
+		plan := call(key+"-prepare", &clefpb.ProjectInputsRequest{
+			Action: clefpb.ProjectInputsRequest_ACTION_PREPARE,
+			Files:  []*clefpb.ProjectInput{{Path: path, Size: int64(len(content)), Revision: expected}},
+		})
+		call(key+"-append", &clefpb.ProjectInputsRequest{
+			Action: clefpb.ProjectInputsRequest_ACTION_APPEND, Batch: plan.Batch, Content: []byte(content),
+		})
+		published := call(key+"-publish", &clefpb.ProjectInputsRequest{Action: clefpb.ProjectInputsRequest_ACTION_PUBLISH, Batch: plan.Batch})
+		if len(published.Files) != 1 || published.Files[0].Revision == "" {
+			t.Fatalf("unexpected manifest: %v", published.Files)
+		}
+		return published.Files[0]
+	}
+	item := put("initial", "First brief", "")
+	page := call("preview", &clefpb.ProjectInputsRequest{Action: clefpb.ProjectInputsRequest_ACTION_READ, Files: []*clefpb.ProjectInput{item}})
+	if page.Preview != "First brief" {
+		t.Fatalf("reading project copy: %s", page.Preview)
+	}
+	body := map[string]any{"scope": "inputs", "path": path, "revision": item.Revision}
+	reply := postCoordinatorTool(t, client, cfg.SocketPath, cfg.Token, child.ProjectId, child.Id, "project_artifact_read", body)
+	if reply["content"] != page.Preview {
+		t.Fatalf("worker did not see the same revision: %+v", reply)
+	}
+	put("replace", "Updated brief", item.Revision)
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.coordProjectFiles(child.ProjectId, "project_artifact_read", raw); err == nil {
+		t.Fatal("old revision returned new content")
+	}
+	if _, err := g.coordWriteProjectArtifact(child.ProjectId, child.Id, raw); err == nil {
+		t.Fatal("worker overwrote input")
 	}
 }

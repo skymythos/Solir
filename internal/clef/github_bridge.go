@@ -3,63 +3,56 @@ package clef
 import (
 	"context"
 	"fmt"
-	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	ghplugin "github.com/SkyMythos-ai/skybot/internal/plugins/github"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
-const pullRequestMerged = "MERGED"
-
-const prMergeSyncCooldown = 10 * time.Second
-
-type githubMergedSyncLimiter struct {
-	mu       sync.Mutex
-	lastSync map[string]time.Time
+func (g *Gateway) updateSessionBoundPRs(sessionID string, urls []string) {
+	g.changeSessionPRs(strings.TrimSpace(sessionID), func(s *clefpb.Session) bool {
+		return projection.BindPullRequests(s, urls)
+	})
 }
 
-func (l *githubMergedSyncLimiter) allow(projectDir string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.lastSync == nil {
-		l.lastSync = make(map[string]time.Time)
+func (g *Gateway) observeThreadPR(sid string) ghplugin.ThreadObserver {
+	bound := g.sessionSnapshot(sid)
+	run := bound.GetLatestRun().GetRunId()
+	if bound.GetParentSessionId() == "" || bound.GetProjectId() == "" || bound.GetArchived() || run == "" {
+		return nil
 	}
-	now := time.Now()
-	if prev, ok := l.lastSync[projectDir]; ok && now.Sub(prev) < prMergeSyncCooldown {
-		return false
+	return func(url string, status ghplugin.PRStatus) {
+		if g.runSnapshot(sid).GetRunId() != run {
+			return
+		}
+		eligible := status.RepairOpen() && g.completedWriter(bound)
+		g.changeSessionPRs(sid, func(s *clefpb.Session) bool {
+			return projection.ObservePullRequest(s, bound, &clefpb.ThreadPullRequest{
+				Url: url, RunId: run, HeadSha: status.HeadSHA, Phase: status.ThreadPhase(), RepairOpen: new(eligible),
+			})
+		})
 	}
-	l.lastSync[projectDir] = now
-	return true
 }
 
-func (g *Gateway) updateSessionBoundPRs(sessionID string, prURLs []string) {
-	sid := strings.TrimSpace(sessionID)
-	if sid == "" {
-		return
-	}
+func (g *Gateway) changeSessionPRs(sid string, change func(*clefpb.Session) bool) {
 	g.stateMu.Lock()
-	orig, ok := g.sessionsMeta[sid]
-	var updated *clefpb.Session
-	if ok {
-		updated = proto.Clone(orig).(*clefpb.Session)
-		updated.BoundPrUrls = append([]string(nil), prURLs...)
-		updated.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-		g.sessionsMeta[sid] = updated
-	}
-	g.stateMu.Unlock()
-	if !ok {
+	s := proto.CloneOf(g.sessionsMeta[sid])
+	if s == nil || !change(s) {
+		g.stateMu.Unlock()
 		return
 	}
+	g.sessionsMeta[sid] = s
+	g.stateMu.Unlock()
 	g.savePersistedState()
-	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, updated)
+	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, g.sessionSnapshot(sid))
 }
 
 func (g *Gateway) handleGitHubPRWatchEvent(ev ghplugin.PRWatchEvent) error {
@@ -67,32 +60,17 @@ func (g *Gateway) handleGitHubPRWatchEvent(ev ghplugin.PRWatchEvent) error {
 	if sid == "" || ev.NoticeID == "" || g.sessionSnapshot(sid) == nil {
 		return fmt.Errorf("missing PR observation identity or destination")
 	}
-	state := ev.CurrentStatus.State
-	if ev.CurrentStatus.Merged {
-		state = pullRequestMerged
-	}
-	text := fmt.Sprintf(
-		"PR Watch [%s]: %s/%s#%d (%s) state=%s mergeable=%s review=%s remote-head=%s remote-checks=%s",
-		ev.Mode,
-		ev.Ref.Owner,
-		ev.Ref.Repo,
-		ev.Ref.Number,
-		ev.Ref.URL,
-		state,
-		ev.CurrentStatus.Mergeable,
-		ev.CurrentStatus.ReviewDecision, ev.CurrentStatus.HeadSHA, ev.CurrentStatus.ChecksState,
-	)
-	return g.recordNotice(orchestration.Notice{Session: sid, ID: ev.NoticeID, Plugin: ghplugin.PluginID, Tool: ghplugin.PluginID, Text: text})
+	return g.recordNotice(orchestration.Notice{Session: sid, ID: ev.NoticeID, Plugin: ghplugin.PluginID, Tool: ghplugin.PluginID, Text: ev.Message()})
 }
 
-func (g *Gateway) handleGitHubPRMerged(limiter *githubMergedSyncLimiter, sessionID string, ref ghplugin.PRRef, baseBranch string) {
+func (g *Gateway) handleGitHubPRMerged(limiter *ghplugin.MergeSyncLimiter, sessionID string, ref ghplugin.PRRef, baseBranch string) {
 	sid := strings.TrimSpace(sessionID)
 	branch := strings.TrimSpace(baseBranch)
 	if sid == "" || !isSafeGitBranchName(branch) {
 		return
 	}
 	repoDir := g.sessionRepoDir(sid)
-	if repoDir == "" || !limiter.allow(repoDir) {
+	if repoDir == "" || !limiter.Allow(repoDir) {
 		return
 	}
 	ctx, cancel := mergedPullSyncBudget.bind(context.Background())

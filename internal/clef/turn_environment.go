@@ -1,16 +1,14 @@
 package clef
 
 import (
-	"fmt"
 	"log/slog"
 	"maps"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/SkyMythos-ai/skybot/internal/clef/a2ui"
-	"github.com/SkyMythos-ai/skybot/internal/connector"
+	"github.com/SkyMythos-ai/skybot/internal/clef/credentials"
 	"github.com/SkyMythos-ai/skybot/internal/isolation"
 	"github.com/SkyMythos-ai/skybot/internal/localenv"
 	"github.com/SkyMythos-ai/skybot/internal/sandbox"
@@ -18,18 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const (
-	initialMountedEnvCapacity = 2
-	relayURLFields            = 2
-	relayHeaderFields         = 3
-)
-
-func isNonEnvSecretKey(k string) bool {
-	return strings.HasPrefix(k, MaasSecretKeyPrefix) ||
-		strings.HasPrefix(k, RelaySecretKeyPrefix) ||
-		strings.HasPrefix(k, RelayTargetURLKeyPrefix) ||
-		strings.HasPrefix(k, connector.SecretKeyPrefix)
-}
+const initialMountedEnvCapacity = 2
 
 func (g *Gateway) resolveMountedRunContext(
 	rawSkills, rawMCPs []string,
@@ -169,12 +156,7 @@ func buildToolEnvOverlay(
 			envOverlay["CUA_DRIVER_HOST_BUNDLE_ID"] = ep.HostBundleID
 		}
 	}
-	for k, v := range secrets {
-		if isNonEnvSecretKey(k) {
-			continue
-		}
-		envOverlay[k] = v
-	}
+	credentials.AddEnvironment(envOverlay, secrets)
 	maps.Copy(envOverlay, mountedEnv)
 	return envOverlay
 }
@@ -190,142 +172,16 @@ func (g *Gateway) revokeSessionRelayGrants(sid string) {
 	}
 }
 
-func parseRelayConfiguredSecret(key string, secrets map[string]string) (alias, targetURL, headerName string, ok bool) {
-	if !strings.HasPrefix(key, RelaySecretKeyPrefix) {
-		return "", "", "", false
-	}
-	raw := strings.TrimSpace(strings.TrimPrefix(key, RelaySecretKeyPrefix))
-	if raw == "" {
-		return "", "", "", false
-	}
-	parts := strings.Split(raw, "|")
-	alias = strings.TrimSpace(parts[0])
-	if alias == "" {
-		return "", "", "", false
-	}
-	if len(parts) >= relayURLFields {
-		targetURL = strings.TrimSpace(parts[1])
-	}
-	if len(parts) >= relayHeaderFields {
-		headerName = strings.TrimSpace(parts[2])
-	}
-	if targetURL == "" {
-		targetURL = strings.TrimSpace(secrets[RelayTargetURLKeyPrefix+alias])
-	}
-	if targetURL == "" {
-		return "", "", "", false
-	}
-	return alias, targetURL, headerName, true
-}
-
-func sanitizeRelayEnvAlias(alias string) string {
-	var b strings.Builder
-	for _, r := range strings.ToUpper(strings.TrimSpace(alias)) {
-		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
-			b.WriteRune(r)
-			continue
-		}
-		b.WriteByte('_')
-	}
-	return strings.Trim(b.String(), "_")
-}
-
 func (g *Gateway) attachToolRelayEnv(sessionID string, envOverlay map[string]string) {
-	if g.relay == nil || envOverlay == nil || strings.TrimSpace(sessionID) == "" {
-		return
-	}
-	secrets := g.RuntimeSecrets()
-	keys := make([]string, 0, len(secrets))
-	for k := range secrets {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-
-	issued := false
-	for _, k := range keys {
-		alias, targetURL, headerName, ok := parseRelayConfiguredSecret(k, secrets)
-		if !ok {
-			continue
-		}
-		lease, err := g.relay.IssueGrant(sandbox.RelayGrantSpec{
-			SessionID:         sessionID,
-			TargetBaseURL:     targetURL,
-			SecretHeaderName:  headerName,
-			SecretValuePrefix: "Bearer ",
-			SecretKeyRef:      k,
-		})
-		if err != nil {
-			slog.Debug("tool relay grant skipped", "sessionId", sessionID, "secretRef", k, "err", err)
-			continue
-		}
-		if envAlias := sanitizeRelayEnvAlias(alias); envAlias != "" {
-			envOverlay["SOLIR_TOOL_RELAY_GRANT_"+envAlias] = lease.GrantID
-			envOverlay["SOLIR_TOOL_RELAY_LEASE_"+envAlias] = lease.LeaseSecret
-		}
-		issued = true
-	}
-	if issued {
+	if g.secrets.AttachRelay(g.relay, sessionID, envOverlay) {
 		g.refreshScrubberSecrets()
 	}
-	if issued || g.relay.HasSessionGrants(sessionID) {
-		envOverlay["SOLIR_TOOL_RELAY_URL"] = g.relay.Endpoint()
-	}
-}
-
-func applyMaasRunBinding(spec isolation.MaaSBindingSpec, env map[string]string, args *[]string) ([]string, error) {
-	if spec.Mode == "maas" && spec.RootURL == "" {
-		return nil, fmt.Errorf("provider %s is unavailable, check Settings > Models", spec.ProviderID)
-	}
-	if spec.Mode == "maas" && strings.TrimSpace(spec.APIKey) == "" {
-		return nil, fmt.Errorf("missing API key for %s, configure the provider in Settings > Models", spec.ProviderID)
-	}
-	binding, err := isolation.PrepareCLIMaaSBinding(spec)
-	if err != nil || binding == nil {
-		return nil, err
-	}
-	for _, k := range binding.EnvUnset {
-		delete(env, k)
-	}
-	maps.Copy(env, binding.EnvOverlay)
-	*args = append(append([]string(nil), binding.CLIArgs...), *args...)
-	return binding.EnvUnset, nil
 }
 
 func (g *Gateway) buildMaasBindingSpec(sandboxRoot, cliID, selectedModel string) isolation.MaaSBindingSpec {
 	g.stateMu.RLock()
 	defer g.stateMu.RUnlock()
-	cfg := g.maasRouting[cliID]
-	if cfg.Mode != "maas" {
-		return isolation.MaaSBindingSpec{CLI: cliID, Mode: "native"}
-	}
-	prov := g.maasProviders[cfg.ProviderID]
-	if prov == nil || !prov.Enabled {
-		if cliID == "dsh" {
-			return isolation.MaaSBindingSpec{CLI: cliID, Mode: "maas", ProviderID: cfg.ProviderID}
-		}
-		return isolation.MaaSBindingSpec{CLI: cliID, Mode: "native"}
-	}
-	available := prov.Models
-	modelID := fallbackStr(selectedModel, cfg.DefaultModel)
-	if cliID == "dsh" {
-		available, modelID = dshRoutedModels(prov, cfg.DefaultModel)
-		if selectedModel != "" && !strings.EqualFold(selectedModel, "auto") {
-			modelID = selectedModel
-		}
-	}
-	models := make([]isolation.MaaSModelSpec, 0, len(available))
-	for _, m := range available {
-		models = append(models, isolation.MaaSModelSpec{
-			ID: m.ID, ContextWindow: m.ContextWindow, MaxOutputTokens: m.MaxOutputTokens,
-			Reasoning: m.Reasoning, Vision: m.Vision,
-		})
-	}
-	return isolation.MaaSBindingSpec{
-		SandboxRoot: sandboxRoot, CLI: cliID, Mode: "maas",
-		ProviderID: prov.ID, ProviderName: prov.Name,
-		RootURL: prov.RootURL, V1URL: prov.V1URL, APIKey: g.resolveMaasAPIKey(prov.ID),
-		SelectedModel: modelID, Models: models,
-	}
+	return g.maasRouting.Binding(g.maasProviders, sandboxRoot, cliID, selectedModel, g.resolveMaasAPIKey)
 }
 
 func (g *Gateway) resolveToolBinary(toolID string) string {

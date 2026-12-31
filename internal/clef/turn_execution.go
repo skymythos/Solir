@@ -102,6 +102,9 @@ func (g *Gateway) performAuthorizedTurn(ctx context.Context, conn *peerConn, run
 		defer unlock()
 		defer g.finishTurnSnapshot(sessionID, runID)
 	}
+	if err := g.checkTurnRepair(ctx, sessionID); err != nil {
+		return parsedCLIOutput{}, err
+	}
 	if err := g.markAuthorizedDispatch(ctx, sessionID, runID); err != nil {
 		return parsedCLIOutput{}, err
 	}
@@ -115,7 +118,7 @@ func (g *Gateway) performAuthorizedTurn(ctx context.Context, conn *peerConn, run
 	}
 	g.refreshTurnGitCheckpoint(ctx, sessionID, runID, prompt, sendReq.WorkspaceMode)
 	goal := turnGoal(ctx)
-	out, streamed, err := g.dispatchAgentTurnBackend(ctx, conn, runID, blockID, goal.modelRequest(sendReq))
+	out, streamed, err := g.dispatchWithDecisions(ctx, conn, runID, blockID, goal.modelRequest(sendReq))
 	if ctx.Err() != nil {
 		return parsedCLIOutput{Usage: out.Usage}, ctx.Err()
 	}

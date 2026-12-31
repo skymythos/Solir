@@ -102,6 +102,9 @@ func (g *Gateway) processClaimedWake(w orchestration.Wake) error {
 		if err := g.guardWake(w); err != nil {
 			return err
 		}
+		if strings.HasPrefix(w.ParentRunID, repairRunPrefix) {
+			return nil
+		}
 		current := g.sessionSnapshot(parent)
 		v, err := g.waveVerification(current, w)
 		if err != nil {

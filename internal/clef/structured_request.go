@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/models"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/isolation"
@@ -58,9 +59,9 @@ func (g *Gateway) prepareTurnRequest(
 	profileID := g.resolveSessionSandboxProfileID(sessionID, snap)
 	layout = layout.ForTool(toolID)
 	extraArgs := append([]string(nil), prep.CLIArgs...)
-	envOverlay := g.turnEnvironment(sendReq, prep.EnvOverlay, ep, mountedEnv, coordCfg)
+	envOverlay := g.turnEnvironment(ctx, sendReq, prep.EnvOverlay, ep, mountedEnv, coordCfg)
 	binding := g.turnBinding(layout, profileID, prep.RunDir, sendReq)
-	envUnset, err := applyMaasRunBinding(binding, envOverlay, &extraArgs)
+	envUnset, err := models.ApplyBinding(binding, envOverlay, &extraArgs)
 	if err != nil {
 		return adapters.TurnRequest{}, err
 	}
@@ -256,14 +257,21 @@ func (g *Gateway) turnDecisions(req *clefpb.SendPromptRequest, session *clefpb.S
 		return "", nil
 	}
 	memory, err := g.projects.ReadProjectMemory(session.GetProjectId())
-	if err != nil || memory.Content == "" {
+	if err != nil {
+		return "", err
+	}
+	artifacts, err := g.projects.ProjectArtifactContext(session.ProjectId)
+	if err != nil {
 		return "", err
 	}
 	memory.Content = g.scrubber.ScrubString(memory.Content)
-	return "[Project decisions, context only]\n" + memory.DecisionContext(), nil
+	return projection.ProjectContext(memory.DecisionContext(), g.scrubber.ScrubString(artifacts)), nil
 }
 
-func (g *Gateway) turnEnvironment(req *clefpb.SendPromptRequest, prep map[string]string, ep ComputerUseEndpoint, mounted map[string]string, coord coordRunConfig) map[string]string {
+func (g *Gateway) turnEnvironment(ctx context.Context, req *clefpb.SendPromptRequest, prep map[string]string, ep ComputerUseEndpoint, mounted map[string]string, coord coordRunConfig) map[string]string {
+	if a, ok := ctx.Value(agentRunKey{}).(agentRun); ok && a.repair != nil {
+		return buildToolEnvOverlay(prep, ComputerUseEndpoint{}, nil, nil)
+	}
 	env := buildToolEnvOverlay(prep, ep, g.RuntimeSecrets(), mounted)
 	if req.GetWorkspaceMode() == "" {
 		g.attachToolRelayEnv(req.GetSessionId(), env)

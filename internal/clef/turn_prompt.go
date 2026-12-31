@@ -4,17 +4,12 @@ import (
 	"fmt"
 	"github.com/SkyMythos-ai/skybot/internal/clef/a2ui"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 	"github.com/SkyMythos-ai/skybot/internal/tools"
 	"path/filepath"
 	"slices"
 	"strings"
-)
-
-const (
-	maxSessionHistoryMessages   = 8
-	maxSessionHistoryEntryChars = 1500
-	maxSessionHistoryTotalChars = 8000
 )
 
 func fallbackStr(v, def string) string {
@@ -42,85 +37,36 @@ func cliPrompt(toolID, prompt, systemPrompt string) string {
 	return combinePromptSections(systemPrompt, prompt)
 }
 
-func truncateHistoryEntry(raw string, maxRunes int) string {
-	trimmed := strings.TrimSpace(raw)
-	runes := []rune(trimmed)
-	if len(runes) <= maxRunes {
-		return trimmed
-	}
-	return string(runes[:maxRunes]) + "..."
-}
-
-func formatSessionHistoryEntry(blk *clefpb.StreamBlock) (string, bool) {
-	roleLabel := ""
-	switch blk.GetRole() {
-	case clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_USER:
-		roleLabel = "User"
-	case clefpb.StreamBlockRole_STREAM_BLOCK_ROLE_ASSISTANT:
-		roleLabel = "Assistant"
-	default:
-		return "", false
-	}
-	content := truncateHistoryEntry(blk.GetContent(), maxSessionHistoryEntryChars)
-	if content == "" {
-		return "", false
-	}
-	return fmt.Sprintf("%s:\n%s", roleLabel, content), true
-}
-
-func trimHistoryEntriesToBudget(entries []string) []string {
-	if len(entries) == 0 {
-		return entries
-	}
-	total, start := 0, len(entries)
-	for i, entry := range slices.Backward(entries) {
-		if len(entries)-i > maxSessionHistoryMessages || total > 0 && total+len(entry) > maxSessionHistoryTotalChars {
-			break
-		}
-		total += len(entry)
-		start = i
-	}
-	return entries[start:]
-}
-
-func includeParentContext(history sessionlog.ThreadHistory, toolID string) bool {
-	origin := history.Origin
-	return origin != nil && origin.Tool == toolID && origin.Context != "" && history.Reviewed == "" && origin.Receiver == history.Latest.Receiver
-}
-
 func (g *Gateway) buildRecentSessionHistoryContext(sessionID, currentRunID, toolID string) string {
 	sid := strings.TrimSpace(sessionID)
 	if sid == "" || g.cfg.Sessions == nil {
 		return ""
 	}
 	history := g.cfg.Sessions.History(sid)
-	events := history.Tail
-	currentBlockID := "blk-u-" + currentRunID
-	entries := make([]string, 0, len(events))
+	var parent, reviewed string
+	if origin := history.Origin; origin != nil && origin.Tool == toolID && history.Reviewed == "" && origin.Receiver == history.Latest.Receiver {
+		parent = origin.Context
+	}
+	if history.Latest.Tool == toolID {
+		reviewed = history.Reviewed
+	}
+	return projection.RecentContext(turnHistory(history.Tail, "blk-u-"+currentRunID, toolID), parent, reviewed)
+}
+
+func turnHistory(events []sessionlog.EventEnvelope, currentBlockID, toolID string) []*clefpb.StreamBlock {
+	blocks := make([]*clefpb.StreamBlock, 0, len(events))
 	for _, ev := range events {
 		if ev.BlockID == currentBlockID || ev.BlockKind != sessionlog.BlockText {
 			continue
 		}
-		blk := envelopeToStreamBlock(ev, toolID)
-		if blk.GetToolId() != toolID {
-			entries = entries[:0]
+		block := envelopeToStreamBlock(ev, toolID)
+		if block.GetToolId() != toolID {
+			blocks = blocks[:0]
 			continue
 		}
-		if formatted, ok := formatSessionHistoryEntry(blk); ok {
-			entries = append(entries, formatted)
-		}
+		blocks = append(blocks, block)
 	}
-	kept := trimHistoryEntriesToBudget(entries)
-	if origin := history.Origin; includeParentContext(history, toolID) {
-		kept = append([]string{"[Parent conversation. Context only.]\n" + origin.Context}, kept...)
-	}
-	if history.Reviewed != "" && history.Latest.Tool == toolID {
-		kept = append([]string{"[Reviewed handoff. Context only.]\n" + history.Reviewed}, kept...)
-	}
-	if len(kept) == 0 {
-		return ""
-	}
-	return "[Recent Conversation History in This Session]\n" + strings.Join(kept, "\n\n")
+	return blocks
 }
 
 func dedupeNonEmptyStrings(items []string) []string {

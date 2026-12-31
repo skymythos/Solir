@@ -64,7 +64,7 @@ func SandboxSettings(snap sandbox.PersistedPolicy, userHome string) *clefpb.Sand
 		SandboxAutoAllow:       snap.SandboxAutoAllow,
 		AutoSwitchByTool:       cloneBoolMap(snap.AutoSwitchByTool),
 		FailoverOrderByTool:    failoverOrdersToPB(snap.FailoverOrderByTool),
-		DefaultCooldownSeconds: clampIntToInt32(snap.DefaultCooldownSeconds),
+		DefaultCooldownSeconds: ClampIntToInt32(snap.DefaultCooldownSeconds),
 	}
 }
 
@@ -78,7 +78,7 @@ func SandboxProfiles(snap sandbox.PersistedPolicy) *clefpb.SandboxProfileListRes
 		Profiles:               sandboxProfilesToPB(snap, layout),
 		AutoSwitchByTool:       cloneBoolMap(snap.AutoSwitchByTool),
 		FailoverOrderByTool:    failoverOrdersToPB(snap.FailoverOrderByTool),
-		DefaultCooldownSeconds: clampIntToInt32(snap.DefaultCooldownSeconds),
+		DefaultCooldownSeconds: ClampIntToInt32(snap.DefaultCooldownSeconds),
 	}
 }
 
@@ -112,7 +112,7 @@ func buildSandboxProfilePB(p sandbox.ProfileMeta, layout *sandbox.SandboxLayout,
 		Id:                 p.ID,
 		Name:               p.Name,
 		HomePath:           homePath,
-		Priority:           clampIntToInt32(p.Priority),
+		Priority:           ClampIntToInt32(p.Priority),
 		EmailHint:          p.EmailHint,
 		CooldownUntilUnix:  p.CooldownUntilUnix,
 		CooldownReason:     p.CooldownReason,
@@ -142,7 +142,7 @@ func cloneBoolMap(src map[string]bool) map[string]bool {
 	return out
 }
 
-func clampIntToInt32(v int) int32 {
+func ClampIntToInt32(v int) int32 {
 	if v > math.MaxInt32 {
 		return math.MaxInt32
 	}

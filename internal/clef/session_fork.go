@@ -193,7 +193,7 @@ func parentExcerpt(events []sessionlog.EventEnvelope, origin sessionlog.Origin) 
 		if src := ev.BranchSource(); src != nil && src.Receiver != "" && src.Receiver != origin.Receiver {
 			break
 		}
-		if line, ok := formatSessionHistoryEntry(blk); ok {
+		if line, ok := projection.HistoryEntry(blk); ok {
 			part := handoffExcerpt(line, left)
 			parts = append(parts, part)
 			left -= len(part) + 2

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
-	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 )
 
 func TestProjectCreateWithoutRepository(t *testing.T) {
@@ -28,7 +28,7 @@ func TestProjectCreateWithoutRepository(t *testing.T) {
 		t.Fatal("expected a new private directory under the application home")
 	}
 	snapshot, err := g.projects.ReadProjectMemory(project.Id)
-	if err != nil || snapshot.Content != goal || g.sessionSnapshot(project.MainSessionId).GetProjectId() != project.Id {
+	if err != nil || snapshot.DecisionContext() != "[Project goal]\n"+goal || g.sessionSnapshot(project.MainSessionId).GetProjectId() != project.Id {
 		t.Fatal("missing project context or main conversation")
 	}
 	if _, err := invokeDirectOp(t, g, clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{Dir: project.Dir, InitialGoal: "replace"}); err == nil {
@@ -48,13 +48,13 @@ func TestProjectCreateOptionsRejectAmbiguity(t *testing.T) {
 		{ManagedWorkspace: true, Name: "a", InspectOnly: true},
 		{ManagedWorkspace: true, Name: "a", ExecutionEnv: clefpb.ExecutionEnvironment_EXECUTION_ENVIRONMENT_SSH},
 		{ManagedWorkspace: true, Name: "a", SshHostId: "remote"},
-		{Name: "a", InitialGoal: strings.Repeat("a", projection.MaxProjectGoal+1)},
+		{Name: "a", InitialGoal: strings.Repeat("a", orchestration.MaxProjectGoal+1)},
 	} {
-		if projection.ParseProjectOptions(req, true) == nil {
+		if orchestration.ParseProjectOptions(req, true) == nil {
 			t.Fatal("accepted ambiguous project creation")
 		}
 	}
-	if projection.ParseProjectOptions(&clefpb.CreateProjectRequest{Name: "a", ManagedWorkspace: true}, false) == nil {
+	if orchestration.ParseProjectOptions(&clefpb.CreateProjectRequest{Name: "a", ManagedWorkspace: true}, false) == nil {
 		t.Fatal("paired client created a managed directory")
 	}
 }

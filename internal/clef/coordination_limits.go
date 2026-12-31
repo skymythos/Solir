@@ -6,22 +6,25 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 	"google.golang.org/protobuf/proto"
 )
 
 func (g *Gateway) restoreCoordinationPolicies(policies map[string]orchestration.Override) error {
 	for project, policy := range policies {
-		if policy.Revision == 0 || (project != "" && !isSingleSafeSegment(project)) {
+		if project != "" && !isSingleSafeSegment(project) {
 			return errors.New("invalid coordination policy scope")
 		}
-		if policy.Limits != nil {
-			if err := orchestration.ValidateOverrides(policy.Limits); err != nil {
-				return err
-			}
+		if err := policy.Validate(project, validThreadPreference); err != nil {
+			return err
 		}
 		g.ledger.Policies[project] = policy
 	}
 	return nil
+}
+
+func validThreadPreference(p *clefpb.ThreadPreference) bool {
+	return adapters.SupportsRunPermission(p.ToolId) && p.Model != "" && validSelection(p.Model) && validSelection(p.Effort)
 }
 
 func (g *Gateway) inheritedLimits(s *orchestration.Ledger, project string) orchestration.Limits {
@@ -60,6 +63,10 @@ func (g *Gateway) coordinationProject(id string) (string, error) {
 	return p.GetMainSessionId(), nil
 }
 
+func (g *Gateway) allowThreadPreference(p *clefpb.ThreadPreference) bool {
+	return validThreadPreference(p) && g.scrubber.ScrubString(p.Model) == p.Model && g.scrubber.ScrubString(p.Effort) == p.Effort
+}
+
 func (g *Gateway) opCoordinationSettings(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	if err := requireLocalIPCPeer(conn, "coordination settings require a local connection"); err != nil {
 		return nil, err
@@ -72,7 +79,7 @@ func (g *Gateway) opCoordinationSettings(ctx context.Context, conn *peerConn, re
 	if err != nil {
 		return nil, err
 	}
-	change, err := orchestration.ParseSettingsChange(&in)
+	change, err := orchestration.ParseSettingsChange(&in, g.allowThreadPreference)
 	if err != nil {
 		return nil, err
 	}

@@ -9,6 +9,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 )
@@ -338,7 +339,7 @@ func (g *Gateway) opGitHubPRStatus(ctx context.Context, _ *peerConn, req *clefpb
 	if err != nil {
 		return nil, err
 	}
-	return gitHubPRStatusToPB(st), nil
+	return orchestration.PRStatus(st), nil
 }
 
 func (g *Gateway) opGitHubPRCreate(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
@@ -357,7 +358,7 @@ func (g *Gateway) opGitHubPRCreate(ctx context.Context, conn *peerConn, req *cle
 	if err != nil {
 		return nil, err
 	}
-	return gitHubPRStatusToPB(st), nil
+	return orchestration.PRStatus(st), nil
 }
 
 func (g *Gateway) snapshotProjectDirs() map[string]string {
@@ -410,32 +411,5 @@ func gitStatusToPB(st projects.GitStatusResult) *clefpb.GitStatusResponse {
 		HeadSha:    st.HeadSHA,
 		Files:      files,
 		StashCount: clampInt32(st.StashCount),
-	}
-}
-
-func gitHubPRStatusToPB(st projects.GitHubPRStatus) *clefpb.GitHubPullRequestStatusResponse {
-	checks := make([]*clefpb.GitHubCheckRun, 0, len(st.Checks))
-	for _, c := range st.Checks {
-		checks = append(checks, &clefpb.GitHubCheckRun{
-			Name:       c.Name,
-			Status:     c.Status,
-			Conclusion: c.Conclusion,
-			DetailsUrl: c.DetailsURL,
-		})
-	}
-	return &clefpb.GitHubPullRequestStatusResponse{
-		GhAvailable:    st.GHAvailable,
-		HasPr:          st.HasPR,
-		Number:         clampInt32(st.Number),
-		Title:          st.Title,
-		State:          st.State,
-		Url:            st.URL,
-		HeadBranch:     st.HeadBranch,
-		BaseBranch:     st.BaseBranch,
-		Mergeable:      st.Mergeable,
-		ReviewDecision: st.ReviewDecision,
-		IsDraft:        st.IsDraft,
-		Checks:         checks,
-		Detail:         st.Detail,
 	}
 }

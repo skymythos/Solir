@@ -156,11 +156,25 @@ func (b *structuredStreamBridge) approvalValid(prompt adapters.ApprovalPrompt) b
 	if !b.runPermissionValid() {
 		return false
 	}
+	a, _ := b.ctx.Value(agentRunKey{}).(agentRun)
+	if a.repair != nil {
+		return b.validRepairFile(a.repair, prompt)
+	}
 	mode, _ := b.gw.turnModes.Load(b.sessionID)
 	if prompt.CoordinatorProject != "" && (!b.readOnly || mode == "workspace") {
 		return b.delegatedDispatch(prompt)
 	}
 	return true
+}
+
+func (b *structuredStreamBridge) validRepairFile(p *repairLaunch, prompt adapters.ApprovalPrompt) bool {
+	if prompt.VerifiedPath == "" || prompt.VerifiedCommand || prompt.CoordinatorProject != "" {
+		return false
+	}
+	if b.sessionID != p.grant.bound.SessionId || b.workDir != p.grant.dir || b.gw.currentRepair(p, false) != nil {
+		return false
+	}
+	return b.assessApproval(prompt).Allows(prompt.ActionKind(), prompt.Target)
 }
 
 func (b *structuredStreamBridge) resolveRuntimeApproval(prompt adapters.ApprovalPrompt) string {

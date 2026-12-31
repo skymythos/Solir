@@ -30,7 +30,7 @@ func TestApprovedChildChangedReceiver(t *testing.T) {
 	}
 	req := &clefpb.SendPromptRequest{SessionId: child.Id, ToolId: "codex", WorkspaceMode: "read", Prompt: "Inspect current changes"}
 	dispatch := orchestration.Assignment{Approved: true, ThreadID: child.Id, CLI: "codex"}
-	err = g.recordChildDispatch(child, env.mainID, "next", dispatch, req)
+	err = g.recordChildDispatch(t.Context(), child, env.mainID, "next", dispatch, req)
 	if err == nil || err.Error() != requiredHandoff().Error() {
 		t.Fatalf("changed destination accepted: %v", err)
 	}

@@ -56,6 +56,10 @@ func (g *Gateway) resolveDispatchTarget(
 	parsed orchestration.Assignment,
 ) (cli, model, effort string, proj *clefpb.Project, err error) {
 	parentCLI, parentModel, parentEffort, proj := g.resolveParentDispatchContext(projectID, parentSessionID)
+	g.asyncMu.Lock()
+	preference := g.ledger.Policies[projectID].NewThreads
+	g.asyncMu.Unlock()
+	parentCLI, parentModel, parentEffort = parsed.NewThreadBase(preference, parentCLI, parentModel, parentEffort)
 	cli, model, effort, err = g.assignmentTarget(parsed, parentCLI, parentModel, parentEffort)
 	return cli, model, effort, proj, err
 }
@@ -103,7 +107,7 @@ func (g *Gateway) validateReuseThreadEligibility(parentSessionID string, child *
 	if g.isProjectMainChatSession(child) {
 		return errors.New("cannot dispatch follow-up into project main coordinator session")
 	}
-	if g.turnInProgress(child.GetId()) || g.sessionStatus(child.GetId()) == "running" {
+	if child.GetPendingApproval() || g.threadBusy(child.GetId()) {
 		return errors.New("thread already running")
 	}
 	if child.GetArchived() {
@@ -112,8 +116,15 @@ func (g *Gateway) validateReuseThreadEligibility(parentSessionID string, child *
 	if g.dispatchRun(parentSessionID) != "" && child.GetParentSessionId() != parentSessionID {
 		return errors.New("dispatch requires a child of this coordinator")
 	}
+	return g.validateFollowupWorkspace(parentSessionID, child, parsed)
+}
+
+func (g *Gateway) validateFollowupWorkspace(parentSessionID string, child *clefpb.Session, parsed orchestration.Assignment) error {
 	if g.activeWorkspaceCoordinator(g.sessionSnapshot(parentSessionID)) || child.WorkspaceId != "" {
-		return g.checkWorkspaceAssignment(parentSessionID, child.Id)
+		if parsed.ParentRunID == "" || parsed.ParentRunID != g.dispatchRun(parentSessionID) || !g.visibleCoordinatorChild(child, parentSessionID) {
+			return errors.New("workspace assignment changed")
+		}
+		return nil
 	}
 	if parsed.UseWorktree && child.GetWorktreeMode() != "worktree" {
 		return fmt.Errorf("cannot run code-mutating worktree task in read-only thread %q; omit thread_id with use_worktree=true to start an isolated worktree thread", child.GetId())

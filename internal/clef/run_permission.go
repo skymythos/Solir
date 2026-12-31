@@ -13,6 +13,7 @@ import (
 
 type agentRunKey struct{}
 type agentRun struct {
+	repair                     *repairLaunch
 	mode                       string
 	peer                       *peerConn
 	root, run, project, target string

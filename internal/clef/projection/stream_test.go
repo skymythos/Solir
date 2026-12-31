@@ -129,3 +129,21 @@ func TestProjectionAgentProgress(t *testing.T) {
 		t.Fatal("projection mutated a source activity")
 	}
 }
+
+func TestWorkerOriginsSurviveFollowUpsOnlyForTheSameProjectConversation(t *testing.T) {
+	now := time.Unix(100, 0)
+	first := &clefpb.SubagentActivity{Id: "thread", ChildSessionId: "thread", ParentSessionId: "main", RunId: "a", RequestRunIds: []string{"first"}}
+	next := proto.CloneOf(first)
+	next.RunId, next.RequestRunIds = "b", []string{"follow-up"}
+	started := MergeSubagent(first, next, now)
+	replay := MergeSubagent(started, next, now)
+	next.RequestRunIds = nil
+	completed := MergeSubagent(replay, next, now)
+	if !slices.Equal(completed.RequestRunIds, []string{"first", "follow-up"}) || len(first.RequestRunIds) != 1 {
+		t.Fatalf("unexpected worker origins %v", completed.RequestRunIds)
+	}
+	next.ParentSessionId = "other"
+	if len(MergeSubagent(completed, next, now).RequestRunIds) != 0 {
+		t.Fatal("worker origins leaked across conversations")
+	}
+}

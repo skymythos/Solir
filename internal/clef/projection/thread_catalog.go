@@ -47,8 +47,13 @@ func AvailableThreadRuntimes(clis []*clefpb.CliRuntimeInfo, action string) strin
 
 func formatExistingThreadLine(sess *clefpb.Session, status string) string {
 	mode := "read_only"
-	if sess.GetWorktreeMode() == "worktree" {
+	switch sess.GetWorktreeMode() {
+	case "worktree":
 		mode = "worktree"
+	case "linked":
+		if sess.GetWorkspaceId() != "" {
+			mode = "shared_workspace"
+		}
 	}
 	parts := []string{
 		"thread_id=" + sess.GetId(),

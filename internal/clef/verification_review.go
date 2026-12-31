@@ -133,7 +133,7 @@ func (g *Gateway) returnToThread(ctx context.Context, v *verificationRun, id, fe
 	g.publishSystemNotice(v.parent.GetId(), "repair-start-"+run, label+" · "+child.GetTitle()+" · "+child.GetToolId(), false)
 	started := time.Now().UnixMilli()
 	permission := g.scopedPermission(v.parent.GetId(), v.wave.ParentRunID, req)
-	g.recordThreadSubagentStart(v.parent.GetId(), child, req.ToolId, prompt, started, run, permission.mode)
+	g.recordThreadSubagentStart(v.parent.GetId(), child, req.ToolId, prompt, started, run, permission.mode, "")
 	err = g.runCoordinationTask(ctx, id, func(turn context.Context) error {
 		return g.submitRepair(turn, v, child, req, expected, run, permission)
 	})

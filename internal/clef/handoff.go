@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
@@ -134,7 +135,7 @@ func historyExcerpts(h sessionlog.ThreadHistory, tool string) string {
 			continue
 		}
 		b := envelopeToStreamBlock(ev, tool)
-		entry, ok := formatSessionHistoryEntry(b)
+		entry, ok := projection.HistoryEntry(b)
 		if !ok {
 			continue
 		}

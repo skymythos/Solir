@@ -1,4 +1,4 @@
-package clef
+package models
 
 import (
 	"testing"

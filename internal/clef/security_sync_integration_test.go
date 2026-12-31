@@ -12,6 +12,7 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
+	"github.com/SkyMythos-ai/skybot/internal/clef/models"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/clef/rejoin"
 	"github.com/SkyMythos-ai/skybot/internal/maas"
@@ -134,6 +135,7 @@ func TestRemoteIrohPeerDeniedOnAllMaasOpsAndCannotEscalateProjectGrant(t *testin
 		clefpb.ClefOp_CLEF_OP_MAAS_SET_PROVIDER_ENABLED,
 		clefpb.ClefOp_CLEF_OP_MAAS_DELETE_PROVIDER,
 		clefpb.ClefOp_CLEF_OP_MAAS_SET_CLI_ROUTING,
+		clefpb.ClefOp_CLEF_OP_MAAS_SET_DECISION_POLICY,
 	}
 	for _, op := range maasOps {
 		tier, ok := rejoin.RequiredTrust(op)
@@ -305,7 +307,7 @@ func TestMaasSecretsAreRAMOnlyNeverPersistedAndEnvUnsetApplied(t *testing.T) {
 		t.Fatalf("raw maas:<id> key must not leak into child env overlay")
 	}
 	var args []string
-	envUnset, err := applyMaasRunBinding(env.gw.buildMaasBindingSpec(layout.Root, "codex", "gpt-5.4"), envOverlay, &args)
+	envUnset, err := models.ApplyBinding(env.gw.buildMaasBindingSpec(layout.Root, "codex", "gpt-5.4"), envOverlay, &args)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +329,7 @@ func TestMaasSecretsAreRAMOnlyNeverPersistedAndEnvUnsetApplied(t *testing.T) {
 	}
 
 	env.gw.ApplyHostSecrets(nil, []string{MaasSecretKey(providerID)})
-	if _, err := applyMaasRunBinding(env.gw.buildMaasBindingSpec(layout.Root, "codex", "gpt-5.4"), map[string]string{}, &args); err == nil {
+	if _, err := models.ApplyBinding(env.gw.buildMaasBindingSpec(layout.Root, "codex", "gpt-5.4"), map[string]string{}, &args); err == nil {
 		t.Fatal("MaaS must fail closed without a key")
 	}
 	ssrfRes := callPipeRPC(t, localConn, "maas-ssrf", clefpb.ClefOp_CLEF_OP_MAAS_UPSERT_PROVIDER, &clefpb.UpsertMaasProviderRequest{
@@ -665,7 +667,7 @@ func TestDSHManagedRoute(t *testing.T) {
 		var args []string
 		req := &clefpb.SendPromptRequest{ToolId: "dsh", Model: model}
 		spec := g.turnBinding(layout, "default", t.TempDir(), req)
-		_, err := applyMaasRunBinding(spec, env, &args)
+		_, err := models.ApplyBinding(spec, env, &args)
 		return env, args, err
 	}
 	env, args, err := bind("auto")
@@ -710,7 +712,10 @@ func TestDSHManagedRoute(t *testing.T) {
 func assertDSHProfileBinding(t *testing.T, env map[string]string, profile string) {
 	t.Helper()
 	turn := adapters.TurnRequest{ToolID: "dsh", Env: env}
-	account := profileBinding(&turn, profile)
+	accountFor := func() string {
+		return models.Continuation(&turn, sessionlog.ThreadHistory{}, profile, "", false).Account
+	}
+	account := accountFor()
 	native := filepath.Join(profile, ".dsh")
 	if err := os.MkdirAll(native, 0o700); err != nil {
 		t.Fatal(err)
@@ -718,11 +723,11 @@ func assertDSHProfileBinding(t *testing.T, env map[string]string, profile string
 	if err := os.WriteFile(filepath.Join(native, ".credentials.yaml"), []byte("native"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if profileBinding(&turn, profile) != account {
+	if accountFor() != account {
 		t.Error("native login invalidated a managed conversation")
 	}
 	env["SOLIR_MAAS_API_KEY"] = "rotated"
-	if profileBinding(&turn, profile) == account {
+	if accountFor() == account {
 		t.Error("managed credential change retained an earlier conversation")
 	}
 }

@@ -63,7 +63,11 @@ func (g *Gateway) configureAgentTurn(ctx context.Context, req *clefpb.SendPrompt
 	a, _ := ctx.Value(agentRunKey{}).(agentRun)
 	permission := adapters.RunPermission{Mode: a.mode, Target: a.target, Revision: a.revision}
 	scope := adapters.WorkspaceScope{Mode: req.GetWorkspaceMode(), BatchEdit: ctx.Value(batchEditKey{}) == true}
-	if scope.BatchEdit && a.parentRun != "" && a.root != req.GetSessionId() && g.runPermissionCurrent(a, req.GetSessionId()) {
+	if a.repair != nil {
+		scope.BatchEdit = true
+		turn.WorkerIsolationKey += "/local-repair"
+	}
+	if a.repair == nil && scope.BatchEdit && a.parentRun != "" && a.root != req.GetSessionId() && g.runPermissionCurrent(a, req.GetSessionId()) {
 		child := g.sessionSnapshot(req.GetSessionId())
 		if child.GetWorktreeMode() == "worktree" && child.GetProjectId() == a.project && child.GetToolId() == turn.ToolID {
 			scope.DelegatedWorktree = child.GetWorktreePath()

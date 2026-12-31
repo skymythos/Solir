@@ -2,6 +2,7 @@ package projection
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 	"time"
 
@@ -129,9 +130,22 @@ func mapSubagentStatusPB(raw string) clefpb.SubagentStatus {
 	}
 }
 
+func mergeThreadOrigins(previous, incoming []string) []string {
+	ids := slices.Clone(previous)
+	for _, id := range incoming {
+		if id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
 func MergeSubagent(prev, next *clefpb.SubagentActivity, now time.Time) *clefpb.SubagentActivity {
 	merged := proto.CloneOf(next)
 	merged.Id = strings.TrimSpace(merged.GetId())
+	if prev != nil && prev.ParentSessionId == next.ParentSessionId && prev.ChildSessionId == next.ChildSessionId && prev.Id == merged.Id {
+		merged.RequestRunIds = mergeThreadOrigins(prev.RequestRunIds, next.RequestRunIds)
+	}
 	if prev != nil && (next.RunId == "" || next.RunId == prev.RunId) {
 		preserveSubagentStrings(merged, prev)
 		preserveSubagentMetrics(merged, prev, now.UnixMilli())

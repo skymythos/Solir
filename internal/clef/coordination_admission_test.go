@@ -28,7 +28,7 @@ func registerFixtureSlot(t *testing.T, g *Gateway, project, parent, thread, wave
 	}); err != nil {
 		t.Fatal(err)
 	}
-	g.recordThreadSubagentStart(parent, &clefpb.Session{Id: thread}, "claude", "Read fixture", 1, "run-"+thread, "read")
+	g.recordThreadSubagentStart(parent, &clefpb.Session{Id: thread}, "claude", "Read fixture", 1, "run-"+thread, "read", "")
 }
 
 func (g *Gateway) fixtureDelivery(parent string, result orchestration.Summary) *clefpb.SubagentActivity {
@@ -248,7 +248,7 @@ func TestCoordinationRevocationBeforeDispatch(t *testing.T) {
 	req := &clefpb.SendPromptRequest{SessionId: child.Id, ToolId: child.ToolId, WorkspaceMode: "read", Prompt: "Inspect"}
 	peer := &peerConn{peer: PeerContext{Transport: "unix-socket"}}
 	permission := g.permissionFor(peer, req)
-	if err := g.recordChildDispatch(child, parent, run, orchestration.Assignment{}, req); err != nil {
+	if err := g.recordChildDispatch(t.Context(), child, parent, run, orchestration.Assignment{}, req); err != nil {
 		t.Fatal(err)
 	}
 	guard := func() error { return g.guardDispatch(r, run, req, permission) }

@@ -162,6 +162,13 @@ func modelAndEffort(
 	return parentModel, parentEffort
 }
 
+func (a Assignment) NewThreadBase(preference *clefpb.ThreadPreference, cli, model, effort string) (string, string, string) {
+	if preference == nil || a.ThreadID != "" || a.Approved || a.Model != "" || preference.ToolId != cmp.Or(a.CLI, cli) {
+		return cli, model, effort
+	}
+	return preference.ToolId, normalizeOptionalDispatchField(preference.Model, false), preference.Effort
+}
+
 func (a Assignment) Target(clis []*clefpb.CliRuntimeInfo, baseCLI, baseModel, baseEffort string) (string, string, string) {
 	cli := a.CLI
 	if cli == "" && a.Model != "" {

@@ -15,14 +15,14 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/automations"
 	"github.com/SkyMythos-ai/skybot/internal/bridgeindex"
 	"github.com/SkyMythos-ai/skybot/internal/bus"
+	"github.com/SkyMythos-ai/skybot/internal/clef/credentials"
+	"github.com/SkyMythos-ai/skybot/internal/clef/models"
 	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
 	"github.com/SkyMythos-ai/skybot/internal/clef/rejoin"
 	"github.com/SkyMythos-ai/skybot/internal/connector"
 	"github.com/SkyMythos-ai/skybot/internal/hooks"
-
-	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/plugins"
 	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/remote"
@@ -114,8 +114,9 @@ type Gateway struct {
 	profiles           map[string]*clefpb.AgentProfile
 	automations        map[string]*clefpb.Automation
 	approvals          map[string]*clefpb.ApprovalRecord
-	maasProviders      map[string]*maas.MaasProvider
-	maasRouting        map[string]maas.CLIRoutingConfig
+	maasProviders      models.Providers
+	maasRouting        models.Routing
+	decisions          decisionRuntime
 	legacyIMChannels   []legacyIMChannelRecord
 	streams            rejoin.Streams
 	peers              rejoin.Peers[peerConn]
@@ -185,8 +186,8 @@ func NewGateway(cfg GatewayConfig) (*Gateway, error) {
 		profiles:            defaultAgentProfiles(),
 		automations:         make(map[string]*clefpb.Automation),
 		approvals:           make(map[string]*clefpb.ApprovalRecord),
-		maasProviders:       make(map[string]*maas.MaasProvider),
-		maasRouting:         defaultMaasRouting(),
+		maasProviders:       make(models.Providers),
+		maasRouting:         models.DefaultRouting(),
 		baseCtx:             baseCtx,
 		navigation:          newNavigationHost(baseCtx, cfg),
 		baseCancel:          baseCancel,
@@ -263,6 +264,7 @@ func (g *Gateway) initRuntimeSubsystems() error {
 		return err
 	}
 	g.proxy = proxy
+	g.decisions.Executor = models.Executor{Client: models.DecisionClient(), Current: g.decisionCurrent, Key: g.secrets.Provider, BindContext: decisionContext}
 	g.pty = sandbox.NewPTYManager(sandbox.PTYManagerConfig{
 		Driver:           g.cfg.Driver,
 		Policy:           g.cfg.Policy,
@@ -330,10 +332,33 @@ func (g *Gateway) closeManagedResources() {
 	g.closeStageCSubsystems()
 }
 
+const (
+	MaasSecretKeyPrefix     = credentials.MaasSecretKeyPrefix
+	RelaySecretKeyPrefix    = credentials.RelaySecretKeyPrefix
+	RelayTargetURLKeyPrefix = credentials.RelayTargetURLKeyPrefix
+)
+
+type SecretScrubber = credentials.SecretScrubber
+type RuntimeSecretStore = credentials.RuntimeSecretStore
+
+func NewSecretScrubber() *SecretScrubber {
+	return credentials.NewSecretScrubber()
+}
+
+func NewRuntimeSecretStore() *RuntimeSecretStore {
+	return credentials.NewRuntimeSecretStore()
+}
+
+func MaasSecretKey(providerID string) string {
+	return credentials.MaasSecretKey(providerID)
+}
+
 // ApplyHostSecrets updates solird's RAM-only secret store and refreshes SecretScrubber masks.
 func (g *Gateway) ApplyHostSecrets(set map[string]string, del []string) {
+	g.decisions.commit.Lock()
 	g.secrets.Apply(set, del)
 	g.refreshScrubberSecrets()
+	g.decisions.commit.Unlock()
 	if g.connector != nil {
 		g.connector.SyncSecretUpdated()
 	}

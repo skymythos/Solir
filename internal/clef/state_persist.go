@@ -12,12 +12,13 @@ import (
 	"sort"
 	"strings"
 
+	"google.golang.org/protobuf/proto"
+
+	"github.com/SkyMythos-ai/skybot/internal/clef/models"
 	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/connector"
-	"github.com/SkyMythos-ai/skybot/internal/maas"
 	"github.com/SkyMythos-ai/skybot/internal/statefile"
-	"google.golang.org/protobuf/proto"
 )
 
 type legacyIMChannelRecord struct {
@@ -76,8 +77,9 @@ type persistedGatewayState struct {
 	Sessions                 statefile.Messages[*clefpb.Session]                     `json:"sessions,omitempty"`
 	Profiles                 statefile.Messages[*clefpb.AgentProfile]                `json:"profiles,omitempty"`
 	Automations              statefile.Messages[*clefpb.Automation]                  `json:"automations,omitempty"`
-	MaasProviders            []*maas.MaasProvider                                    `json:"maasProviders,omitempty"`
-	MaasRouting              map[string]maas.CLIRoutingConfig                        `json:"maasRouting,omitempty"`
+	Decisions                models.Preferences                                      `json:"decisions,omitzero"`
+	MaasProviders            []*models.Provider                                      `json:"maasProviders,omitempty"`
+	MaasRouting              models.Routing                                          `json:"maasRouting,omitempty"`
 	CoordinationPolicies     map[string]orchestration.Override                       `json:"coordinationPolicies,omitempty"`
 	CoordinationWaves        []orchestration.Wave                                    `json:"coordinationWaves,omitempty"`
 	PendingWakeups           []orchestration.Wake                                    `json:"pendingWakeups,omitempty"`
@@ -90,14 +92,6 @@ type persistedGatewayState struct {
 	ConnectorProfiles        []connector.ClusterProfile                              `json:"connectorProfiles,omitempty"`
 	RemoteConvBySession      map[string]string                                       `json:"remoteConvBySession,omitempty"`
 	ImChannels               []legacyIMChannelRecord                                 `json:"imChannels,omitempty"`
-}
-
-func defaultMaasRouting() map[string]maas.CLIRoutingConfig {
-	out := make(map[string]maas.CLIRoutingConfig, len(maas.TargetCLIs))
-	for _, cli := range maas.TargetCLIs {
-		out[cli] = maas.CLIRoutingConfig{Mode: "native"}
-	}
-	return out
 }
 
 func (g *Gateway) stateMetaPath() string {
@@ -154,7 +148,9 @@ func (g *Gateway) applyLoadedGatewayState(st *persistedGatewayState) error {
 		sess.PendingApproval = g.hasPendingApprovalForSessionLocked(sess.GetId())
 		stopGoal(sess, "restart")
 	}
-	g.restoreProvidersLocked(st)
+	if err := g.restoreProvidersLocked(st); err != nil {
+		return err
+	}
 	if err := g.restoreCoordinationPolicies(st.CoordinationPolicies); err != nil {
 		return err
 	}
@@ -227,15 +223,8 @@ func (g *Gateway) snapshotWithCoordination(coordination orchestration.Ledger) pe
 	checkpoints := g.snapshotSessionCheckpointsLocked()
 	profiles := snapshotMessages(g.profiles)
 	automations := snapshotMessages(g.automations)
-	provs := make([]*maas.MaasProvider, 0, len(g.maasProviders))
-	for _, pr := range g.maasProviders {
-		cp := *pr
-		cp.MaskedAPIKey = ""
-		provs = append(provs, &cp)
-	}
-	sort.Slice(provs, func(i, j int) bool { return provs[i].ID < provs[j].ID })
-	routing := make(map[string]maas.CLIRoutingConfig, len(g.maasRouting))
-	maps.Copy(routing, g.maasRouting)
+	provs := g.maasProviders.Snapshot()
+	routing := maps.Clone(g.maasRouting)
 	var connActive string
 	var connProfiles []connector.ClusterProfile
 	if g.connector != nil {
@@ -254,6 +243,7 @@ func (g *Gateway) snapshotWithCoordination(coordination orchestration.Ledger) pe
 		Sessions:                 sessions,
 		Profiles:                 profiles,
 		Automations:              automations,
+		Decisions:                g.decisions.settings,
 		MaasProviders:            provs,
 		MaasRouting:              routing,
 		CoordinationPolicies:     coordination.Policies,
@@ -324,13 +314,13 @@ func (g *Gateway) snapshotSessionCheckpointsLocked() map[string][]persistedCheck
 	return out
 }
 
-func (g *Gateway) restoreProvidersLocked(st *persistedGatewayState) {
-	for _, prov := range st.MaasProviders {
-		if prov != nil && prov.ID != "" {
-			prov.MaskedAPIKey = ""
-			g.maasProviders[prov.ID] = prov
-		}
+func (g *Gateway) restoreProvidersLocked(st *persistedGatewayState) error {
+	if err := g.maasProviders.Restore(st.MaasProviders, g.maasRouting, st.MaasRouting); err != nil {
+		return err
 	}
-	maps.Copy(g.maasRouting, st.MaasRouting)
-
+	if err := st.Decisions.Validate(g.maasProviders, isSingleSafeSegment); err != nil {
+		return err
+	}
+	g.decisions.settings = st.Decisions
+	return nil
 }
