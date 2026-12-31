@@ -105,7 +105,7 @@ func strProp(desc string) map[string]any {
 func (r *Runtime) InvokeTool(ctx context.Context, call plugins.PluginToolCall) (mcp.ToolResult, error) {
 	switch call.ToolName {
 	case "github_get_pr_status", "github_get_pr_details", "github_get_pr_changes", "github_merge_pr":
-		return r.runPRTool(ctx, strings.TrimSpace(call.ToolName), call.Input)
+		return r.runPRTool(ctx, call.SessionID, strings.TrimSpace(call.ToolName), call.Input)
 	case "github_list_issues":
 		return r.toolListIssues(ctx, call.Input)
 	case "github_manage_session_prs":
@@ -132,7 +132,7 @@ func (r *Runtime) authorizePR(ctx context.Context, pr string) (PRRef, string, er
 	return ref, token, err
 }
 
-func (r *Runtime) runPRTool(ctx context.Context, tool string, raw json.RawMessage) (mcp.ToolResult, error) {
+func (r *Runtime) runPRTool(ctx context.Context, sessionID, tool string, raw json.RawMessage) (mcp.ToolResult, error) {
 	var in struct {
 		PR            string `json:"pr"`
 		Method        string `json:"method"`
@@ -168,7 +168,10 @@ func (r *Runtime) runPRTool(ctx context.Context, tool string, raw json.RawMessag
 		return plugins.JSONToolResult(st)
 	}
 	key := ObservationKey(ref)
-	prevSig, changed := r.recordObservation(key, st)
+	prevSig, changed, err := r.recordToolObservation(sessionID, key, st)
+	if err != nil {
+		return mcp.ToolResult{}, err
+	}
 	return plugins.JSONToolResult(map[string]any{
 		"key":                key,
 		"changed":            changed,
@@ -176,6 +179,21 @@ func (r *Runtime) runPRTool(ctx context.Context, tool string, raw json.RawMessag
 		"current_signature":  st.Signature,
 		"status":             st,
 	})
+}
+
+func (r *Runtime) recordToolObservation(sessionID, key string, st PRStatus) (string, bool, error) {
+	if r.cfg.BridgeIndex == nil || sessionID == "" {
+		return "", false, errors.New("a session and bridge index are required for PR changes")
+	}
+	cursor := fmt.Sprintf("tool:%q:%s", sessionID, key)
+	prev, found, err := r.cfg.BridgeIndex.GetGitHubObservation(cursor)
+	if err != nil || found && prev.Signature == st.Signature {
+		return prev.Signature, false, err
+	}
+	err = r.cfg.BridgeIndex.PutGitHubObservation(bridgeindex.GitHubObservation{
+		Key: cursor, Signature: st.Signature, HeadSHA: st.HeadSHA, MergeState: st.Mergeable,
+	})
+	return prev.Signature, err == nil, err
 }
 
 func (r *Runtime) toolListIssues(ctx context.Context, raw json.RawMessage) (mcp.ToolResult, error) {
@@ -229,7 +247,7 @@ func (r *Runtime) applySessionPRAction(sid, action, prRaw, modeRaw string) (mcp.
 		if err != nil {
 			return mcp.ToolResult{}, err
 		}
-		return plugins.JSONToolResult(refs)
+		return sessionPRList(refs)
 	}
 	ref, err := singlePRRef(prRaw, r.defaultHost())
 	if err != nil {
@@ -262,6 +280,16 @@ func (r *Runtime) applySessionPRAction(sid, action, prRaw, modeRaw string) (mcp.
 		return mcp.ToolResult{}, err
 	}
 	r.notifySessionPRsChanged(sid, refs)
+	if action != githubDetach {
+		r.refreshWatches()
+	}
+	return sessionPRList(refs)
+}
+
+func sessionPRList(refs []bridgeindex.PRSessionRef) (mcp.ToolResult, error) {
+	for i := range refs {
+		refs[i].Watch = bridgeindex.PRWatchCursor{}
+	}
 	return plugins.JSONToolResult(refs)
 }
 

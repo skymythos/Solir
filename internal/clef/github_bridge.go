@@ -3,6 +3,7 @@ package clef
 import (
 	"context"
 	"fmt"
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	"log/slog"
 	"strings"
 	"sync"
@@ -61,17 +62,17 @@ func (g *Gateway) updateSessionBoundPRs(sessionID string, prURLs []string) {
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, updated)
 }
 
-func (g *Gateway) handleGitHubPRWatchEvent(ev ghplugin.PRWatchEvent) {
+func (g *Gateway) handleGitHubPRWatchEvent(ev ghplugin.PRWatchEvent) error {
 	sid := strings.TrimSpace(ev.SessionID)
-	if sid == "" {
-		return
+	if sid == "" || ev.NoticeID == "" || g.sessionSnapshot(sid) == nil {
+		return fmt.Errorf("missing PR observation identity or destination")
 	}
 	state := ev.CurrentStatus.State
 	if ev.CurrentStatus.Merged {
 		state = pullRequestMerged
 	}
 	text := fmt.Sprintf(
-		"PR Watch [%s]: %s/%s#%d (%s) state=%s mergeable=%s review=%s",
+		"PR Watch [%s]: %s/%s#%d (%s) state=%s mergeable=%s review=%s remote-head=%s remote-checks=%s",
 		ev.Mode,
 		ev.Ref.Owner,
 		ev.Ref.Repo,
@@ -79,9 +80,9 @@ func (g *Gateway) handleGitHubPRWatchEvent(ev ghplugin.PRWatchEvent) {
 		ev.Ref.URL,
 		state,
 		ev.CurrentStatus.Mergeable,
-		ev.CurrentStatus.ReviewDecision,
+		ev.CurrentStatus.ReviewDecision, ev.CurrentStatus.HeadSHA, ev.CurrentStatus.ChecksState,
 	)
-	g.appendPluginNoticeBlock(sid, ghplugin.PluginID, text, false)
+	return g.recordNotice(orchestration.Notice{Session: sid, ID: ev.NoticeID, Plugin: ghplugin.PluginID, Tool: ghplugin.PluginID, Text: text})
 }
 
 func (g *Gateway) handleGitHubPRMerged(limiter *githubMergedSyncLimiter, sessionID string, ref ghplugin.PRRef, baseBranch string) {
@@ -97,6 +98,10 @@ func (g *Gateway) handleGitHubPRMerged(limiter *githubMergedSyncLimiter, session
 	ctx, cancel := mergedPullSyncBudget.bind(context.Background())
 	defer cancel()
 
+	head, err := g.runGitSyncCommand(ctx, sid, repoDir, "git", "branch", "--show-current")
+	if err != nil || strings.TrimSpace(head.Stdout) != branch {
+		return
+	}
 	statusRes, err := g.runGitSyncCommand(ctx, sid, repoDir, "git", "status", "--porcelain")
 	if err != nil || strings.TrimSpace(statusRes.Stdout) != "" {
 		g.appendPluginNoticeBlock(

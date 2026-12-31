@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"go.uber.org/goleak"
 
@@ -83,7 +84,7 @@ func TestRuntimeAllToolsPollWatchAndMergedCallback(t *testing.T) {
 	prMerged := false
 	checkConclusion := "SUCCESS"
 	mergedCalled := false
-	watchEvents := 0
+	watchEvents := make(chan PRWatchEvent, 4)
 	sessionPRSyncs := 0
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -119,12 +120,12 @@ func TestRuntimeAllToolsPollWatchAndMergedCallback(t *testing.T) {
 			case strings.Contains(body.Query, "resolveReviewThread"):
 				_, _ = w.Write([]byte(`{"data":{"resolveReviewThread":{"thread":{"id":"rt1","isResolved":true}}}}`))
 			default:
-				_, _ = w.Write([]byte(`{"data":{"repository":{"pullRequest":{"url":"https://github.com/org/repo/pull/1","title":"Fix bug","state":"` + curState + `","merged":` + boolLiteral(curMerged) + `,"mergeable":"MERGEABLE","reviewDecision":"APPROVED","headRefName":"feat/x","baseRefName":"main","headRefOid":"sha1","commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"nodes":[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"` + curCheck + `"}]}}}}]}}}}}`))
+				_, _ = w.Write([]byte(`{"data":{"repository":{"pullRequest":{"url":"https://github.com/org/repo/pull/1","title":"Fix bug","state":"` + curState + `","merged":` + boolLiteral(curMerged) + `,"mergeable":"MERGEABLE","reviewDecision":"APPROVED","headRefName":"feat/x","baseRefName":"main","headRefOid":"sha1","commits":{"nodes":[{"commit":{"oid":"sha1","statusCheckRollup":{"state":"` + curCheck + `","contexts":{"totalCount":1,"pageInfo":{"hasNextPage":false},"nodes":[{"__typename":"CheckRun","id":"job","checkSuite":{"app":{"id":"app"}},"isRequired":true,"name":"test","status":"COMPLETED","conclusion":"` + curCheck + `"}]}}}}]}}}}}`))
 			}
 		case "/repos/org/repo/pulls/1":
 			_, _ = w.Write([]byte(`{"html_url":"https://github.com/org/repo/pull/1","title":"Fix bug","state":"open","merged":false,"mergeable_state":"clean","head":{"ref":"feat/x","sha":"sha1"},"base":{"ref":"main"}}`))
 		case "/repos/org/repo/commits/sha1/check-runs":
-			_, _ = w.Write([]byte(`{"check_runs":[{"name":"test","status":"completed","conclusion":"success"}]}`))
+			_, _ = w.Write([]byte(`{"check_runs":[{"id":2,"head_sha":"sha1","name":"test","status":"completed","conclusion":"success"}]}`))
 		case "/repos/org/repo/issues":
 			_, _ = w.Write([]byte(`[{"number":5,"title":"Bug","state":"open","html_url":"https://github.com/org/repo/issues/5","user":{"login":"alice"}}]`))
 		case "/repos/org/repo/pulls":
@@ -159,8 +160,9 @@ func TestRuntimeAllToolsPollWatchAndMergedCallback(t *testing.T) {
 			sessionPRSyncs++
 			lastSyncedPRs = urls
 		},
-		OnPRWatchEvent: func(PRWatchEvent) {
-			watchEvents++
+		OnPRWatchEvent: func(event PRWatchEvent) error {
+			watchEvents <- event
+			return nil
 		},
 		OnPRMerged: func(_ string, _ PRRef, base string) {
 			if base == "main" {
@@ -201,6 +203,15 @@ func TestRuntimeAllToolsPollWatchAndMergedCallback(t *testing.T) {
 		t.Fatalf("unexpected session PR sync: count=%d urls=%v", sessionPRSyncs, lastSyncedPRs)
 	}
 
+	select {
+	case first := <-watchEvents:
+		if first.CurrentStatus.State != "OPEN" || first.CurrentStatus.ChecksState != checksSuccessful {
+			t.Fatalf("unexpected first observation %+v", first)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("expected notification on attach")
+	}
+	rt.stopWatchLoop()
 	for _, call := range []plugins.PluginToolCall{
 		{SessionID: "sess-1", ToolName: "github_get_pr_status", Input: json.RawMessage(`{"pr":"org/repo#1"}`)},
 		{SessionID: "sess-1", ToolName: "github_get_pr_details", Input: json.RawMessage(`{"pr":"org/repo#1"}`)},
@@ -236,13 +247,20 @@ func TestRuntimeAllToolsPollWatchAndMergedCallback(t *testing.T) {
 	mu.Unlock()
 
 	changed, err := rt.PollOnce(context.Background())
-	if err != nil || changed != 1 || watchEvents != 1 || !mergedCalled {
-		t.Fatalf("expected watch event and merge sync, changed=%d watch=%d merged=%v err=%v", changed, watchEvents, mergedCalled, err)
+	if err != nil || changed != 1 || len(watchEvents) != 1 || mergedCalled {
+		t.Fatalf("expected one read-only watch event, changed=%d watch=%d merged=%v err=%v", changed, len(watchEvents), mergedCalled, err)
 	}
 
+	if event := <-watchEvents; event.CurrentStatus.ChecksState != checksFailed || event.PreviousSignature == "" {
+		t.Fatalf("missing failed rerun, got %+v", event)
+	}
 	actResp, err := rt.HandleAction(context.Background(), "github-pr-watch", "poll_now", "")
-	if err != nil || !actResp.GetOk() {
-		t.Fatalf("HandleAction failed: %+v err=%v", actResp, err)
+	if err != nil || !actResp.GetOk() || mergedCalled {
+		t.Fatalf("poll_now changed a checkout: %+v err=%v", actResp, err)
+	}
+	actResp, err = rt.HandleAction(t.Context(), "github-pr-watch", SyncMerged, "")
+	if err != nil || !actResp.GetOk() || !mergedCalled {
+		t.Fatalf("explicit sync did not reach the merge handler: %+v err=%v", actResp, err)
 	}
 }
 

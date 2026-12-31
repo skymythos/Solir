@@ -1295,7 +1295,7 @@
   "plugin.github.watchMode": "PR 状态巡检策略",
   "plugin.github.watchModeDesc": "当关联 PR 出现 CI 失败、新审查意见或合并冲突时的处理方式。",
   "plugin.github.autoSyncMerged": "合入后自动同步本地分支",
-  "plugin.github.autoSyncMergedDesc": "检测到关联 PR 合入且工作区干净时，自动 fast-forward 拉取最新分支。",
+  "plugin.github.autoSyncMergedDesc": "允许在工作区干净且当前分支为 PR 目标分支时快进同步。定时同步还要求插件和该 PR 均开启自动修复。",
   "plugin.github.pollInterval": "轮询间隔（秒）",
   "session.returnRouteActive": "回传至",
   "session.takeoverLocalAction": "接管回本地",

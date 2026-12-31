@@ -1295,7 +1295,7 @@
   "plugin.github.watchMode": "PR Watch Mode",
   "plugin.github.watchModeDesc": "How PR Watch responds to CI failures, new review threads, or merge conflicts.",
   "plugin.github.autoSyncMerged": "Auto-Sync Merged PRs",
-  "plugin.github.autoSyncMergedDesc": "Run fast-forward pull on clean local repos when a bound PR merges.",
+  "plugin.github.autoSyncMergedDesc": "Allow fast-forward sync on a clean checkout of the PR base branch. Scheduled sync also requires Auto Fix for both the plugin and the PR.",
   "plugin.github.pollInterval": "Poll Interval (seconds)",
   "session.returnRouteActive": "Replying via",
   "session.takeoverLocalAction": "Take over locally",

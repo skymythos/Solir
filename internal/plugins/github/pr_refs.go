@@ -124,23 +124,19 @@ func ObservationKey(ref PRRef) string {
 }
 
 func ComputePRSignature(st PRStatus) string {
-	settled := make([]string, 0, len(st.Checks))
+	checks := make([]string, 0, len(st.Checks))
 	for _, ch := range st.Checks {
-		upper := strings.ToUpper(strings.TrimSpace(ch.Status))
-		if upper == "QUEUED" || upper == "IN_PROGRESS" || upper == "PENDING" {
-			continue
+		status := strings.ToUpper(strings.TrimSpace(ch.Status))
+		conclusion := strings.ToUpper(strings.TrimSpace(ch.Conclusion))
+		if status == checkQueued || status == checkInProgress {
+			status = checksPending
 		}
-		settled = append(settled, ch.Name+"="+upper+":"+strings.ToUpper(strings.TrimSpace(ch.Conclusion)))
+		checks = append(checks, fmt.Sprintf("%q:%q:%q:%q:%q:%t:%q:%q", ch.Kind, ch.AppID, ch.ID, ch.HeadSHA, ch.Name, ch.Required, status, conclusion))
 	}
-	slices.Sort(settled)
-	payload := strings.Join([]string{
-		strings.ToUpper(st.State),
-		st.HeadSHA,
-		strings.ToUpper(st.Mergeable),
-		strings.ToUpper(st.ReviewDecision),
-		fmt.Sprintf("%t", st.Merged),
-		strings.Join(settled, "|"),
-	}, "\n")
+	slices.Sort(checks)
+	payload := fmt.Sprintf("%q:%q:%q:%q:%t:%q:%q",
+		strings.ToUpper(st.State), st.HeadSHA, strings.ToUpper(st.Mergeable),
+		strings.ToUpper(st.ReviewDecision), st.Merged, st.ChecksState, checks)
 	sum := sha256.Sum256([]byte(payload))
 	return hex.EncodeToString(sum[:16])
 }

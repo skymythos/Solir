@@ -6,11 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/httpbody"
 )
 
 const maxRedirects = 5
@@ -30,6 +31,11 @@ type ViewerInfo struct {
 }
 
 type PRCheck struct {
+	ID         string `json:"id,omitempty"`
+	AppID      string `json:"appId,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	Required   bool   `json:"required"`
+	HeadSHA    string `json:"headSha,omitempty"`
 	Name       string `json:"name"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion,omitempty"`
@@ -62,6 +68,7 @@ type PRStatus struct {
 	BaseRef        string    `json:"baseRef"`
 	HeadSHA        string    `json:"headSha"`
 	Checks         []PRCheck `json:"checks,omitempty"`
+	ChecksState    string    `json:"checksState"`
 	Signature      string    `json:"signature"`
 }
 
@@ -212,7 +219,31 @@ func (c *Client) GetPRStatus(ctx context.Context, ref PRRef, token string) (PRSt
 }
 
 func (c *Client) getPRStatusGraphQL(ctx context.Context, ref PRRef, token string) (PRStatus, error) {
-	const q = `query($owner:String!,$repo:String!,$num:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$num){url title state merged mergeable reviewDecision headRefName baseRefName headRefOid commits(last:1){nodes{commit{statusCheckRollup{contexts(first:50){nodes{__typename ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}}}`
+	const q = `query($owner:String!, $repo:String!, $num:Int!) {
+  repository(owner:$owner, name:$repo) {
+    pullRequest(number:$num) {
+      url title state merged mergeable reviewDecision headRefName baseRefName headRefOid
+      commits(last:1) {
+        nodes { commit {
+          oid statusCheckRollup {
+            state
+            contexts(first:50) {
+              totalCount pageInfo { hasNextPage }
+              nodes {
+                __typename
+                ... on CheckRun {
+                  id name status conclusion detailsUrl isRequired(pullRequestNumber:$num)
+                  checkSuite { app { id } }
+                }
+                ... on StatusContext { id context state targetUrl isRequired(pullRequestNumber:$num) }
+              }
+            }
+          }
+        } }
+      }
+    }
+  }
+}`
 	vars := map[string]any{"owner": ref.Owner, "repo": ref.Repo, "num": ref.Number}
 	var res struct {
 		Repository *gqlPRStatusRepo `json:"repository"`
@@ -223,7 +254,11 @@ func (c *Client) getPRStatusGraphQL(ctx context.Context, ref PRRef, token string
 	if res.Repository == nil || res.Repository.PullRequest == nil {
 		return PRStatus{}, errors.New("pull request not found")
 	}
-	return res.Repository.PullRequest.toPRStatus(ref), nil
+	node := res.Repository.PullRequest
+	if node.HeadRefOid == "" || node.State == "" || node.URL != "" && !strings.EqualFold(node.URL, ref.URL) {
+		return PRStatus{}, errors.New("invalid GitHub pull request identity or state")
+	}
+	return node.toPRStatus(ref), nil
 }
 
 type gqlPRStatusRepo struct {
@@ -243,20 +278,8 @@ type gqlPRStatusNode struct {
 	Commits        struct {
 		Nodes []struct {
 			Commit struct {
-				StatusCheckRollup *struct {
-					Contexts struct {
-						Nodes []struct {
-							TypeName   string `json:"__typename"`
-							Name       string `json:"name"`
-							Status     string `json:"status"`
-							Conclusion string `json:"conclusion"`
-							DetailsURL string `json:"detailsUrl"`
-							Context    string `json:"context"`
-							State      string `json:"state"`
-							TargetURL  string `json:"targetUrl"`
-						} `json:"nodes"`
-					} `json:"contexts"`
-				} `json:"statusCheckRollup"`
+				OID               string          `json:"oid"`
+				StatusCheckRollup *gqlCheckRollup `json:"statusCheckRollup"`
 			} `json:"commit"`
 		} `json:"nodes"`
 	} `json:"commits"`
@@ -274,20 +297,15 @@ func (n *gqlPRStatusNode) toPRStatus(ref PRRef) PRStatus {
 		BaseRef:        n.BaseRefName,
 		HeadSHA:        n.HeadRefOid,
 	}
-	if len(n.Commits.Nodes) > 0 && n.Commits.Nodes[0].Commit.StatusCheckRollup != nil {
-		for _, ctxNode := range n.Commits.Nodes[0].Commit.StatusCheckRollup.Contexts.Nodes {
-			st.Checks = append(st.Checks, mapGQLCheck(ctxNode.Name, ctxNode.Status, ctxNode.Conclusion, ctxNode.DetailsURL, ctxNode.Context, ctxNode.State, ctxNode.TargetURL))
+	st.ChecksState = checksUnknown
+	if len(n.Commits.Nodes) == 1 {
+		commit := n.Commits.Nodes[0].Commit
+		if commit.OID == st.HeadSHA && st.HeadSHA != "" && commit.StatusCheckRollup != nil {
+			st.Checks, st.ChecksState = commit.StatusCheckRollup.snapshot(st.HeadSHA)
 		}
 	}
 	st.Signature = ComputePRSignature(st)
 	return st
-}
-
-func mapGQLCheck(name, status, conclusion, detailsURL, ctxName, ctxState, targetURL string) PRCheck {
-	if name != "" {
-		return PRCheck{Name: name, Status: status, Conclusion: conclusion, DetailsURL: detailsURL}
-	}
-	return PRCheck{Name: ctxName, Status: githubCompleted, Conclusion: ctxState, DetailsURL: targetURL}
 }
 
 func (c *Client) getPRStatusREST(ctx context.Context, ref PRRef, token string) (PRStatus, error) {
@@ -309,6 +327,9 @@ func (c *Client) getPRStatusREST(ctx context.Context, ref PRRef, token string) (
 	if err := c.doREST(ctx, http.MethodGet, urlStr, token, nil, &raw); err != nil {
 		return PRStatus{}, err
 	}
+	if raw.Head.SHA == "" || raw.State == "" || raw.HTMLURL != "" && !strings.EqualFold(raw.HTMLURL, ref.URL) {
+		return PRStatus{}, errors.New("invalid GitHub pull request identity or state")
+	}
 	state := strings.ToUpper(raw.State)
 	if raw.Merged {
 		state = githubMerged
@@ -323,17 +344,25 @@ func (c *Client) getPRStatusREST(ctx context.Context, ref PRRef, token string) (
 		BaseRef:   raw.Base.Ref,
 		HeadSHA:   raw.Head.SHA,
 	}
-	if raw.Head.SHA != "" {
-		st.Checks = c.fetchRESTCheckRuns(ctx, ref, raw.Head.SHA, token)
+	st.ChecksState = checksUnknown
+	checks, err := c.fetchRESTCheckRuns(ctx, ref, raw.Head.SHA, token)
+	if err != nil {
+		return PRStatus{}, err
 	}
+	st.Checks = checks
 	st.Signature = ComputePRSignature(st)
 	return st, nil
 }
 
-func (c *Client) fetchRESTCheckRuns(ctx context.Context, ref PRRef, sha, token string) []PRCheck {
-	urlStr := fmt.Sprintf("%s/repos/%s/%s/commits/%s/check-runs", c.restBaseURL(ref.Host), ref.Owner, ref.Repo, sha)
+func (c *Client) fetchRESTCheckRuns(ctx context.Context, ref PRRef, sha, token string) ([]PRCheck, error) {
+	urlStr := fmt.Sprintf("%s/repos/%s/%s/commits/%s/check-runs?filter=latest", c.restBaseURL(ref.Host), ref.Owner, ref.Repo, sha)
 	var res struct {
 		CheckRuns []struct {
+			ID      json.Number `json:"id"`
+			HeadSHA string      `json:"head_sha"`
+			App     struct {
+				ID json.Number `json:"id"`
+			} `json:"app"`
 			Name       string `json:"name"`
 			Status     string `json:"status"`
 			Conclusion string `json:"conclusion"`
@@ -341,18 +370,22 @@ func (c *Client) fetchRESTCheckRuns(ctx context.Context, ref PRRef, sha, token s
 		} `json:"check_runs"`
 	}
 	if err := c.doREST(ctx, http.MethodGet, urlStr, token, nil, &res); err != nil {
-		return nil
+		return nil, err
 	}
 	out := make([]PRCheck, 0, len(res.CheckRuns))
 	for _, r := range res.CheckRuns {
+		if r.HeadSHA != sha {
+			continue
+		}
 		out = append(out, PRCheck{
+			Kind: checkRun, ID: r.ID.String(), AppID: r.App.ID.String(), HeadSHA: r.HeadSHA,
 			Name:       r.Name,
 			Status:     strings.ToUpper(r.Status),
 			Conclusion: strings.ToUpper(r.Conclusion),
 			DetailsURL: r.HTMLURL,
 		})
 	}
-	return out
+	return out, nil
 }
 
 func fallbackString(val, def string) string {

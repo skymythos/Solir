@@ -9,6 +9,7 @@ import (
 
 	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	ghplugin "github.com/SkyMythos-ai/skybot/internal/plugins/github"
 	"github.com/SkyMythos-ai/skybot/internal/sessionlog"
 )
 
@@ -280,6 +281,33 @@ func TestCoordinationRecoveryRetainsConfirmedChildWithoutPromotingIt(t *testing.
 	}
 	if g.runSnapshot(f.parent) != nil || noticeCopies(t, g, f.parent, result.RunID) != 1 {
 		t.Fatal("recovery issued another turn or missed the child report")
+	}
+}
+
+func TestCoordinationNoticeDedupeAcrossRestarts(t *testing.T) {
+	f := restartFixture(t)
+	evt := ghplugin.PRWatchEvent{SessionID: f.parent, Mode: "watch", NoticeID: "observation-one", Ref: ghplugin.PRRef{Owner: "example", Repo: "test", Number: 35}}
+	evt.CurrentStatus.HeadSHA = "head-a"
+	for range 2 {
+		if err := f.g.handleGitHubPRWatchEvent(evt); err != nil {
+			t.Fatal(err)
+		}
+		f.restart(t)
+	}
+	if noticeCopies(t, f.g, f.parent, evt.NoticeID) != 1 {
+		t.Fatal("duplicate observation")
+	}
+	evt.NoticeID = "observation-two"
+	evt.CurrentStatus.HeadSHA = "head-b"
+	if err := f.g.handleGitHubPRWatchEvent(evt); err != nil {
+		t.Fatal(err)
+	}
+	if noticeCopies(t, f.g, f.parent, evt.NoticeID) != 1 {
+		t.Fatal("lost a later result")
+	}
+	evt.NoticeID = ""
+	if err := f.g.handleGitHubPRWatchEvent(evt); err == nil {
+		t.Fatal("accepted a notice without result identity")
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
+	ghplugin "github.com/SkyMythos-ai/skybot/internal/plugins/github"
 )
 
 func (g *Gateway) enrichedPluginEntry(entry *clefpb.PluginEntry) *clefpb.PluginEntry {
@@ -156,13 +157,18 @@ func (g *Gateway) opPluginsReconnect(ctx context.Context, _ *peerConn, req *clef
 	return entry, nil
 }
 
-func (g *Gateway) opPluginsAction(ctx context.Context, _ *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
+func (g *Gateway) opPluginsAction(ctx context.Context, conn *peerConn, req *clefpb.RpcRequest) (proto.Message, error) {
 	var in clefpb.PluginActionRequest
 	if err := proto.Unmarshal(req.GetPayload(), &in); err != nil {
 		return nil, err
 	}
 	if g.pluginMgr == nil {
 		return nil, errors.New("plugin runtime manager is not initialized")
+	}
+	if strings.TrimSpace(in.PluginId) == ghplugin.PluginID && strings.TrimSpace(in.Action) == ghplugin.SyncMerged {
+		if err := requireLocalIPCPeer(conn, "GitHub merge sync requires local confirmation"); err != nil {
+			return nil, err
+		}
 	}
 	return g.pluginMgr.HandleAction(ctx, &in)
 }

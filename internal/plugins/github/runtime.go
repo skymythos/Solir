@@ -2,9 +2,9 @@ package github
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"strconv"
 	"strings"
@@ -16,8 +16,10 @@ import (
 )
 
 const (
-	githubPollNow    = "poll_now"
-	githubSyncMerged = "sync_merged"
+	githubPollNow = "poll_now"
+	SyncMerged    = "sync_merged"
+	activeWatch   = "auto_fix"
+	passiveWatch  = "notify_and_draft"
 )
 
 const (
@@ -28,6 +30,7 @@ const (
 )
 
 type PRWatchEvent struct {
+	NoticeID          string   `json:"noticeId"`
 	SessionID         string   `json:"sessionId"`
 	Ref               PRRef    `json:"ref"`
 	PreviousSignature string   `json:"previousSignature,omitempty"`
@@ -40,7 +43,7 @@ type RuntimeConfig struct {
 	Client              *Client
 	ResolveCLIToken     func(ctx context.Context, host string) (string, bool)
 	OnSessionPRsChanged func(sessionID string, prURLs []string)
-	OnPRWatchEvent      func(ev PRWatchEvent)
+	OnPRWatchEvent      func(ev PRWatchEvent) error
 	OnPRMerged          func(sessionID string, ref PRRef, baseBranch string)
 	OnStatusChanged     func()
 }
@@ -58,6 +61,8 @@ type Runtime struct {
 	lastState        clefpb.PluginConnectionState
 	mergedDispatched map[string]bool
 
+	pollGate   chan struct{}
+	refresh    chan struct{}
 	loopMu     sync.Mutex
 	loopCancel context.CancelFunc
 	loopWG     sync.WaitGroup
@@ -70,6 +75,8 @@ func NewRuntime(cfg RuntimeConfig) *Runtime {
 	}
 	return &Runtime{
 		cfg:              cfg,
+		pollGate:         make(chan struct{}, 1),
+		refresh:          make(chan struct{}, 1),
 		client:           client,
 		config:           make(map[string]string),
 		getSecret:        func(string) (string, bool) { return "", false },
@@ -94,8 +101,8 @@ func (r *Runtime) Stop() error {
 }
 
 func (r *Runtime) Reconfigure(ctx context.Context, cfg map[string]string, getSecret func(string) (string, bool)) error {
-	r.applyConfig(cfg, getSecret)
 	r.stopWatchLoop()
+	r.applyConfig(cfg, getSecret)
 	r.startWatchLoop(ctx)
 	return nil
 }
@@ -125,6 +132,7 @@ func (r *Runtime) startWatchLoop(parent context.Context) {
 	loopCtx, cancel := context.WithCancel(parent)
 	r.loopCancel = cancel
 	r.loopWG.Add(1)
+	r.refreshWatches()
 	go r.watchLoop(loopCtx, interval)
 }
 
@@ -139,16 +147,28 @@ func (r *Runtime) stopWatchLoop() {
 	r.loopWG.Wait()
 }
 
+func (r *Runtime) refreshWatches() {
+	select {
+	case r.refresh <- struct{}{}:
+	default:
+	}
+}
+
 func (r *Runtime) watchLoop(ctx context.Context, interval time.Duration) {
 	defer r.loopWG.Done()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
+		purpose := observeOnly
 		select {
 		case <-ctx.Done():
 			return
+		case <-r.refresh:
 		case <-ticker.C:
-			_, _ = r.PollOnce(ctx)
+			purpose = scheduledRefresh
+		}
+		if updated, err := r.pollWatches(ctx, purpose); err != nil && ctx.Err() == nil {
+			slog.Debug("GitHub PR refresh incomplete", "updated", updated)
 		}
 	}
 }
@@ -218,9 +238,14 @@ func (r *Runtime) Status(cfg map[string]string, getSecret func(string) (string, 
 }
 
 func (r *Runtime) HandleAction(ctx context.Context, panelID, action, _ string) (*clefpb.PluginActionResponse, error) {
-	switch strings.TrimSpace(action) {
-	case githubPollNow, githubSyncMerged:
-		changed, err := r.PollOnce(ctx)
+	action = strings.TrimSpace(action)
+	switch action {
+	case githubPollNow, SyncMerged:
+		purpose := observeOnly
+		if action == SyncMerged {
+			purpose = explicitSync
+		}
+		changed, err := r.pollWatches(ctx, purpose)
 		if err != nil {
 			return &clefpb.PluginActionResponse{
 				PluginId: PluginID,
@@ -239,61 +264,7 @@ func (r *Runtime) HandleAction(ctx context.Context, panelID, action, _ string) (
 	}
 }
 
-func (r *Runtime) PollOnce(ctx context.Context) (int, error) {
-	if r.cfg.BridgeIndex == nil {
-		return 0, nil
-	}
-	refs, err := r.cfg.BridgeIndex.ListAllPRSessionRefs()
-	if err != nil || len(refs) == 0 {
-		return 0, err
-	}
-	updatedCount := 0
-	for _, refRecord := range refs {
-		if refRecord.Mode == "off" {
-			continue
-		}
-		if r.pollSingleRef(ctx, refRecord) {
-			updatedCount++
-		}
-	}
-	return updatedCount, nil
-}
-
-func (r *Runtime) pollSingleRef(ctx context.Context, refRecord bridgeindex.PRSessionRef) bool {
-	ref := PRRef{
-		Host:   NormalizeHost(refRecord.Host),
-		Owner:  refRecord.Owner,
-		Repo:   refRecord.Repo,
-		Number: refRecord.Number,
-		URL:    refRecord.PRURL,
-	}
-	tok, err := r.requireToken(ctx, ref.Host)
-	if err != nil {
-		return false
-	}
-	st, err := r.client.GetPRStatus(ctx, ref, tok)
-	if err != nil {
-		return false
-	}
-	key := ObservationKey(ref)
-	prevSig, changed := r.recordObservation(key, st)
-	if changed && prevSig != "" && r.cfg.OnPRWatchEvent != nil {
-		r.cfg.OnPRWatchEvent(PRWatchEvent{
-			SessionID:         refRecord.SessionID,
-			Ref:               ref,
-			PreviousSignature: prevSig,
-			CurrentStatus:     st,
-			Mode:              normalizeWatchMode(refRecord.Mode, r.defaultWatchMode()),
-		})
-	}
-	r.maybeEmitPRMerged(refRecord.SessionID, ref, st)
-	return changed
-}
-
 func (r *Runtime) maybeEmitPRMerged(sessionID string, ref PRRef, st PRStatus) {
-	if !st.Merged || !r.autoSyncMerged() || r.cfg.OnPRMerged == nil {
-		return
-	}
 	mergedKey := sessionID + "|" + ref.URL
 	r.mu.Lock()
 	already := r.mergedDispatched[mergedKey]
@@ -304,29 +275,6 @@ func (r *Runtime) maybeEmitPRMerged(sessionID string, ref PRRef, st PRStatus) {
 	if !already {
 		r.cfg.OnPRMerged(sessionID, ref, st.BaseRef)
 	}
-}
-
-func (r *Runtime) recordObservation(key string, st PRStatus) (string, bool) {
-	if r.cfg.BridgeIndex == nil {
-		return "", false
-	}
-	prev, hadPrev, err := r.cfg.BridgeIndex.GetGitHubObservation(key)
-	prevSig := ""
-	if err == nil && hadPrev {
-		prevSig = prev.Signature
-	}
-	changed := !hadPrev || prevSig != st.Signature
-	if changed {
-		checksRaw, _ := json.Marshal(st.Checks)
-		_ = r.cfg.BridgeIndex.PutGitHubObservation(bridgeindex.GitHubObservation{
-			Key:        key,
-			Signature:  st.Signature,
-			HeadSHA:    st.HeadSHA,
-			MergeState: st.Mergeable,
-			ChecksJSON: string(checksRaw),
-		})
-	}
-	return prevSig, changed
 }
 
 func (r *Runtime) notifySessionPRsChanged(sessionID string, refs []bridgeindex.PRSessionRef) {
@@ -403,14 +351,14 @@ func (r *Runtime) defaultWatchMode() string {
 	r.mu.RLock()
 	mode := r.config["pr_watch_mode"]
 	r.mu.RUnlock()
-	return normalizeWatchMode(mode, "notify_and_draft")
+	return normalizeWatchMode(mode, passiveWatch)
 }
 
 func (r *Runtime) autoSyncMerged() bool {
 	r.mu.RLock()
 	val := strings.TrimSpace(strings.ToLower(r.config["auto_sync_merged"]))
 	r.mu.RUnlock()
-	return val == "" || val == "true"
+	return val == "true"
 }
 
 func (r *Runtime) pollInterval() time.Duration {
@@ -430,7 +378,7 @@ func (r *Runtime) pollInterval() time.Duration {
 
 func normalizeWatchMode(raw, fallback string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "notify_and_draft", "auto_fix", "off":
+	case passiveWatch, activeWatch, "off":
 		return strings.ToLower(strings.TrimSpace(raw))
 	default:
 		return fallback
