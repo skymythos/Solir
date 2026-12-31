@@ -1,3 +1,22 @@
+export interface VerifiedChangeSummary {
+  readonly verificationRunId?: string;
+  readonly manualBranch?: boolean;
+  readonly verifyScriptSha256?: string;
+  readonly sources?: readonly {
+    readonly threadId: string;
+    readonly runId: string;
+    readonly baselineRevision: string;
+    readonly patchSha256: string;
+    readonly reviewRevision?: string;
+  }[];
+  readonly branch: string;
+  readonly commit: string;
+  readonly targetBranch: string;
+  readonly targetHead?: string;
+  readonly files: readonly string[];
+  readonly check: string;
+}
+
 export type AuditRiskLevelName = "low" | "medium" | "high" | "critical";
 
 export type SubagentStatusName =
@@ -49,6 +68,10 @@ export interface QueuedMessageItem {
 }
 
 export interface SubagentActivityItem {
+  readonly expectsChanges?: boolean;
+  readonly needsInspection?: boolean;
+  readonly emptyDelivery?: boolean;
+  readonly deliveryError?: string;
   readonly proposal?: {
     readonly requestRunId: string;
     readonly childRunId: string;

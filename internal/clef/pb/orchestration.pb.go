@@ -1056,6 +1056,10 @@ type SubagentActivity struct {
 	ChangedFiles    []string               `protobuf:"bytes,18,rep,name=changed_files,json=changedFiles,proto3" json:"changed_files,omitempty"`
 	RunId           string                 `protobuf:"bytes,19,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	Proposal        *ThreadProposal        `protobuf:"bytes,20,opt,name=proposal,proto3" json:"proposal,omitempty"`
+	ExpectsChanges  bool                   `protobuf:"varint,21,opt,name=expects_changes,json=expectsChanges,proto3" json:"expects_changes,omitempty"`
+	NeedsInspection bool                   `protobuf:"varint,22,opt,name=needs_inspection,json=needsInspection,proto3" json:"needs_inspection,omitempty"`
+	DeliveryError   string                 `protobuf:"bytes,23,opt,name=delivery_error,json=deliveryError,proto3" json:"delivery_error,omitempty"`
+	EmptyDelivery   bool                   `protobuf:"varint,24,opt,name=empty_delivery,json=emptyDelivery,proto3" json:"empty_delivery,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -1230,6 +1234,34 @@ func (x *SubagentActivity) GetProposal() *ThreadProposal {
 	return nil
 }
 
+func (x *SubagentActivity) GetExpectsChanges() bool {
+	if x != nil {
+		return x.ExpectsChanges
+	}
+	return false
+}
+
+func (x *SubagentActivity) GetNeedsInspection() bool {
+	if x != nil {
+		return x.NeedsInspection
+	}
+	return false
+}
+
+func (x *SubagentActivity) GetDeliveryError() string {
+	if x != nil {
+		return x.DeliveryError
+	}
+	return ""
+}
+
+func (x *SubagentActivity) GetEmptyDelivery() bool {
+	if x != nil {
+		return x.EmptyDelivery
+	}
+	return false
+}
+
 type ThreadProposal struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	RequestRunId    string                 `protobuf:"bytes,1,opt,name=request_run_id,json=requestRunId,proto3" json:"request_run_id,omitempty"`
@@ -1238,6 +1270,7 @@ type ThreadProposal struct {
 	TargetSessionId string                 `protobuf:"bytes,4,opt,name=target_session_id,json=targetSessionId,proto3" json:"target_session_id,omitempty"`
 	Epoch           int64                  `protobuf:"varint,5,opt,name=epoch,proto3" json:"epoch,omitempty"`
 	ChildRunId      string                 `protobuf:"bytes,6,opt,name=child_run_id,json=childRunId,proto3" json:"child_run_id,omitempty"`
+	TargetRevision  string                 `protobuf:"bytes,7,opt,name=target_revision,json=targetRevision,proto3" json:"target_revision,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -1310,6 +1343,13 @@ func (x *ThreadProposal) GetEpoch() int64 {
 func (x *ThreadProposal) GetChildRunId() string {
 	if x != nil {
 		return x.ChildRunId
+	}
+	return ""
+}
+
+func (x *ThreadProposal) GetTargetRevision() string {
+	if x != nil {
+		return x.TargetRevision
 	}
 	return ""
 }
@@ -3042,7 +3082,7 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"\x17SetSessionPinnedRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x16\n" +
-	"\x06pinned\x18\x02 \x01(\bR\x06pinned\"\xa7\x05\n" +
+	"\x06pinned\x18\x02 \x01(\bR\x06pinned\"\xc9\x06\n" +
 	"\x10SubagentActivity\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x11parent_session_id\x18\x02 \x01(\tR\x0fparentSessionId\x12(\n" +
@@ -3069,7 +3109,11 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"permission\x12#\n" +
 	"\rchanged_files\x18\x12 \x03(\tR\fchangedFiles\x12\x15\n" +
 	"\x06run_id\x18\x13 \x01(\tR\x05runId\x129\n" +
-	"\bproposal\x18\x14 \x01(\v2\x1d.solir.clef.v1.ThreadProposalR\bproposal\"\xd5\x01\n" +
+	"\bproposal\x18\x14 \x01(\v2\x1d.solir.clef.v1.ThreadProposalR\bproposal\x12'\n" +
+	"\x0fexpects_changes\x18\x15 \x01(\bR\x0eexpectsChanges\x12)\n" +
+	"\x10needs_inspection\x18\x16 \x01(\bR\x0fneedsInspection\x12%\n" +
+	"\x0edelivery_error\x18\x17 \x01(\tR\rdeliveryError\x12%\n" +
+	"\x0eempty_delivery\x18\x18 \x01(\bR\remptyDelivery\"\xfe\x01\n" +
 	"\x0eThreadProposal\x12$\n" +
 	"\x0erequest_run_id\x18\x01 \x01(\tR\frequestRunId\x12\x16\n" +
 	"\x06effort\x18\x02 \x01(\tR\x06effort\x12!\n" +
@@ -3077,7 +3121,8 @@ const file_solir_clef_v1_orchestration_proto_rawDesc = "" +
 	"\x11target_session_id\x18\x04 \x01(\tR\x0ftargetSessionId\x12\x14\n" +
 	"\x05epoch\x18\x05 \x01(\x03R\x05epoch\x12 \n" +
 	"\fchild_run_id\x18\x06 \x01(\tR\n" +
-	"childRunId\"g\n" +
+	"childRunId\x12'\n" +
+	"\x0ftarget_revision\x18\a \x01(\tR\x0etargetRevision\"g\n" +
 	"\bPlanStep\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x125\n" +

@@ -36,6 +36,8 @@ message CreateProjectRequest {
   ExecutionEnvironment execution_env = 5;
   string ssh_host_id = 6;
   bool inspect_only = 7;
+  bool managed_workspace = 8;
+  string initial_goal = 9;
 }
 
 message DeleteProjectRequest {
@@ -828,6 +830,50 @@ message GitLogAndSyncResponse {
   string source_url = 4;
 }
 
+message CoordinationLimits {
+  optional uint32 suggestions = 1;
+  optional uint32 starts = 2;
+  optional uint32 concurrency = 3;
+  optional uint32 waves = 4;
+  optional uint32 repairs = 5;
+}
+
+message CoordinationSettingsRequest {
+  string project_id = 1;
+  string expected_revision = 2;
+  CoordinationLimits overrides = 3;
+  optional bool manual = 4;
+  bool inherit_mode = 5;
+}
+
+message CoordinationInspection {
+  string id = 1;
+  string session_id = 2;
+  repeated string thread_ids = 3;
+  bool stop_required = 4;
+}
+
+message CoordinationSettingsResponse {
+  string project_id = 1;
+  string revision = 2;
+  CoordinationLimits overrides = 3;
+  CoordinationLimits inherited = 4;
+  CoordinationLimits effective = 5;
+  CoordinationLimits ceiling = 6;
+  uint32 active = 7;
+  uint32 waves_used = 8;
+  uint32 repairs_used = 9;
+  repeated CoordinationInspection inspections = 10;
+  optional bool manual = 11;
+  optional bool inherited_manual = 12;
+}
+
+message CoordinationResolveRequest {
+  string project_id = 1;
+  string inspection_id = 2;
+  bool confirmed_stopped = 3;
+}
+
 message ProjectConfigScript {
   string name = 1;
   string command = 2;
@@ -838,6 +884,7 @@ message ProjectConfigScript {
 
 message ProjectConfigGetRequest {
   string project_id = 1;
+  string verification_run_id = 2;
 }
 
 message ProjectConfigResponse {
@@ -852,6 +899,8 @@ message ProjectConfigResponse {
   string default_model = 9;
   string default_profile = 10;
   bool require_quality_gate = 11;
+  string verification_run_id = 12;
+  string verified_commit = 13;
 }
 
 message ProjectConfigRunScriptRequest {

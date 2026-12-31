@@ -219,16 +219,18 @@ func (x *Project) GetSshHostId() string {
 }
 
 type CreateProjectRequest struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Name            string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Dir             string                 `protobuf:"bytes,2,opt,name=dir,proto3" json:"dir,omitempty"`
-	CoordinatorTool string                 `protobuf:"bytes,3,opt,name=coordinator_tool,json=coordinatorTool,proto3" json:"coordinator_tool,omitempty"`
-	Dirs            []string               `protobuf:"bytes,4,rep,name=dirs,proto3" json:"dirs,omitempty"`
-	ExecutionEnv    ExecutionEnvironment   `protobuf:"varint,5,opt,name=execution_env,json=executionEnv,proto3,enum=solir.clef.v1.ExecutionEnvironment" json:"execution_env,omitempty"`
-	SshHostId       string                 `protobuf:"bytes,6,opt,name=ssh_host_id,json=sshHostId,proto3" json:"ssh_host_id,omitempty"`
-	InspectOnly     bool                   `protobuf:"varint,7,opt,name=inspect_only,json=inspectOnly,proto3" json:"inspect_only,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Name             string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Dir              string                 `protobuf:"bytes,2,opt,name=dir,proto3" json:"dir,omitempty"`
+	CoordinatorTool  string                 `protobuf:"bytes,3,opt,name=coordinator_tool,json=coordinatorTool,proto3" json:"coordinator_tool,omitempty"`
+	Dirs             []string               `protobuf:"bytes,4,rep,name=dirs,proto3" json:"dirs,omitempty"`
+	ExecutionEnv     ExecutionEnvironment   `protobuf:"varint,5,opt,name=execution_env,json=executionEnv,proto3,enum=solir.clef.v1.ExecutionEnvironment" json:"execution_env,omitempty"`
+	SshHostId        string                 `protobuf:"bytes,6,opt,name=ssh_host_id,json=sshHostId,proto3" json:"ssh_host_id,omitempty"`
+	InspectOnly      bool                   `protobuf:"varint,7,opt,name=inspect_only,json=inspectOnly,proto3" json:"inspect_only,omitempty"`
+	ManagedWorkspace bool                   `protobuf:"varint,8,opt,name=managed_workspace,json=managedWorkspace,proto3" json:"managed_workspace,omitempty"`
+	InitialGoal      string                 `protobuf:"bytes,9,opt,name=initial_goal,json=initialGoal,proto3" json:"initial_goal,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *CreateProjectRequest) Reset() {
@@ -308,6 +310,20 @@ func (x *CreateProjectRequest) GetInspectOnly() bool {
 		return x.InspectOnly
 	}
 	return false
+}
+
+func (x *CreateProjectRequest) GetManagedWorkspace() bool {
+	if x != nil {
+		return x.ManagedWorkspace
+	}
+	return false
+}
+
+func (x *CreateProjectRequest) GetInitialGoal() string {
+	if x != nil {
+		return x.InitialGoal
+	}
+	return ""
 }
 
 type DeleteProjectRequest struct {
@@ -7826,6 +7842,418 @@ func (x *GitLogAndSyncResponse) GetSourceUrl() string {
 	return ""
 }
 
+type CoordinationLimits struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Suggestions   *uint32                `protobuf:"varint,1,opt,name=suggestions,proto3,oneof" json:"suggestions,omitempty"`
+	Starts        *uint32                `protobuf:"varint,2,opt,name=starts,proto3,oneof" json:"starts,omitempty"`
+	Concurrency   *uint32                `protobuf:"varint,3,opt,name=concurrency,proto3,oneof" json:"concurrency,omitempty"`
+	Waves         *uint32                `protobuf:"varint,4,opt,name=waves,proto3,oneof" json:"waves,omitempty"`
+	Repairs       *uint32                `protobuf:"varint,5,opt,name=repairs,proto3,oneof" json:"repairs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CoordinationLimits) Reset() {
+	*x = CoordinationLimits{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[105]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CoordinationLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CoordinationLimits) ProtoMessage() {}
+
+func (x *CoordinationLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[105]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CoordinationLimits.ProtoReflect.Descriptor instead.
+func (*CoordinationLimits) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{105}
+}
+
+func (x *CoordinationLimits) GetSuggestions() uint32 {
+	if x != nil && x.Suggestions != nil {
+		return *x.Suggestions
+	}
+	return 0
+}
+
+func (x *CoordinationLimits) GetStarts() uint32 {
+	if x != nil && x.Starts != nil {
+		return *x.Starts
+	}
+	return 0
+}
+
+func (x *CoordinationLimits) GetConcurrency() uint32 {
+	if x != nil && x.Concurrency != nil {
+		return *x.Concurrency
+	}
+	return 0
+}
+
+func (x *CoordinationLimits) GetWaves() uint32 {
+	if x != nil && x.Waves != nil {
+		return *x.Waves
+	}
+	return 0
+}
+
+func (x *CoordinationLimits) GetRepairs() uint32 {
+	if x != nil && x.Repairs != nil {
+		return *x.Repairs
+	}
+	return 0
+}
+
+type CoordinationSettingsRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId        string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	ExpectedRevision string                 `protobuf:"bytes,2,opt,name=expected_revision,json=expectedRevision,proto3" json:"expected_revision,omitempty"`
+	Overrides        *CoordinationLimits    `protobuf:"bytes,3,opt,name=overrides,proto3" json:"overrides,omitempty"`
+	Manual           *bool                  `protobuf:"varint,4,opt,name=manual,proto3,oneof" json:"manual,omitempty"`
+	InheritMode      bool                   `protobuf:"varint,5,opt,name=inherit_mode,json=inheritMode,proto3" json:"inherit_mode,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *CoordinationSettingsRequest) Reset() {
+	*x = CoordinationSettingsRequest{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[106]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CoordinationSettingsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CoordinationSettingsRequest) ProtoMessage() {}
+
+func (x *CoordinationSettingsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[106]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CoordinationSettingsRequest.ProtoReflect.Descriptor instead.
+func (*CoordinationSettingsRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{106}
+}
+
+func (x *CoordinationSettingsRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *CoordinationSettingsRequest) GetExpectedRevision() string {
+	if x != nil {
+		return x.ExpectedRevision
+	}
+	return ""
+}
+
+func (x *CoordinationSettingsRequest) GetOverrides() *CoordinationLimits {
+	if x != nil {
+		return x.Overrides
+	}
+	return nil
+}
+
+func (x *CoordinationSettingsRequest) GetManual() bool {
+	if x != nil && x.Manual != nil {
+		return *x.Manual
+	}
+	return false
+}
+
+func (x *CoordinationSettingsRequest) GetInheritMode() bool {
+	if x != nil {
+		return x.InheritMode
+	}
+	return false
+}
+
+type CoordinationInspection struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	ThreadIds     []string               `protobuf:"bytes,3,rep,name=thread_ids,json=threadIds,proto3" json:"thread_ids,omitempty"`
+	StopRequired  bool                   `protobuf:"varint,4,opt,name=stop_required,json=stopRequired,proto3" json:"stop_required,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CoordinationInspection) Reset() {
+	*x = CoordinationInspection{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[107]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CoordinationInspection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CoordinationInspection) ProtoMessage() {}
+
+func (x *CoordinationInspection) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[107]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CoordinationInspection.ProtoReflect.Descriptor instead.
+func (*CoordinationInspection) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{107}
+}
+
+func (x *CoordinationInspection) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CoordinationInspection) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *CoordinationInspection) GetThreadIds() []string {
+	if x != nil {
+		return x.ThreadIds
+	}
+	return nil
+}
+
+func (x *CoordinationInspection) GetStopRequired() bool {
+	if x != nil {
+		return x.StopRequired
+	}
+	return false
+}
+
+type CoordinationSettingsResponse struct {
+	state           protoimpl.MessageState    `protogen:"open.v1"`
+	ProjectId       string                    `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Revision        string                    `protobuf:"bytes,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	Overrides       *CoordinationLimits       `protobuf:"bytes,3,opt,name=overrides,proto3" json:"overrides,omitempty"`
+	Inherited       *CoordinationLimits       `protobuf:"bytes,4,opt,name=inherited,proto3" json:"inherited,omitempty"`
+	Effective       *CoordinationLimits       `protobuf:"bytes,5,opt,name=effective,proto3" json:"effective,omitempty"`
+	Ceiling         *CoordinationLimits       `protobuf:"bytes,6,opt,name=ceiling,proto3" json:"ceiling,omitempty"`
+	Active          uint32                    `protobuf:"varint,7,opt,name=active,proto3" json:"active,omitempty"`
+	WavesUsed       uint32                    `protobuf:"varint,8,opt,name=waves_used,json=wavesUsed,proto3" json:"waves_used,omitempty"`
+	RepairsUsed     uint32                    `protobuf:"varint,9,opt,name=repairs_used,json=repairsUsed,proto3" json:"repairs_used,omitempty"`
+	Inspections     []*CoordinationInspection `protobuf:"bytes,10,rep,name=inspections,proto3" json:"inspections,omitempty"`
+	Manual          *bool                     `protobuf:"varint,11,opt,name=manual,proto3,oneof" json:"manual,omitempty"`
+	InheritedManual *bool                     `protobuf:"varint,12,opt,name=inherited_manual,json=inheritedManual,proto3,oneof" json:"inherited_manual,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *CoordinationSettingsResponse) Reset() {
+	*x = CoordinationSettingsResponse{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[108]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CoordinationSettingsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CoordinationSettingsResponse) ProtoMessage() {}
+
+func (x *CoordinationSettingsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[108]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CoordinationSettingsResponse.ProtoReflect.Descriptor instead.
+func (*CoordinationSettingsResponse) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{108}
+}
+
+func (x *CoordinationSettingsResponse) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *CoordinationSettingsResponse) GetRevision() string {
+	if x != nil {
+		return x.Revision
+	}
+	return ""
+}
+
+func (x *CoordinationSettingsResponse) GetOverrides() *CoordinationLimits {
+	if x != nil {
+		return x.Overrides
+	}
+	return nil
+}
+
+func (x *CoordinationSettingsResponse) GetInherited() *CoordinationLimits {
+	if x != nil {
+		return x.Inherited
+	}
+	return nil
+}
+
+func (x *CoordinationSettingsResponse) GetEffective() *CoordinationLimits {
+	if x != nil {
+		return x.Effective
+	}
+	return nil
+}
+
+func (x *CoordinationSettingsResponse) GetCeiling() *CoordinationLimits {
+	if x != nil {
+		return x.Ceiling
+	}
+	return nil
+}
+
+func (x *CoordinationSettingsResponse) GetActive() uint32 {
+	if x != nil {
+		return x.Active
+	}
+	return 0
+}
+
+func (x *CoordinationSettingsResponse) GetWavesUsed() uint32 {
+	if x != nil {
+		return x.WavesUsed
+	}
+	return 0
+}
+
+func (x *CoordinationSettingsResponse) GetRepairsUsed() uint32 {
+	if x != nil {
+		return x.RepairsUsed
+	}
+	return 0
+}
+
+func (x *CoordinationSettingsResponse) GetInspections() []*CoordinationInspection {
+	if x != nil {
+		return x.Inspections
+	}
+	return nil
+}
+
+func (x *CoordinationSettingsResponse) GetManual() bool {
+	if x != nil && x.Manual != nil {
+		return *x.Manual
+	}
+	return false
+}
+
+func (x *CoordinationSettingsResponse) GetInheritedManual() bool {
+	if x != nil && x.InheritedManual != nil {
+		return *x.InheritedManual
+	}
+	return false
+}
+
+type CoordinationResolveRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId        string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	InspectionId     string                 `protobuf:"bytes,2,opt,name=inspection_id,json=inspectionId,proto3" json:"inspection_id,omitempty"`
+	ConfirmedStopped bool                   `protobuf:"varint,3,opt,name=confirmed_stopped,json=confirmedStopped,proto3" json:"confirmed_stopped,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *CoordinationResolveRequest) Reset() {
+	*x = CoordinationResolveRequest{}
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[109]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CoordinationResolveRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CoordinationResolveRequest) ProtoMessage() {}
+
+func (x *CoordinationResolveRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[109]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CoordinationResolveRequest.ProtoReflect.Descriptor instead.
+func (*CoordinationResolveRequest) Descriptor() ([]byte, []int) {
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{109}
+}
+
+func (x *CoordinationResolveRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *CoordinationResolveRequest) GetInspectionId() string {
+	if x != nil {
+		return x.InspectionId
+	}
+	return ""
+}
+
+func (x *CoordinationResolveRequest) GetConfirmedStopped() bool {
+	if x != nil {
+		return x.ConfirmedStopped
+	}
+	return false
+}
+
 type ProjectConfigScript struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -7839,7 +8267,7 @@ type ProjectConfigScript struct {
 
 func (x *ProjectConfigScript) Reset() {
 	*x = ProjectConfigScript{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[105]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7851,7 +8279,7 @@ func (x *ProjectConfigScript) String() string {
 func (*ProjectConfigScript) ProtoMessage() {}
 
 func (x *ProjectConfigScript) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[105]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7864,7 +8292,7 @@ func (x *ProjectConfigScript) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectConfigScript.ProtoReflect.Descriptor instead.
 func (*ProjectConfigScript) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{105}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *ProjectConfigScript) GetName() string {
@@ -7903,15 +8331,16 @@ func (x *ProjectConfigScript) GetTrusted() bool {
 }
 
 type ProjectConfigGetRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId         string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	VerificationRunId string                 `protobuf:"bytes,2,opt,name=verification_run_id,json=verificationRunId,proto3" json:"verification_run_id,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ProjectConfigGetRequest) Reset() {
 	*x = ProjectConfigGetRequest{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[106]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7923,7 +8352,7 @@ func (x *ProjectConfigGetRequest) String() string {
 func (*ProjectConfigGetRequest) ProtoMessage() {}
 
 func (x *ProjectConfigGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[106]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7936,12 +8365,19 @@ func (x *ProjectConfigGetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectConfigGetRequest.ProtoReflect.Descriptor instead.
 func (*ProjectConfigGetRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{106}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *ProjectConfigGetRequest) GetProjectId() string {
 	if x != nil {
 		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *ProjectConfigGetRequest) GetVerificationRunId() string {
+	if x != nil {
+		return x.VerificationRunId
 	}
 	return ""
 }
@@ -7959,13 +8395,15 @@ type ProjectConfigResponse struct {
 	DefaultModel       string                 `protobuf:"bytes,9,opt,name=default_model,json=defaultModel,proto3" json:"default_model,omitempty"`
 	DefaultProfile     string                 `protobuf:"bytes,10,opt,name=default_profile,json=defaultProfile,proto3" json:"default_profile,omitempty"`
 	RequireQualityGate bool                   `protobuf:"varint,11,opt,name=require_quality_gate,json=requireQualityGate,proto3" json:"require_quality_gate,omitempty"`
+	VerificationRunId  string                 `protobuf:"bytes,12,opt,name=verification_run_id,json=verificationRunId,proto3" json:"verification_run_id,omitempty"`
+	VerifiedCommit     string                 `protobuf:"bytes,13,opt,name=verified_commit,json=verifiedCommit,proto3" json:"verified_commit,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ProjectConfigResponse) Reset() {
 	*x = ProjectConfigResponse{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[107]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7977,7 +8415,7 @@ func (x *ProjectConfigResponse) String() string {
 func (*ProjectConfigResponse) ProtoMessage() {}
 
 func (x *ProjectConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[107]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7990,7 +8428,7 @@ func (x *ProjectConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectConfigResponse.ProtoReflect.Descriptor instead.
 func (*ProjectConfigResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{107}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *ProjectConfigResponse) GetProjectId() string {
@@ -8070,6 +8508,20 @@ func (x *ProjectConfigResponse) GetRequireQualityGate() bool {
 	return false
 }
 
+func (x *ProjectConfigResponse) GetVerificationRunId() string {
+	if x != nil {
+		return x.VerificationRunId
+	}
+	return ""
+}
+
+func (x *ProjectConfigResponse) GetVerifiedCommit() string {
+	if x != nil {
+		return x.VerifiedCommit
+	}
+	return ""
+}
+
 type ProjectConfigRunScriptRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
@@ -8083,7 +8535,7 @@ type ProjectConfigRunScriptRequest struct {
 
 func (x *ProjectConfigRunScriptRequest) Reset() {
 	*x = ProjectConfigRunScriptRequest{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[108]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8095,7 +8547,7 @@ func (x *ProjectConfigRunScriptRequest) String() string {
 func (*ProjectConfigRunScriptRequest) ProtoMessage() {}
 
 func (x *ProjectConfigRunScriptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[108]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8108,7 +8560,7 @@ func (x *ProjectConfigRunScriptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectConfigRunScriptRequest.ProtoReflect.Descriptor instead.
 func (*ProjectConfigRunScriptRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{108}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *ProjectConfigRunScriptRequest) GetProjectId() string {
@@ -8160,7 +8612,7 @@ type ProjectConfigRunScriptResponse struct {
 
 func (x *ProjectConfigRunScriptResponse) Reset() {
 	*x = ProjectConfigRunScriptResponse{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[109]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8172,7 +8624,7 @@ func (x *ProjectConfigRunScriptResponse) String() string {
 func (*ProjectConfigRunScriptResponse) ProtoMessage() {}
 
 func (x *ProjectConfigRunScriptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[109]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8185,7 +8637,7 @@ func (x *ProjectConfigRunScriptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectConfigRunScriptResponse.ProtoReflect.Descriptor instead.
 func (*ProjectConfigRunScriptResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{109}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *ProjectConfigRunScriptResponse) GetScriptName() string {
@@ -8246,7 +8698,7 @@ type ListeningPortEntry struct {
 
 func (x *ListeningPortEntry) Reset() {
 	*x = ListeningPortEntry{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[110]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8258,7 +8710,7 @@ func (x *ListeningPortEntry) String() string {
 func (*ListeningPortEntry) ProtoMessage() {}
 
 func (x *ListeningPortEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[110]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8271,7 +8723,7 @@ func (x *ListeningPortEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListeningPortEntry.ProtoReflect.Descriptor instead.
 func (*ListeningPortEntry) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{110}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *ListeningPortEntry) GetPort() int32 {
@@ -8339,7 +8791,7 @@ type PortsListRequest struct {
 
 func (x *PortsListRequest) Reset() {
 	*x = PortsListRequest{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[111]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8351,7 +8803,7 @@ func (x *PortsListRequest) String() string {
 func (*PortsListRequest) ProtoMessage() {}
 
 func (x *PortsListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[111]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8364,7 +8816,7 @@ func (x *PortsListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortsListRequest.ProtoReflect.Descriptor instead.
 func (*PortsListRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{111}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *PortsListRequest) GetProjectId() string {
@@ -8383,7 +8835,7 @@ type PortsListResponse struct {
 
 func (x *PortsListResponse) Reset() {
 	*x = PortsListResponse{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[112]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8395,7 +8847,7 @@ func (x *PortsListResponse) String() string {
 func (*PortsListResponse) ProtoMessage() {}
 
 func (x *PortsListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[112]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8408,7 +8860,7 @@ func (x *PortsListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortsListResponse.ProtoReflect.Descriptor instead.
 func (*PortsListResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{112}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *PortsListResponse) GetPorts() []*ListeningPortEntry {
@@ -8429,7 +8881,7 @@ type PortsKillRequest struct {
 
 func (x *PortsKillRequest) Reset() {
 	*x = PortsKillRequest{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[113]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8441,7 +8893,7 @@ func (x *PortsKillRequest) String() string {
 func (*PortsKillRequest) ProtoMessage() {}
 
 func (x *PortsKillRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[113]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8454,7 +8906,7 @@ func (x *PortsKillRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortsKillRequest.ProtoReflect.Descriptor instead.
 func (*PortsKillRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{113}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *PortsKillRequest) GetPid() int32 {
@@ -8489,7 +8941,7 @@ type PortsKillResponse struct {
 
 func (x *PortsKillResponse) Reset() {
 	*x = PortsKillResponse{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[114]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8501,7 +8953,7 @@ func (x *PortsKillResponse) String() string {
 func (*PortsKillResponse) ProtoMessage() {}
 
 func (x *PortsKillResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[114]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8514,7 +8966,7 @@ func (x *PortsKillResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortsKillResponse.ProtoReflect.Descriptor instead.
 func (*PortsKillResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{114}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *PortsKillResponse) GetKilled() bool {
@@ -8550,7 +9002,7 @@ type GitHubCheckRun struct {
 
 func (x *GitHubCheckRun) Reset() {
 	*x = GitHubCheckRun{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[115]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8562,7 +9014,7 @@ func (x *GitHubCheckRun) String() string {
 func (*GitHubCheckRun) ProtoMessage() {}
 
 func (x *GitHubCheckRun) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[115]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8575,7 +9027,7 @@ func (x *GitHubCheckRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubCheckRun.ProtoReflect.Descriptor instead.
 func (*GitHubCheckRun) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{115}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *GitHubCheckRun) GetName() string {
@@ -8616,7 +9068,7 @@ type GitHubPullRequestStatusRequest struct {
 
 func (x *GitHubPullRequestStatusRequest) Reset() {
 	*x = GitHubPullRequestStatusRequest{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[116]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8628,7 +9080,7 @@ func (x *GitHubPullRequestStatusRequest) String() string {
 func (*GitHubPullRequestStatusRequest) ProtoMessage() {}
 
 func (x *GitHubPullRequestStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[116]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8641,7 +9093,7 @@ func (x *GitHubPullRequestStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubPullRequestStatusRequest.ProtoReflect.Descriptor instead.
 func (*GitHubPullRequestStatusRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{116}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *GitHubPullRequestStatusRequest) GetProjectId() string {
@@ -8679,7 +9131,7 @@ type GitHubPullRequestStatusResponse struct {
 
 func (x *GitHubPullRequestStatusResponse) Reset() {
 	*x = GitHubPullRequestStatusResponse{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[117]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8691,7 +9143,7 @@ func (x *GitHubPullRequestStatusResponse) String() string {
 func (*GitHubPullRequestStatusResponse) ProtoMessage() {}
 
 func (x *GitHubPullRequestStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[117]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8704,7 +9156,7 @@ func (x *GitHubPullRequestStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubPullRequestStatusResponse.ProtoReflect.Descriptor instead.
 func (*GitHubPullRequestStatusResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{117}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *GitHubPullRequestStatusResponse) GetGhAvailable() bool {
@@ -8812,7 +9264,7 @@ type GitHubPullRequestCreateRequest struct {
 
 func (x *GitHubPullRequestCreateRequest) Reset() {
 	*x = GitHubPullRequestCreateRequest{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[118]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8824,7 +9276,7 @@ func (x *GitHubPullRequestCreateRequest) String() string {
 func (*GitHubPullRequestCreateRequest) ProtoMessage() {}
 
 func (x *GitHubPullRequestCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[118]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8837,7 +9289,7 @@ func (x *GitHubPullRequestCreateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubPullRequestCreateRequest.ProtoReflect.Descriptor instead.
 func (*GitHubPullRequestCreateRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{118}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *GitHubPullRequestCreateRequest) GetProjectId() string {
@@ -8895,7 +9347,7 @@ type StorageCleanupCategory struct {
 
 func (x *StorageCleanupCategory) Reset() {
 	*x = StorageCleanupCategory{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[119]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8907,7 +9359,7 @@ func (x *StorageCleanupCategory) String() string {
 func (*StorageCleanupCategory) ProtoMessage() {}
 
 func (x *StorageCleanupCategory) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[119]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8920,7 +9372,7 @@ func (x *StorageCleanupCategory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageCleanupCategory.ProtoReflect.Descriptor instead.
 func (*StorageCleanupCategory) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{119}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *StorageCleanupCategory) GetId() string {
@@ -8966,7 +9418,7 @@ type StorageCleanupScanRequest struct {
 
 func (x *StorageCleanupScanRequest) Reset() {
 	*x = StorageCleanupScanRequest{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[120]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8978,7 +9430,7 @@ func (x *StorageCleanupScanRequest) String() string {
 func (*StorageCleanupScanRequest) ProtoMessage() {}
 
 func (x *StorageCleanupScanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[120]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8991,7 +9443,7 @@ func (x *StorageCleanupScanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageCleanupScanRequest.ProtoReflect.Descriptor instead.
 func (*StorageCleanupScanRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{120}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{125}
 }
 
 type StorageCleanupScanResponse struct {
@@ -9004,7 +9456,7 @@ type StorageCleanupScanResponse struct {
 
 func (x *StorageCleanupScanResponse) Reset() {
 	*x = StorageCleanupScanResponse{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[121]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9016,7 +9468,7 @@ func (x *StorageCleanupScanResponse) String() string {
 func (*StorageCleanupScanResponse) ProtoMessage() {}
 
 func (x *StorageCleanupScanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[121]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9029,7 +9481,7 @@ func (x *StorageCleanupScanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageCleanupScanResponse.ProtoReflect.Descriptor instead.
 func (*StorageCleanupScanResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{121}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *StorageCleanupScanResponse) GetTotalBytes() int64 {
@@ -9057,7 +9509,7 @@ type StorageCleanupRunRequest struct {
 
 func (x *StorageCleanupRunRequest) Reset() {
 	*x = StorageCleanupRunRequest{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[122]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9069,7 +9521,7 @@ func (x *StorageCleanupRunRequest) String() string {
 func (*StorageCleanupRunRequest) ProtoMessage() {}
 
 func (x *StorageCleanupRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[122]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9082,7 +9534,7 @@ func (x *StorageCleanupRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageCleanupRunRequest.ProtoReflect.Descriptor instead.
 func (*StorageCleanupRunRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{122}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *StorageCleanupRunRequest) GetCategoryIds() []string {
@@ -9119,7 +9571,7 @@ type StorageCleanupRunResponse struct {
 
 func (x *StorageCleanupRunResponse) Reset() {
 	*x = StorageCleanupRunResponse{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[123]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9131,7 +9583,7 @@ func (x *StorageCleanupRunResponse) String() string {
 func (*StorageCleanupRunResponse) ProtoMessage() {}
 
 func (x *StorageCleanupRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[123]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9144,7 +9596,7 @@ func (x *StorageCleanupRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageCleanupRunResponse.ProtoReflect.Descriptor instead.
 func (*StorageCleanupRunResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{123}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *StorageCleanupRunResponse) GetBytesFreed() int64 {
@@ -9198,7 +9650,7 @@ type LanguageServer struct {
 
 func (x *LanguageServer) Reset() {
 	*x = LanguageServer{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[124]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9210,7 +9662,7 @@ func (x *LanguageServer) String() string {
 func (*LanguageServer) ProtoMessage() {}
 
 func (x *LanguageServer) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[124]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9223,7 +9675,7 @@ func (x *LanguageServer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LanguageServer.ProtoReflect.Descriptor instead.
 func (*LanguageServer) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{124}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *LanguageServer) GetLanguage() string {
@@ -9296,7 +9748,7 @@ type NavigationSettingsRequest struct {
 
 func (x *NavigationSettingsRequest) Reset() {
 	*x = NavigationSettingsRequest{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[125]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9308,7 +9760,7 @@ func (x *NavigationSettingsRequest) String() string {
 func (*NavigationSettingsRequest) ProtoMessage() {}
 
 func (x *NavigationSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[125]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9321,7 +9773,7 @@ func (x *NavigationSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NavigationSettingsRequest.ProtoReflect.Descriptor instead.
 func (*NavigationSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{125}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *NavigationSettingsRequest) GetAction() string {
@@ -9380,7 +9832,7 @@ type NavigationSettingsResponse struct {
 
 func (x *NavigationSettingsResponse) Reset() {
 	*x = NavigationSettingsResponse{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[126]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9392,7 +9844,7 @@ func (x *NavigationSettingsResponse) String() string {
 func (*NavigationSettingsResponse) ProtoMessage() {}
 
 func (x *NavigationSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[126]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9405,7 +9857,7 @@ func (x *NavigationSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NavigationSettingsResponse.ProtoReflect.Descriptor instead.
 func (*NavigationSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{126}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *NavigationSettingsResponse) GetEnabled() bool {
@@ -9467,7 +9919,7 @@ type CodeNavigationRequest struct {
 
 func (x *CodeNavigationRequest) Reset() {
 	*x = CodeNavigationRequest{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[127]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9479,7 +9931,7 @@ func (x *CodeNavigationRequest) String() string {
 func (*CodeNavigationRequest) ProtoMessage() {}
 
 func (x *CodeNavigationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[127]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9492,7 +9944,7 @@ func (x *CodeNavigationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CodeNavigationRequest.ProtoReflect.Descriptor instead.
 func (*CodeNavigationRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{127}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *CodeNavigationRequest) GetProjectId() string {
@@ -9575,7 +10027,7 @@ type CodeLocation struct {
 
 func (x *CodeLocation) Reset() {
 	*x = CodeLocation{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[128]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9587,7 +10039,7 @@ func (x *CodeLocation) String() string {
 func (*CodeLocation) ProtoMessage() {}
 
 func (x *CodeLocation) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[128]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9600,7 +10052,7 @@ func (x *CodeLocation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CodeLocation.ProtoReflect.Descriptor instead.
 func (*CodeLocation) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{128}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *CodeLocation) GetPath() string {
@@ -9682,7 +10134,7 @@ type CodeNavigationResponse struct {
 
 func (x *CodeNavigationResponse) Reset() {
 	*x = CodeNavigationResponse{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[129]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9694,7 +10146,7 @@ func (x *CodeNavigationResponse) String() string {
 func (*CodeNavigationResponse) ProtoMessage() {}
 
 func (x *CodeNavigationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[129]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9707,7 +10159,7 @@ func (x *CodeNavigationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CodeNavigationResponse.ProtoReflect.Descriptor instead.
 func (*CodeNavigationResponse) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{129}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *CodeNavigationResponse) GetStatus() string {
@@ -9782,7 +10234,7 @@ type GitHubReviewRequest struct {
 
 func (x *GitHubReviewRequest) Reset() {
 	*x = GitHubReviewRequest{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[130]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9794,7 +10246,7 @@ func (x *GitHubReviewRequest) String() string {
 func (*GitHubReviewRequest) ProtoMessage() {}
 
 func (x *GitHubReviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[130]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9807,7 +10259,7 @@ func (x *GitHubReviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubReviewRequest.ProtoReflect.Descriptor instead.
 func (*GitHubReviewRequest) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{130}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *GitHubReviewRequest) GetProjectId() string {
@@ -9877,7 +10329,7 @@ type GitHubReviewCommit struct {
 
 func (x *GitHubReviewCommit) Reset() {
 	*x = GitHubReviewCommit{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[131]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9889,7 +10341,7 @@ func (x *GitHubReviewCommit) String() string {
 func (*GitHubReviewCommit) ProtoMessage() {}
 
 func (x *GitHubReviewCommit) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[131]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9902,7 +10354,7 @@ func (x *GitHubReviewCommit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubReviewCommit.ProtoReflect.Descriptor instead.
 func (*GitHubReviewCommit) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{131}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *GitHubReviewCommit) GetSha() string {
@@ -9940,7 +10392,7 @@ type GitHubReviewComment struct {
 
 func (x *GitHubReviewComment) Reset() {
 	*x = GitHubReviewComment{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[132]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9952,7 +10404,7 @@ func (x *GitHubReviewComment) String() string {
 func (*GitHubReviewComment) ProtoMessage() {}
 
 func (x *GitHubReviewComment) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[132]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9965,7 +10417,7 @@ func (x *GitHubReviewComment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubReviewComment.ProtoReflect.Descriptor instead.
 func (*GitHubReviewComment) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{132}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *GitHubReviewComment) GetId() string {
@@ -10029,7 +10481,7 @@ type GitHubReviewThread struct {
 
 func (x *GitHubReviewThread) Reset() {
 	*x = GitHubReviewThread{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[133]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10041,7 +10493,7 @@ func (x *GitHubReviewThread) String() string {
 func (*GitHubReviewThread) ProtoMessage() {}
 
 func (x *GitHubReviewThread) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[133]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10054,7 +10506,7 @@ func (x *GitHubReviewThread) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubReviewThread.ProtoReflect.Descriptor instead.
 func (*GitHubReviewThread) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{133}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *GitHubReviewThread) GetId() string {
@@ -10148,7 +10600,7 @@ type GitHubReviewFile struct {
 
 func (x *GitHubReviewFile) Reset() {
 	*x = GitHubReviewFile{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[134]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10160,7 +10612,7 @@ func (x *GitHubReviewFile) String() string {
 func (*GitHubReviewFile) ProtoMessage() {}
 
 func (x *GitHubReviewFile) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[134]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10173,7 +10625,7 @@ func (x *GitHubReviewFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubReviewFile.ProtoReflect.Descriptor instead.
 func (*GitHubReviewFile) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{134}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *GitHubReviewFile) GetPath() string {
@@ -10233,7 +10685,7 @@ type GitHubReviewEvent struct {
 
 func (x *GitHubReviewEvent) Reset() {
 	*x = GitHubReviewEvent{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[135]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10245,7 +10697,7 @@ func (x *GitHubReviewEvent) String() string {
 func (*GitHubReviewEvent) ProtoMessage() {}
 
 func (x *GitHubReviewEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[135]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10258,7 +10710,7 @@ func (x *GitHubReviewEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubReviewEvent.ProtoReflect.Descriptor instead.
 func (*GitHubReviewEvent) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{135}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *GitHubReviewEvent) GetId() string {
@@ -10320,7 +10772,7 @@ type GitHubReviewer struct {
 
 func (x *GitHubReviewer) Reset() {
 	*x = GitHubReviewer{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[136]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10332,7 +10784,7 @@ func (x *GitHubReviewer) String() string {
 func (*GitHubReviewer) ProtoMessage() {}
 
 func (x *GitHubReviewer) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[136]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10345,7 +10797,7 @@ func (x *GitHubReviewer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubReviewer.ProtoReflect.Descriptor instead.
 func (*GitHubReviewer) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{136}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *GitHubReviewer) GetName() string {
@@ -10387,7 +10839,7 @@ type GitHubReview struct {
 
 func (x *GitHubReview) Reset() {
 	*x = GitHubReview{}
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[137]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10399,7 +10851,7 @@ func (x *GitHubReview) String() string {
 func (*GitHubReview) ProtoMessage() {}
 
 func (x *GitHubReview) ProtoReflect() protoreflect.Message {
-	mi := &file_solir_clef_v1_workspace_proto_msgTypes[137]
+	mi := &file_solir_clef_v1_workspace_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10412,7 +10864,7 @@ func (x *GitHubReview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitHubReview.ProtoReflect.Descriptor instead.
 func (*GitHubReview) Descriptor() ([]byte, []int) {
-	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{137}
+	return file_solir_clef_v1_workspace_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *GitHubReview) GetStatus() *GitHubPullRequestStatusResponse {
@@ -10555,7 +11007,7 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"cluster_id\x18\v \x01(\tR\tclusterId\x12.\n" +
 	"\x13remote_workspace_id\x18\f \x01(\tR\x11remoteWorkspaceId\x12.\n" +
 	"\x13bound_directory_ids\x18\r \x03(\tR\x11boundDirectoryIds\x12\x1e\n" +
-	"\vssh_host_id\x18\x0e \x01(\tR\tsshHostId\"\x88\x02\n" +
+	"\vssh_host_id\x18\x0e \x01(\tR\tsshHostId\"\xd8\x02\n" +
 	"\x14CreateProjectRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12)\n" +
@@ -10563,7 +11015,9 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\x04dirs\x18\x04 \x03(\tR\x04dirs\x12H\n" +
 	"\rexecution_env\x18\x05 \x01(\x0e2#.solir.clef.v1.ExecutionEnvironmentR\fexecutionEnv\x12\x1e\n" +
 	"\vssh_host_id\x18\x06 \x01(\tR\tsshHostId\x12!\n" +
-	"\finspect_only\x18\a \x01(\bR\vinspectOnly\"5\n" +
+	"\finspect_only\x18\a \x01(\bR\vinspectOnly\x12+\n" +
+	"\x11managed_workspace\x18\b \x01(\bR\x10managedWorkspace\x12!\n" +
+	"\finitial_goal\x18\t \x01(\tR\vinitialGoal\"5\n" +
 	"\x14DeleteProjectRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"V\n" +
@@ -11284,16 +11738,67 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\x06detail\x18\x02 \x01(\tR\x06detail\x12\x19\n" +
 	"\broot_key\x18\x03 \x01(\tR\arootKey\x12\x1d\n" +
 	"\n" +
-	"source_url\x18\x04 \x01(\tR\tsourceUrl\"\x9a\x01\n" +
+	"source_url\x18\x04 \x01(\tR\tsourceUrl\"\xfa\x01\n" +
+	"\x12CoordinationLimits\x12%\n" +
+	"\vsuggestions\x18\x01 \x01(\rH\x00R\vsuggestions\x88\x01\x01\x12\x1b\n" +
+	"\x06starts\x18\x02 \x01(\rH\x01R\x06starts\x88\x01\x01\x12%\n" +
+	"\vconcurrency\x18\x03 \x01(\rH\x02R\vconcurrency\x88\x01\x01\x12\x19\n" +
+	"\x05waves\x18\x04 \x01(\rH\x03R\x05waves\x88\x01\x01\x12\x1d\n" +
+	"\arepairs\x18\x05 \x01(\rH\x04R\arepairs\x88\x01\x01B\x0e\n" +
+	"\f_suggestionsB\t\n" +
+	"\a_startsB\x0e\n" +
+	"\f_concurrencyB\b\n" +
+	"\x06_wavesB\n" +
+	"\n" +
+	"\b_repairs\"\xf5\x01\n" +
+	"\x1bCoordinationSettingsRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12+\n" +
+	"\x11expected_revision\x18\x02 \x01(\tR\x10expectedRevision\x12?\n" +
+	"\toverrides\x18\x03 \x01(\v2!.solir.clef.v1.CoordinationLimitsR\toverrides\x12\x1b\n" +
+	"\x06manual\x18\x04 \x01(\bH\x00R\x06manual\x88\x01\x01\x12!\n" +
+	"\finherit_mode\x18\x05 \x01(\bR\vinheritModeB\t\n" +
+	"\a_manual\"\x8b\x01\n" +
+	"\x16CoordinationInspection\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x1d\n" +
+	"\n" +
+	"thread_ids\x18\x03 \x03(\tR\tthreadIds\x12#\n" +
+	"\rstop_required\x18\x04 \x01(\bR\fstopRequired\"\xe9\x04\n" +
+	"\x1cCoordinationSettingsResponse\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\tR\brevision\x12?\n" +
+	"\toverrides\x18\x03 \x01(\v2!.solir.clef.v1.CoordinationLimitsR\toverrides\x12?\n" +
+	"\tinherited\x18\x04 \x01(\v2!.solir.clef.v1.CoordinationLimitsR\tinherited\x12?\n" +
+	"\teffective\x18\x05 \x01(\v2!.solir.clef.v1.CoordinationLimitsR\teffective\x12;\n" +
+	"\aceiling\x18\x06 \x01(\v2!.solir.clef.v1.CoordinationLimitsR\aceiling\x12\x16\n" +
+	"\x06active\x18\a \x01(\rR\x06active\x12\x1d\n" +
+	"\n" +
+	"waves_used\x18\b \x01(\rR\twavesUsed\x12!\n" +
+	"\frepairs_used\x18\t \x01(\rR\vrepairsUsed\x12G\n" +
+	"\vinspections\x18\n" +
+	" \x03(\v2%.solir.clef.v1.CoordinationInspectionR\vinspections\x12\x1b\n" +
+	"\x06manual\x18\v \x01(\bH\x00R\x06manual\x88\x01\x01\x12.\n" +
+	"\x10inherited_manual\x18\f \x01(\bH\x01R\x0finheritedManual\x88\x01\x01B\t\n" +
+	"\a_manualB\x13\n" +
+	"\x11_inherited_manual\"\x8d\x01\n" +
+	"\x1aCoordinationResolveRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12#\n" +
+	"\rinspection_id\x18\x02 \x01(\tR\finspectionId\x12+\n" +
+	"\x11confirmed_stopped\x18\x03 \x01(\bR\x10confirmedStopped\"\x9a\x01\n" +
 	"\x13ProjectConfigScript\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12\x14\n" +
 	"\x05phase\x18\x03 \x01(\tR\x05phase\x12%\n" +
 	"\x0econtent_sha256\x18\x04 \x01(\tR\rcontentSha256\x12\x18\n" +
-	"\atrusted\x18\x05 \x01(\bR\atrusted\"8\n" +
+	"\atrusted\x18\x05 \x01(\bR\atrusted\"h\n" +
 	"\x17ProjectConfigGetRequest\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x01 \x01(\tR\tprojectId\"\x94\x04\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12.\n" +
+	"\x13verification_run_id\x18\x02 \x01(\tR\x11verificationRunId\"\xed\x04\n" +
 	"\x15ProjectConfigResponse\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1f\n" +
@@ -11309,7 +11814,9 @@ const file_solir_clef_v1_workspace_proto_rawDesc = "" +
 	"\rdefault_model\x18\t \x01(\tR\fdefaultModel\x12'\n" +
 	"\x0fdefault_profile\x18\n" +
 	" \x01(\tR\x0edefaultProfile\x120\n" +
-	"\x14require_quality_gate\x18\v \x01(\bR\x12requireQualityGate\"\xb9\x01\n" +
+	"\x14require_quality_gate\x18\v \x01(\bR\x12requireQualityGate\x12.\n" +
+	"\x13verification_run_id\x18\f \x01(\tR\x11verificationRunId\x12'\n" +
+	"\x0fverified_commit\x18\r \x01(\tR\x0everifiedCommit\"\xb9\x01\n" +
 	"\x1dProjectConfigRunScriptRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1d\n" +
@@ -11581,7 +12088,7 @@ func file_solir_clef_v1_workspace_proto_rawDescGZIP() []byte {
 }
 
 var file_solir_clef_v1_workspace_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_solir_clef_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 146)
+var file_solir_clef_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 151)
 var file_solir_clef_v1_workspace_proto_goTypes = []any{
 	(PtyProfile)(0),                         // 0: solir.clef.v1.PtyProfile
 	(*Project)(nil),                         // 1: solir.clef.v1.Project
@@ -11689,72 +12196,77 @@ var file_solir_clef_v1_workspace_proto_goTypes = []any{
 	(*GitCommitEntry)(nil),                  // 103: solir.clef.v1.GitCommitEntry
 	(*GitLogAndSyncRequest)(nil),            // 104: solir.clef.v1.GitLogAndSyncRequest
 	(*GitLogAndSyncResponse)(nil),           // 105: solir.clef.v1.GitLogAndSyncResponse
-	(*ProjectConfigScript)(nil),             // 106: solir.clef.v1.ProjectConfigScript
-	(*ProjectConfigGetRequest)(nil),         // 107: solir.clef.v1.ProjectConfigGetRequest
-	(*ProjectConfigResponse)(nil),           // 108: solir.clef.v1.ProjectConfigResponse
-	(*ProjectConfigRunScriptRequest)(nil),   // 109: solir.clef.v1.ProjectConfigRunScriptRequest
-	(*ProjectConfigRunScriptResponse)(nil),  // 110: solir.clef.v1.ProjectConfigRunScriptResponse
-	(*ListeningPortEntry)(nil),              // 111: solir.clef.v1.ListeningPortEntry
-	(*PortsListRequest)(nil),                // 112: solir.clef.v1.PortsListRequest
-	(*PortsListResponse)(nil),               // 113: solir.clef.v1.PortsListResponse
-	(*PortsKillRequest)(nil),                // 114: solir.clef.v1.PortsKillRequest
-	(*PortsKillResponse)(nil),               // 115: solir.clef.v1.PortsKillResponse
-	(*GitHubCheckRun)(nil),                  // 116: solir.clef.v1.GitHubCheckRun
-	(*GitHubPullRequestStatusRequest)(nil),  // 117: solir.clef.v1.GitHubPullRequestStatusRequest
-	(*GitHubPullRequestStatusResponse)(nil), // 118: solir.clef.v1.GitHubPullRequestStatusResponse
-	(*GitHubPullRequestCreateRequest)(nil),  // 119: solir.clef.v1.GitHubPullRequestCreateRequest
-	(*StorageCleanupCategory)(nil),          // 120: solir.clef.v1.StorageCleanupCategory
-	(*StorageCleanupScanRequest)(nil),       // 121: solir.clef.v1.StorageCleanupScanRequest
-	(*StorageCleanupScanResponse)(nil),      // 122: solir.clef.v1.StorageCleanupScanResponse
-	(*StorageCleanupRunRequest)(nil),        // 123: solir.clef.v1.StorageCleanupRunRequest
-	(*StorageCleanupRunResponse)(nil),       // 124: solir.clef.v1.StorageCleanupRunResponse
-	(*LanguageServer)(nil),                  // 125: solir.clef.v1.LanguageServer
-	(*NavigationSettingsRequest)(nil),       // 126: solir.clef.v1.NavigationSettingsRequest
-	(*NavigationSettingsResponse)(nil),      // 127: solir.clef.v1.NavigationSettingsResponse
-	(*CodeNavigationRequest)(nil),           // 128: solir.clef.v1.CodeNavigationRequest
-	(*CodeLocation)(nil),                    // 129: solir.clef.v1.CodeLocation
-	(*CodeNavigationResponse)(nil),          // 130: solir.clef.v1.CodeNavigationResponse
-	(*GitHubReviewRequest)(nil),             // 131: solir.clef.v1.GitHubReviewRequest
-	(*GitHubReviewCommit)(nil),              // 132: solir.clef.v1.GitHubReviewCommit
-	(*GitHubReviewComment)(nil),             // 133: solir.clef.v1.GitHubReviewComment
-	(*GitHubReviewThread)(nil),              // 134: solir.clef.v1.GitHubReviewThread
-	(*GitHubReviewFile)(nil),                // 135: solir.clef.v1.GitHubReviewFile
-	(*GitHubReviewEvent)(nil),               // 136: solir.clef.v1.GitHubReviewEvent
-	(*GitHubReviewer)(nil),                  // 137: solir.clef.v1.GitHubReviewer
-	(*GitHubReview)(nil),                    // 138: solir.clef.v1.GitHubReview
-	nil,                                     // 139: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
-	nil,                                     // 140: solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
-	nil,                                     // 141: solir.clef.v1.MaasProvider.CliAssignmentsEntry
-	nil,                                     // 142: solir.clef.v1.MaasProvider.ModelProtocolsEntry
-	nil,                                     // 143: solir.clef.v1.MaasState.CliRoutingEntry
-	nil,                                     // 144: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
-	nil,                                     // 145: solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
-	nil,                                     // 146: solir.clef.v1.BootstrapResponse.TopicSeqsEntry
-	(ExecutionEnvironment)(0),               // 147: solir.clef.v1.ExecutionEnvironment
-	(*AgentCapabilities)(nil),               // 148: solir.clef.v1.AgentCapabilities
-	(PermissionMode)(0),                     // 149: solir.clef.v1.PermissionMode
-	(*SandboxSettings)(nil),                 // 150: solir.clef.v1.SandboxSettings
-	(*Session)(nil),                         // 151: solir.clef.v1.Session
-	(*ToolEntry)(nil),                       // 152: solir.clef.v1.ToolEntry
-	(*ApprovalRecord)(nil),                  // 153: solir.clef.v1.ApprovalRecord
-	(*StreamBlock)(nil),                     // 154: solir.clef.v1.StreamBlock
-	(*ConnectorSnapshot)(nil),               // 155: solir.clef.v1.ConnectorSnapshot
-	(*GuardianPolicy)(nil),                  // 156: solir.clef.v1.GuardianPolicy
+	(*CoordinationLimits)(nil),              // 106: solir.clef.v1.CoordinationLimits
+	(*CoordinationSettingsRequest)(nil),     // 107: solir.clef.v1.CoordinationSettingsRequest
+	(*CoordinationInspection)(nil),          // 108: solir.clef.v1.CoordinationInspection
+	(*CoordinationSettingsResponse)(nil),    // 109: solir.clef.v1.CoordinationSettingsResponse
+	(*CoordinationResolveRequest)(nil),      // 110: solir.clef.v1.CoordinationResolveRequest
+	(*ProjectConfigScript)(nil),             // 111: solir.clef.v1.ProjectConfigScript
+	(*ProjectConfigGetRequest)(nil),         // 112: solir.clef.v1.ProjectConfigGetRequest
+	(*ProjectConfigResponse)(nil),           // 113: solir.clef.v1.ProjectConfigResponse
+	(*ProjectConfigRunScriptRequest)(nil),   // 114: solir.clef.v1.ProjectConfigRunScriptRequest
+	(*ProjectConfigRunScriptResponse)(nil),  // 115: solir.clef.v1.ProjectConfigRunScriptResponse
+	(*ListeningPortEntry)(nil),              // 116: solir.clef.v1.ListeningPortEntry
+	(*PortsListRequest)(nil),                // 117: solir.clef.v1.PortsListRequest
+	(*PortsListResponse)(nil),               // 118: solir.clef.v1.PortsListResponse
+	(*PortsKillRequest)(nil),                // 119: solir.clef.v1.PortsKillRequest
+	(*PortsKillResponse)(nil),               // 120: solir.clef.v1.PortsKillResponse
+	(*GitHubCheckRun)(nil),                  // 121: solir.clef.v1.GitHubCheckRun
+	(*GitHubPullRequestStatusRequest)(nil),  // 122: solir.clef.v1.GitHubPullRequestStatusRequest
+	(*GitHubPullRequestStatusResponse)(nil), // 123: solir.clef.v1.GitHubPullRequestStatusResponse
+	(*GitHubPullRequestCreateRequest)(nil),  // 124: solir.clef.v1.GitHubPullRequestCreateRequest
+	(*StorageCleanupCategory)(nil),          // 125: solir.clef.v1.StorageCleanupCategory
+	(*StorageCleanupScanRequest)(nil),       // 126: solir.clef.v1.StorageCleanupScanRequest
+	(*StorageCleanupScanResponse)(nil),      // 127: solir.clef.v1.StorageCleanupScanResponse
+	(*StorageCleanupRunRequest)(nil),        // 128: solir.clef.v1.StorageCleanupRunRequest
+	(*StorageCleanupRunResponse)(nil),       // 129: solir.clef.v1.StorageCleanupRunResponse
+	(*LanguageServer)(nil),                  // 130: solir.clef.v1.LanguageServer
+	(*NavigationSettingsRequest)(nil),       // 131: solir.clef.v1.NavigationSettingsRequest
+	(*NavigationSettingsResponse)(nil),      // 132: solir.clef.v1.NavigationSettingsResponse
+	(*CodeNavigationRequest)(nil),           // 133: solir.clef.v1.CodeNavigationRequest
+	(*CodeLocation)(nil),                    // 134: solir.clef.v1.CodeLocation
+	(*CodeNavigationResponse)(nil),          // 135: solir.clef.v1.CodeNavigationResponse
+	(*GitHubReviewRequest)(nil),             // 136: solir.clef.v1.GitHubReviewRequest
+	(*GitHubReviewCommit)(nil),              // 137: solir.clef.v1.GitHubReviewCommit
+	(*GitHubReviewComment)(nil),             // 138: solir.clef.v1.GitHubReviewComment
+	(*GitHubReviewThread)(nil),              // 139: solir.clef.v1.GitHubReviewThread
+	(*GitHubReviewFile)(nil),                // 140: solir.clef.v1.GitHubReviewFile
+	(*GitHubReviewEvent)(nil),               // 141: solir.clef.v1.GitHubReviewEvent
+	(*GitHubReviewer)(nil),                  // 142: solir.clef.v1.GitHubReviewer
+	(*GitHubReview)(nil),                    // 143: solir.clef.v1.GitHubReview
+	nil,                                     // 144: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
+	nil,                                     // 145: solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
+	nil,                                     // 146: solir.clef.v1.MaasProvider.CliAssignmentsEntry
+	nil,                                     // 147: solir.clef.v1.MaasProvider.ModelProtocolsEntry
+	nil,                                     // 148: solir.clef.v1.MaasState.CliRoutingEntry
+	nil,                                     // 149: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
+	nil,                                     // 150: solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
+	nil,                                     // 151: solir.clef.v1.BootstrapResponse.TopicSeqsEntry
+	(ExecutionEnvironment)(0),               // 152: solir.clef.v1.ExecutionEnvironment
+	(*AgentCapabilities)(nil),               // 153: solir.clef.v1.AgentCapabilities
+	(PermissionMode)(0),                     // 154: solir.clef.v1.PermissionMode
+	(*SandboxSettings)(nil),                 // 155: solir.clef.v1.SandboxSettings
+	(*Session)(nil),                         // 156: solir.clef.v1.Session
+	(*ToolEntry)(nil),                       // 157: solir.clef.v1.ToolEntry
+	(*ApprovalRecord)(nil),                  // 158: solir.clef.v1.ApprovalRecord
+	(*StreamBlock)(nil),                     // 159: solir.clef.v1.StreamBlock
+	(*ConnectorSnapshot)(nil),               // 160: solir.clef.v1.ConnectorSnapshot
+	(*GuardianPolicy)(nil),                  // 161: solir.clef.v1.GuardianPolicy
 }
 var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
-	147, // 0: solir.clef.v1.Project.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
-	147, // 1: solir.clef.v1.CreateProjectRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	152, // 0: solir.clef.v1.Project.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
+	152, // 1: solir.clef.v1.CreateProjectRequest.execution_env:type_name -> solir.clef.v1.ExecutionEnvironment
 	5,   // 2: solir.clef.v1.ListThreadsResponse.threads:type_name -> solir.clef.v1.SessionThread
-	139, // 3: solir.clef.v1.CliRuntimeInfo.model_effort_levels:type_name -> solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
-	140, // 4: solir.clef.v1.CliRuntimeInfo.model_context_windows:type_name -> solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
-	148, // 5: solir.clef.v1.CliRuntimeInfo.capabilities:type_name -> solir.clef.v1.AgentCapabilities
+	144, // 3: solir.clef.v1.CliRuntimeInfo.model_effort_levels:type_name -> solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry
+	145, // 4: solir.clef.v1.CliRuntimeInfo.model_context_windows:type_name -> solir.clef.v1.CliRuntimeInfo.ModelContextWindowsEntry
+	153, // 5: solir.clef.v1.CliRuntimeInfo.capabilities:type_name -> solir.clef.v1.AgentCapabilities
 	12,  // 6: solir.clef.v1.MaasProvider.models:type_name -> solir.clef.v1.MaasModel
-	141, // 7: solir.clef.v1.MaasProvider.cli_assignments:type_name -> solir.clef.v1.MaasProvider.CliAssignmentsEntry
-	142, // 8: solir.clef.v1.MaasProvider.model_protocols:type_name -> solir.clef.v1.MaasProvider.ModelProtocolsEntry
+	146, // 7: solir.clef.v1.MaasProvider.cli_assignments:type_name -> solir.clef.v1.MaasProvider.CliAssignmentsEntry
+	147, // 8: solir.clef.v1.MaasProvider.model_protocols:type_name -> solir.clef.v1.MaasProvider.ModelProtocolsEntry
 	13,  // 9: solir.clef.v1.MaasState.providers:type_name -> solir.clef.v1.MaasProvider
-	143, // 10: solir.clef.v1.MaasState.cli_routing:type_name -> solir.clef.v1.MaasState.CliRoutingEntry
-	144, // 11: solir.clef.v1.UpdateMaasAssignmentsRequest.cli_assignments:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
-	145, // 12: solir.clef.v1.UpdateMaasAssignmentsRequest.model_protocols:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
+	148, // 10: solir.clef.v1.MaasState.cli_routing:type_name -> solir.clef.v1.MaasState.CliRoutingEntry
+	149, // 11: solir.clef.v1.UpdateMaasAssignmentsRequest.cli_assignments:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry
+	150, // 12: solir.clef.v1.UpdateMaasAssignmentsRequest.model_protocols:type_name -> solir.clef.v1.UpdateMaasAssignmentsRequest.ModelProtocolsEntry
 	22,  // 13: solir.clef.v1.ProjectDiffResponse.files:type_name -> solir.clef.v1.DiffFile
 	24,  // 14: solir.clef.v1.ProjectDiffResponse.preview:type_name -> solir.clef.v1.ReviewMedia
 	91,  // 15: solir.clef.v1.ProjectDiffResponse.review_status:type_name -> solir.clef.v1.GitStatusResponse
@@ -11770,7 +12282,7 @@ var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
 	37,  // 25: solir.clef.v1.WriteFileRequest.document_edits:type_name -> solir.clef.v1.DocumentEdit
 	41,  // 26: solir.clef.v1.ListProfilesResponse.profiles:type_name -> solir.clef.v1.AgentProfile
 	46,  // 27: solir.clef.v1.ListAutomationsResponse.automations:type_name -> solir.clef.v1.Automation
-	149, // 28: solir.clef.v1.SetPermissionModeRequest.mode:type_name -> solir.clef.v1.PermissionMode
+	154, // 28: solir.clef.v1.SetPermissionModeRequest.mode:type_name -> solir.clef.v1.PermissionMode
 	0,   // 29: solir.clef.v1.PtySessionInfo.profile:type_name -> solir.clef.v1.PtyProfile
 	56,  // 30: solir.clef.v1.TerminalSourcesResponse.roots:type_name -> solir.clef.v1.TerminalSource
 	56,  // 31: solir.clef.v1.TerminalSourcesResponse.available:type_name -> solir.clef.v1.TerminalSource
@@ -11780,57 +12292,63 @@ var file_solir_clef_v1_workspace_proto_depIdxs = []int32{
 	55,  // 35: solir.clef.v1.PtyResizeResponse.session:type_name -> solir.clef.v1.PtySessionInfo
 	67,  // 36: solir.clef.v1.WorktreeListResponse.worktrees:type_name -> solir.clef.v1.WorktreeInfo
 	67,  // 37: solir.clef.v1.WorktreeCreateResponse.worktree:type_name -> solir.clef.v1.WorktreeInfo
-	149, // 38: solir.clef.v1.BootstrapResponse.permission_mode:type_name -> solir.clef.v1.PermissionMode
+	154, // 38: solir.clef.v1.BootstrapResponse.permission_mode:type_name -> solir.clef.v1.PermissionMode
 	52,  // 39: solir.clef.v1.BootstrapResponse.locale:type_name -> solir.clef.v1.LocaleSettings
-	150, // 40: solir.clef.v1.BootstrapResponse.sandbox:type_name -> solir.clef.v1.SandboxSettings
+	155, // 40: solir.clef.v1.BootstrapResponse.sandbox:type_name -> solir.clef.v1.SandboxSettings
 	54,  // 41: solir.clef.v1.BootstrapResponse.p2p:type_name -> solir.clef.v1.P2PStatus
 	1,   // 42: solir.clef.v1.BootstrapResponse.projects:type_name -> solir.clef.v1.Project
-	151, // 43: solir.clef.v1.BootstrapResponse.sessions:type_name -> solir.clef.v1.Session
+	156, // 43: solir.clef.v1.BootstrapResponse.sessions:type_name -> solir.clef.v1.Session
 	41,  // 44: solir.clef.v1.BootstrapResponse.profiles:type_name -> solir.clef.v1.AgentProfile
-	152, // 45: solir.clef.v1.BootstrapResponse.tools:type_name -> solir.clef.v1.ToolEntry
-	153, // 46: solir.clef.v1.BootstrapResponse.approvals:type_name -> solir.clef.v1.ApprovalRecord
-	154, // 47: solir.clef.v1.BootstrapResponse.initial_blocks:type_name -> solir.clef.v1.StreamBlock
+	157, // 45: solir.clef.v1.BootstrapResponse.tools:type_name -> solir.clef.v1.ToolEntry
+	158, // 46: solir.clef.v1.BootstrapResponse.approvals:type_name -> solir.clef.v1.ApprovalRecord
+	159, // 47: solir.clef.v1.BootstrapResponse.initial_blocks:type_name -> solir.clef.v1.StreamBlock
 	9,   // 48: solir.clef.v1.BootstrapResponse.clis:type_name -> solir.clef.v1.CliRuntimeInfo
 	10,  // 49: solir.clef.v1.BootstrapResponse.skills:type_name -> solir.clef.v1.SkillInfo
 	11,  // 50: solir.clef.v1.BootstrapResponse.mcp_servers:type_name -> solir.clef.v1.McpServerInfo
 	15,  // 51: solir.clef.v1.BootstrapResponse.maas:type_name -> solir.clef.v1.MaasState
-	146, // 52: solir.clef.v1.BootstrapResponse.topic_seqs:type_name -> solir.clef.v1.BootstrapResponse.TopicSeqsEntry
+	151, // 52: solir.clef.v1.BootstrapResponse.topic_seqs:type_name -> solir.clef.v1.BootstrapResponse.TopicSeqsEntry
 	46,  // 53: solir.clef.v1.BootstrapResponse.automations:type_name -> solir.clef.v1.Automation
-	155, // 54: solir.clef.v1.BootstrapResponse.connector:type_name -> solir.clef.v1.ConnectorSnapshot
-	156, // 55: solir.clef.v1.BootstrapResponse.guardian_policy:type_name -> solir.clef.v1.GuardianPolicy
+	160, // 54: solir.clef.v1.BootstrapResponse.connector:type_name -> solir.clef.v1.ConnectorSnapshot
+	161, // 55: solir.clef.v1.BootstrapResponse.guardian_policy:type_name -> solir.clef.v1.GuardianPolicy
 	79,  // 56: solir.clef.v1.ListProjectArtifactsResponse.artifacts:type_name -> solir.clef.v1.ProjectArtifact
 	79,  // 57: solir.clef.v1.ReadProjectArtifactResponse.artifact:type_name -> solir.clef.v1.ProjectArtifact
 	89,  // 58: solir.clef.v1.GitStatusResponse.files:type_name -> solir.clef.v1.GitFileStatus
 	97,  // 59: solir.clef.v1.GitBranchesResponse.branches:type_name -> solir.clef.v1.GitBranchInfo
 	100, // 60: solir.clef.v1.GitStashResponse.entries:type_name -> solir.clef.v1.GitStashEntry
 	103, // 61: solir.clef.v1.GitLogAndSyncResponse.commits:type_name -> solir.clef.v1.GitCommitEntry
-	106, // 62: solir.clef.v1.ProjectConfigResponse.setup_scripts:type_name -> solir.clef.v1.ProjectConfigScript
-	106, // 63: solir.clef.v1.ProjectConfigResponse.archive_scripts:type_name -> solir.clef.v1.ProjectConfigScript
-	106, // 64: solir.clef.v1.ProjectConfigResponse.named_scripts:type_name -> solir.clef.v1.ProjectConfigScript
-	111, // 65: solir.clef.v1.PortsListResponse.ports:type_name -> solir.clef.v1.ListeningPortEntry
-	116, // 66: solir.clef.v1.GitHubPullRequestStatusResponse.checks:type_name -> solir.clef.v1.GitHubCheckRun
-	120, // 67: solir.clef.v1.StorageCleanupScanResponse.categories:type_name -> solir.clef.v1.StorageCleanupCategory
-	125, // 68: solir.clef.v1.NavigationSettingsResponse.servers:type_name -> solir.clef.v1.LanguageServer
-	125, // 69: solir.clef.v1.NavigationSettingsResponse.candidates:type_name -> solir.clef.v1.LanguageServer
-	125, // 70: solir.clef.v1.CodeNavigationResponse.server:type_name -> solir.clef.v1.LanguageServer
-	129, // 71: solir.clef.v1.CodeNavigationResponse.locations:type_name -> solir.clef.v1.CodeLocation
-	133, // 72: solir.clef.v1.GitHubReviewThread.comments:type_name -> solir.clef.v1.GitHubReviewComment
-	118, // 73: solir.clef.v1.GitHubReview.status:type_name -> solir.clef.v1.GitHubPullRequestStatusResponse
-	133, // 74: solir.clef.v1.GitHubReview.comments:type_name -> solir.clef.v1.GitHubReviewComment
-	134, // 75: solir.clef.v1.GitHubReview.threads:type_name -> solir.clef.v1.GitHubReviewThread
-	135, // 76: solir.clef.v1.GitHubReview.files:type_name -> solir.clef.v1.GitHubReviewFile
-	136, // 77: solir.clef.v1.GitHubReview.events:type_name -> solir.clef.v1.GitHubReviewEvent
-	137, // 78: solir.clef.v1.GitHubReview.reviewers:type_name -> solir.clef.v1.GitHubReviewer
-	132, // 79: solir.clef.v1.GitHubReview.commits:type_name -> solir.clef.v1.GitHubReviewCommit
-	8,   // 80: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
-	8,   // 81: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	14,  // 82: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
-	8,   // 83: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
-	84,  // [84:84] is the sub-list for method output_type
-	84,  // [84:84] is the sub-list for method input_type
-	84,  // [84:84] is the sub-list for extension type_name
-	84,  // [84:84] is the sub-list for extension extendee
-	0,   // [0:84] is the sub-list for field type_name
+	106, // 62: solir.clef.v1.CoordinationSettingsRequest.overrides:type_name -> solir.clef.v1.CoordinationLimits
+	106, // 63: solir.clef.v1.CoordinationSettingsResponse.overrides:type_name -> solir.clef.v1.CoordinationLimits
+	106, // 64: solir.clef.v1.CoordinationSettingsResponse.inherited:type_name -> solir.clef.v1.CoordinationLimits
+	106, // 65: solir.clef.v1.CoordinationSettingsResponse.effective:type_name -> solir.clef.v1.CoordinationLimits
+	106, // 66: solir.clef.v1.CoordinationSettingsResponse.ceiling:type_name -> solir.clef.v1.CoordinationLimits
+	108, // 67: solir.clef.v1.CoordinationSettingsResponse.inspections:type_name -> solir.clef.v1.CoordinationInspection
+	111, // 68: solir.clef.v1.ProjectConfigResponse.setup_scripts:type_name -> solir.clef.v1.ProjectConfigScript
+	111, // 69: solir.clef.v1.ProjectConfigResponse.archive_scripts:type_name -> solir.clef.v1.ProjectConfigScript
+	111, // 70: solir.clef.v1.ProjectConfigResponse.named_scripts:type_name -> solir.clef.v1.ProjectConfigScript
+	116, // 71: solir.clef.v1.PortsListResponse.ports:type_name -> solir.clef.v1.ListeningPortEntry
+	121, // 72: solir.clef.v1.GitHubPullRequestStatusResponse.checks:type_name -> solir.clef.v1.GitHubCheckRun
+	125, // 73: solir.clef.v1.StorageCleanupScanResponse.categories:type_name -> solir.clef.v1.StorageCleanupCategory
+	130, // 74: solir.clef.v1.NavigationSettingsResponse.servers:type_name -> solir.clef.v1.LanguageServer
+	130, // 75: solir.clef.v1.NavigationSettingsResponse.candidates:type_name -> solir.clef.v1.LanguageServer
+	130, // 76: solir.clef.v1.CodeNavigationResponse.server:type_name -> solir.clef.v1.LanguageServer
+	134, // 77: solir.clef.v1.CodeNavigationResponse.locations:type_name -> solir.clef.v1.CodeLocation
+	138, // 78: solir.clef.v1.GitHubReviewThread.comments:type_name -> solir.clef.v1.GitHubReviewComment
+	123, // 79: solir.clef.v1.GitHubReview.status:type_name -> solir.clef.v1.GitHubPullRequestStatusResponse
+	138, // 80: solir.clef.v1.GitHubReview.comments:type_name -> solir.clef.v1.GitHubReviewComment
+	139, // 81: solir.clef.v1.GitHubReview.threads:type_name -> solir.clef.v1.GitHubReviewThread
+	140, // 82: solir.clef.v1.GitHubReview.files:type_name -> solir.clef.v1.GitHubReviewFile
+	141, // 83: solir.clef.v1.GitHubReview.events:type_name -> solir.clef.v1.GitHubReviewEvent
+	142, // 84: solir.clef.v1.GitHubReview.reviewers:type_name -> solir.clef.v1.GitHubReviewer
+	137, // 85: solir.clef.v1.GitHubReview.commits:type_name -> solir.clef.v1.GitHubReviewCommit
+	8,   // 86: solir.clef.v1.CliRuntimeInfo.ModelEffortLevelsEntry.value:type_name -> solir.clef.v1.EffortList
+	8,   // 87: solir.clef.v1.MaasProvider.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	14,  // 88: solir.clef.v1.MaasState.CliRoutingEntry.value:type_name -> solir.clef.v1.MaasCliRouting
+	8,   // 89: solir.clef.v1.UpdateMaasAssignmentsRequest.CliAssignmentsEntry.value:type_name -> solir.clef.v1.EffortList
+	90,  // [90:90] is the sub-list for method output_type
+	90,  // [90:90] is the sub-list for method input_type
+	90,  // [90:90] is the sub-list for extension type_name
+	90,  // [90:90] is the sub-list for extension extendee
+	0,   // [0:90] is the sub-list for field type_name
 }
 
 func init() { file_solir_clef_v1_workspace_proto_init() }
@@ -11844,14 +12362,17 @@ func file_solir_clef_v1_workspace_proto_init() {
 	file_solir_clef_v1_sandbox_proto_init()
 	file_solir_clef_v1_sessions_proto_init()
 	file_solir_clef_v1_tools_proto_init()
-	file_solir_clef_v1_workspace_proto_msgTypes[127].OneofWrappers = []any{}
+	file_solir_clef_v1_workspace_proto_msgTypes[105].OneofWrappers = []any{}
+	file_solir_clef_v1_workspace_proto_msgTypes[106].OneofWrappers = []any{}
+	file_solir_clef_v1_workspace_proto_msgTypes[108].OneofWrappers = []any{}
+	file_solir_clef_v1_workspace_proto_msgTypes[132].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_solir_clef_v1_workspace_proto_rawDesc), len(file_solir_clef_v1_workspace_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   146,
+			NumMessages:   151,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

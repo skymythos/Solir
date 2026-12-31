@@ -56,6 +56,8 @@ export interface ProjectConfigScriptSummary {
 }
 
 export interface ProjectConfigSummary {
+  readonly verifiedCommit?: string;
+  readonly verificationRunId?: string;
   readonly projectId: string;
   readonly configPath: string;
   readonly found: boolean;

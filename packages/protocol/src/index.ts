@@ -128,19 +128,14 @@ export interface EventEnvelope {
 }
 
 export interface SessionSummary {
+  readonly workspaceId?: string;
   readonly compactReady?: boolean;
   readonly agentCapabilities?: import("./catalogTypes").CLIRuntimeInfo["capabilities"];
   readonly goal?: import("./clefReexports").SessionGoal;
   readonly goalVersion?: number;
   readonly latestRun?: import("./clefReexports").TurnEvent;
   readonly revision?: string;
-  readonly verifiedChange?: {
-    readonly branch: string;
-    readonly commit: string;
-    readonly targetBranch: string;
-    readonly files: readonly string[];
-    readonly check: string;
-  };
+  readonly verifiedChange?: import("./orchestrationTypes").VerifiedChangeSummary;
   readonly id: string;
   readonly title: string;
   readonly projectId?: string;

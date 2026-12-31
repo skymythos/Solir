@@ -111,6 +111,10 @@ message SubagentActivity {
   repeated string changed_files = 18;
   string run_id = 19;
   ThreadProposal proposal = 20;
+  bool expects_changes = 21;
+  bool needs_inspection = 22;
+  string delivery_error = 23;
+  bool empty_delivery = 24;
 }
 
 message ThreadProposal {
@@ -120,6 +124,7 @@ message ThreadProposal {
   string target_session_id = 4;
   int64 epoch = 5;
   string child_run_id = 6;
+  string target_revision = 7;
 }
 
 enum PlanStepStatus {

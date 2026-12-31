@@ -121,6 +121,7 @@ message Session {
   int64 goal_version = 44;
   bool compact_ready = 45;
   AgentCapabilities agent_capabilities = 46;
+  string workspace_id = 47;
 }
 
 message VerifiedChange {
@@ -131,6 +132,18 @@ message VerifiedChange {
   repeated string files = 5;
   string check = 6;
   string workspace_revision = 7;
+  repeated VerificationSource sources = 8;
+  string verification_run_id = 9;
+  string verify_script_sha256 = 10;
+  bool manual_branch = 11;
+}
+
+message VerificationSource {
+  string thread_id = 1;
+  string run_id = 2;
+  string baseline_revision = 3;
+  string patch_sha256 = 4;
+  string review_revision = 5;
 }
 
 message CreateSessionRequest {
@@ -146,6 +159,8 @@ message CreateSessionRequest {
   ExecutionEnvironment execution_env = 10;
   string cluster_id = 11;
   string ssh_host_id = 12;
+  string workspace_branch = 13;
+  string workspace_id = 14;
 }
 
 message DeleteSessionRequest {
@@ -222,6 +237,7 @@ message SendPromptRequest {
   bool keep_responses = 25;
   bool allow_prediction = 26;
   repeated ThreadStart thread_starts = 27;
+  string coordination_revision = 28;
 }
 
 message ThreadStart {
@@ -362,6 +378,7 @@ message MergeSessionRequest {
   string commit_message = 2;
   bool cleanup_worktree = 3;
   string verified_commit = 4;
+  string verification_run_id = 5;
 }
 
 message MergeSessionResponse {
