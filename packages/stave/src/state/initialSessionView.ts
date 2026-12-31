@@ -21,14 +21,6 @@ export function initialMode(state: StaveState, session?: SessionSummary) {
   return "read";
 }
 
-export function showProjectList(state: StaveState) {
-  return (
-    state.capabilities.viewportClass === "wide" &&
-    Boolean(localProjectMain(state)) &&
-    !agentWorkspace(state)
-  );
-}
-
 function viewRuntime(state: StaveState, session?: SessionSummary) {
   if (session) return resolveCliSelection(state.clis, session.cli, session);
   return resolveCliSelection(state.clis, newDraftRuntime(state, state.activeProjectId));
@@ -65,6 +57,7 @@ export function initialSessionView(
     ...initialDrafts(),
     composerRoleId: target?.agentProfileId ?? "",
     composerMode: initialMode(next, target),
+    workspaceSuggestions: undefined,
     ...viewEnvironment(next, target),
     ...(viewRuntime(next, target) ?? {
       selectedCli: next.selectedCli,

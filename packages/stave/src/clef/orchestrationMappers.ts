@@ -144,6 +144,7 @@ export function mapSubagentActivity(pb: SubagentActivity): SubagentActivityItem 
     changedFiles: optStringList(pb.changedFiles),
     expectsChanges: pb.expectsChanges,
     needsInspection: pb.needsInspection,
+    requestRunIds: optStringList(pb.requestRunIds),
     emptyDelivery: pb.emptyDelivery,
     deliveryError: pb.deliveryError || undefined,
   };

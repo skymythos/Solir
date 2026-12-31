@@ -15,7 +15,7 @@ export type CoordinationSnapshot = CoordinationSettingsResponse & {
 
 export interface CoordinationRequest {
   readonly projectId: string;
-  readonly action: "refresh" | "save" | "resolve" | "mode";
+  readonly action: "refresh" | "save" | "resolve" | "mode" | "threads";
   readonly status: "pending" | "ready" | "failed";
   readonly conflict?: boolean;
 }
@@ -74,9 +74,19 @@ export function automaticRevision(state: ExecutionState) {
   return currentCoordination(state)?.revision;
 }
 
+function usesProjectMode(state: ExecutionState) {
+  if (!["workspace", "coordinate", "propose"].includes(state.composerMode)) return false;
+  return state.capabilities.supportsLocalPty && !!localProjectMain(state);
+}
+
+export function projectModeSettled(state: ExecutionState) {
+  const request = state.coordinationRequest;
+  if (request?.projectId !== state.activeProjectId || request.status === "pending") return false;
+  return usesProjectMode(state);
+}
+
 export function projectModePending(state: ExecutionState) {
-  if (state.composerMode !== "coordinate" && state.composerMode !== "propose") return false;
-  if (!state.capabilities.supportsLocalPty || !localProjectMain(state)) return false;
+  if (!usesProjectMode(state)) return false;
   const request = state.coordinationRequest;
   if (request?.projectId !== state.activeProjectId) return true;
   return (

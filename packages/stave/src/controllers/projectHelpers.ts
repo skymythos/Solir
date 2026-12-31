@@ -2,16 +2,18 @@ import { RESET_FILE_QUERIES } from "../state/toolViews";
 import { refreshProjectFilesQuiet } from "./workspaceTree";
 import { refreshDiffQuiet, requestWorkspaceDiff } from "./workspaceOpsRefresh";
 import type { ScheduledHandle, StaveScheduler } from "../scheduler";
-import { projectMainSession } from "../types/threadPanel";
+import {
+  projectDestination,
+  projectSelectionPanel,
+  projectMainSession,
+} from "../types/threadPanel";
 import {
   ClefOp,
   CreateProjectRequestSchema,
   ListThreadsRequestSchema,
   ListThreadsResponseSchema,
   ProjectSchema,
-  type SessionSummary,
   type StreamBlock,
-  type WorkspaceProject,
 } from "@solir/protocol";
 import { mapDiffFile, mapSessionThread } from "../clef/catalogMappers";
 import { mapProject } from "../clef/mappers";
@@ -20,16 +22,6 @@ import type { StaveState } from "../state/types";
 import { resolveCliSelection } from "../state/cliSelection";
 import { loadSessionBlocks } from "./sessionBlockLoader";
 import { runWithErrorToast, type ControllerContext } from "./types";
-
-function findProjectMainSessionId(
-  projects: readonly WorkspaceProject[],
-  sessions: readonly SessionSummary[],
-  projectId: string
-): string {
-  const project = projects.find((p) => p.id === projectId);
-  if (!project) return "";
-  return projectMainSession(project, sessions)?.id ?? "";
-}
 
 export function createWorkspaceRefresh(scheduler: StaveScheduler) {
   let pending: ScheduledHandle | undefined;
@@ -79,7 +71,8 @@ export async function refreshProjectWorkspace(
     if (ctx.store.getState().sessionViewKey !== sessionViewKey) return;
     const mappedThreads = threadsRes.threads.map(mapSessionThread);
     ctx.store.setState((s) => {
-      const mainId = findProjectMainSessionId(s.projects, s.sessions, projectId);
+      const project = s.projects.find((p) => p.id === projectId);
+      const mainId = project && projectMainSession(project, s.sessions)?.id;
       const nextThreads = { ...s.threadsBySession };
       if (sessionId) nextThreads[sessionId] = mappedThreads;
       if (mainId) nextThreads[mainId] = mappedThreads;
@@ -121,11 +114,10 @@ export async function selectProject(
   }
 
   const projectId = intent.projectId;
-  const targetProject = prev.projects.find((p) => p.id === projectId);
-  if (!targetProject || targetProject.archived) return;
-  const mainSess = projectMainSession(targetProject, prev.sessions);
-  const nextSessionId = mainSess?.id ?? "";
-  const cliPatch = !mainSess && resolveCliSelection(prev.clis, targetProject?.coordinatorCli);
+  const target = projectDestination(prev, intent);
+  if (!target) return;
+  const { activeSessionId: nextSessionId, project, main } = target;
+  const cliPatch = !main && resolveCliSelection(prev.clis, project.coordinatorCli);
   ctx.store.setState({
     activeProjectId: projectId,
     activeSessionId: nextSessionId,
@@ -137,7 +129,10 @@ export async function selectProject(
     mobileDrawerOpen: false,
     ...cliPatch,
   });
-
+  const selected = ctx.store.getState();
+  if (selected.activeProjectId !== projectId || selected.activeSessionId !== nextSessionId) return;
+  const panel = projectSelectionPanel(selected, intent);
+  if (panel) ctx.store.setState(panel);
   await Promise.all([
     loadSessionBlocks(ctx, nextSessionId),
     refreshProjectWorkspace(ctx, projectId, nextSessionId),
@@ -206,6 +201,7 @@ export async function createProject(
     ctx.store.setState({
       projects,
       projectDraftRevision: prev.projectDraftRevision + 1,
+      projectCreatedFrom: { draft: request.projectDraftRevision, projectId: created.id },
       projectRootPreview: null,
       artifactRequest: undefined,
       projectOverview: null,

@@ -5,11 +5,13 @@ import {
   type SessionSummary,
   type SubagentActivityItem,
 } from "@solir/protocol";
-import { isLocalSession } from "./threadPanel";
+import { liveQuestion, type ProjectQuestions } from "./projectQuestions";
+import { isLocalSession, currentSessionApproval } from "./threadPanel";
 
 export type ThreadDelivery =
   | SubagentActivityItem["status"]
   | "stopping"
+  | "waiting_input"
   | "inspect"
   | "no_changes"
   | "review"
@@ -19,13 +21,11 @@ export type ThreadDelivery =
 type Change = NonNullable<SessionSummary["verifiedChange"]>;
 type Source = NonNullable<Change["sources"]>[number];
 
-export interface ThreadDeliveryState {
-  readonly sessions: readonly SessionSummary[];
+export interface ThreadDeliveryState extends ProjectQuestions {
   readonly subagentsBySession?: Readonly<Record<string, readonly SubagentActivityItem[]>>;
-  readonly stopBySession?: Readonly<Record<string, "stopping" | "recheck">>;
   readonly streamingBySession?: Readonly<Record<string, boolean>>;
   readonly projectConfig?: ProjectConfigSummary | null;
-  readonly approvalsById?: Readonly<Record<string, Pick<ApprovalItem, "status" | "sessionId">>>;
+  readonly approvalsById?: Readonly<Record<string, ApprovalItem>>;
 }
 
 function childActivities(main: SessionSummary, state: ThreadDeliveryState) {
@@ -154,7 +154,6 @@ export function projectEvidence(main: SessionSummary, state: ThreadDeliveryState
 export type ProjectEvidence = ReturnType<typeof projectEvidence>;
 
 const liveTurn = new Map<string, ThreadDelivery>([
-  [turnStatus.waitingApproval, "waiting_approval"],
   [turnStatus.stopping, "stopping"],
   [turnStatus.unknown, "inspect"],
   [turnStatus.stopped, "interrupted"],
@@ -162,22 +161,26 @@ const liveTurn = new Map<string, ThreadDelivery>([
   [turnStatus.failed, "failed"],
 ]);
 
-function approvalPending(child: SessionSummary, state: ThreadDeliveryState) {
-  if (child.pendingApproval) return true;
-  if (!state.approvalsById) return false;
-  return Object.values(state.approvalsById).some(
-    (item) => item.sessionId === child.id && item.status === "pending"
+function approvalPending(child: SessionSummary, state: ThreadDeliveryState, run?: string) {
+  if (child.pendingApproval || child.latestRun?.status === turnStatus.waitingApproval) return true;
+  return Object.values(state.approvalsById ?? {}).some((item) =>
+    currentSessionApproval(child, item, run)
   );
 }
 
-function runtimeState(child: SessionSummary, state: ThreadDeliveryState): ThreadDelivery {
+function runtimeState(
+  child: SessionSummary,
+  state: ThreadDeliveryState,
+  run?: string
+): ThreadDelivery {
   const status = child.latestRun?.status ?? "";
   const phase = liveTurn.get(status);
-  if (approvalPending(child, state) || phase === "waiting_approval") return "waiting_approval";
+  if (approvalPending(child, state, run)) return "waiting_approval";
   const stop = state.stopBySession?.[child.id];
   if (stop === "recheck") return "inspect";
   if (stop) return stop;
   if (phase) return phase;
+  if (liveQuestion(child, state)) return "waiting_input";
   return executionStatus(status, state.streamingBySession?.[child.id]);
 }
 
@@ -227,9 +230,9 @@ function childDelivery(
   activity: SubagentActivityItem | undefined,
   state: ThreadDeliveryState
 ): ThreadDelivery {
-  const runtime = runtimeState(child, state);
+  const runtime = runtimeState(child, state, activityRun(activity));
   if (runtime === "waiting_approval") return runtime;
-  if (runtime === "stopping") return runtime;
+  if (runtime === "stopping" || runtime === "waiting_input") return runtime;
   if (activity?.needsInspection) return "inspect";
   if (runtime !== "idle" && runtime !== "completed") return runtime;
   if (!activity) return missingReport(child, runtime);
@@ -259,15 +262,18 @@ export function overviewDelivery(
   return status;
 }
 
-export function sidebarDelivery(child: SessionSummary, state: ThreadDeliveryState) {
+export function currentChildActivity(child: SessionSummary, state: ThreadDeliveryState) {
   if (!child.parentSessionId || child.sideChat || !isLocalSession(child)) return;
   const items = state.subagentsBySession?.[child.parentSessionId];
-  const activity =
-    items?.findLast((item) => item.childSessionId === child.id && !item.proposal) ??
-    items?.findLast((item) => item.childSessionId === child.id);
-  if (activity && followsReadOnlyResult(child, activity))
-    return childDelivery(child, undefined, state);
-  return childDelivery(child, activity, state);
+  const same = (item: SubagentActivityItem) =>
+    item.parentSessionId === child.parentSessionId && item.childSessionId === child.id;
+  const item = items?.findLast((task) => same(task) && !task.proposal) ?? items?.findLast(same);
+  if (item && !followsReadOnlyResult(child, item)) return item;
+}
+
+export function sidebarDelivery(child: SessionSummary, state: ThreadDeliveryState) {
+  if (!child.parentSessionId || child.sideChat || !isLocalSession(child)) return;
+  return childDelivery(child, currentChildActivity(child, state), state);
 }
 
 export function canReturnDelivery(status: ThreadDelivery | "unavailable" | "continued") {

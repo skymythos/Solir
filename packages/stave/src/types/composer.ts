@@ -51,6 +51,11 @@ export interface PendingAttachment {
 
 export type ThreadPanelAction =
   | ({
+      readonly kind: "project.select";
+      readonly projectId: string | null;
+      readonly reveal?: { readonly viewKey: string; readonly threadId: string };
+    } & JsonObject)
+  | ({
       readonly kind: "project.threads";
       readonly viewKey: string;
       readonly pane: ProjectPane;
@@ -58,6 +63,8 @@ export type ThreadPanelAction =
     } & JsonObject)
   | ({
       readonly kind: "project.threadOptions";
+      readonly expectedRevision?: string;
+      readonly toolId?: string;
       readonly viewKey: string;
       readonly id?: string;
       readonly model: string;
@@ -75,6 +82,14 @@ export type ThreadPanelAction =
       readonly viewKey: string;
       readonly ids: readonly string[];
       readonly coordinationRevision?: string;
+    } & JsonObject)
+  | ({
+      readonly kind: "project.resolveThread";
+      readonly viewKey: string;
+      readonly id: string;
+      readonly runId: string;
+      readonly expectedVersion: number;
+      readonly resolved: boolean;
     } & JsonObject)
   | ({
       readonly kind: "project.returnThread";

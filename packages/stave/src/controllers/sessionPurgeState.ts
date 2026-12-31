@@ -1,4 +1,5 @@
 import type { SessionSummary, WorkspaceProject, WorkspaceRemoval } from "@solir/protocol";
+import { retainSessionVersions } from "../types/threadAssignment";
 import { availableSession } from "../state/projectSessions";
 import { pruneSessionBookmarks } from "../state/sessionBookmarks";
 import type { StaveState } from "../state/types";
@@ -54,9 +55,7 @@ function fallbackSelection(
 
 export function sessionUpdated(prev: StaveState, updated: SessionSummary): Partial<StaveState> {
   const old = prev.sessions.find((x) => x.id === updated.id);
-  let head = updated;
-  if (old && (old.goalVersion ?? 0) > (updated.goalVersion ?? 0))
-    head = { ...updated, goal: old.goal, goalVersion: old.goalVersion };
+  const head = retainSessionVersions(updated, old);
   const sessions = [head, ...prev.sessions.filter((s) => s.id !== updated.id)];
   if (!updated.archived || updated.id !== prev.activeSessionId) return { sessions };
   return { sessions, ...fallbackSelection(prev, sessions, prev.projects) };

@@ -1,7 +1,7 @@
 import type { DocumentCollection, FileDocument } from "../types/fileDocument";
 import type { BrowserBoundsRect } from "../types/browser";
 import type { WorkspaceLayoutMode, WorkspaceTabDescriptor } from "../types/workspace";
-import type { ProjectThreadView } from "../types/threadPanel";
+import type { ProjectThreadView, ThreadResolutions } from "../types/threadPanel";
 import type { PendingAttachment } from "../types/composer";
 import type { ChatSend } from "../types/values";
 import type { ComposerQuote, StorageModule } from "@solir/native-spec";
@@ -39,6 +39,7 @@ export interface TurnFile {
 
 export interface PanelLayout {
   readonly summaryOpen?: boolean;
+  readonly resolvedThreads?: ThreadResolutions;
   readonly workspaceTabs: readonly WorkspaceTabDescriptor[];
   readonly activeWorkspaceTabId: string;
   readonly workspaceLayoutMode: WorkspaceLayoutMode;
@@ -108,6 +109,7 @@ export type Prediction =
 export interface ComposerView {
   readonly projectThreads: ProjectThreadView;
   readonly composerMode: WorkspaceMode;
+  readonly workspaceSuggestions?: true;
   readonly composerRoleId: string;
   readonly composerSending: boolean;
   readonly composerReview: ComposerReview | null;

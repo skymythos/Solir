@@ -31,7 +31,13 @@ export * from "./a2uiTypes";
 export * from "../types/connectorDeepLink";
 export * from "./connectorTypes";
 export * from "./extensibilityTypes";
-export * from "./maasTypes";
+export {
+  decisionServices,
+  maasSecretKey,
+  type MaasAppIntent,
+  type DecisionIntent,
+  type ConnectDecisionProvider,
+} from "../types/maas";
 export * from "./orchestrationTypes";
 export * from "./remoteTypes";
 export * from "./sessionRevertTypes";

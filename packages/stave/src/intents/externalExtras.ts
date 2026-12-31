@@ -19,7 +19,7 @@ import {
   EXTERNAL_WORKSPACE_CATALOG_PARSERS,
   type WorkspaceCatalogIntentKind,
 } from "./externalWorkspaceCatalog";
-import type { MaasAppIntent } from "./maasTypes";
+import type { MaasAppIntent } from "../types/maas";
 import { parseSettingsSection } from "./parse";
 import type { AppIntent } from "./types";
 

@@ -27,18 +27,13 @@ import type {
 const versionSuffix = "/v1";
 
 function mapConnectorType(raw: string): MaasConnectorType {
-  if (raw === "apigo" || raw === "skymythos" || raw === "generic") return raw;
+  if (raw === "apigo" || raw === "skymythos" || raw === "decision") return raw;
   return "generic";
 }
 
 function mapGatewayKind(raw: string): "auto" | "apigo" | "generic" {
   if (raw === "apigo" || raw === "generic" || raw === "auto") return raw;
   return "auto";
-}
-
-function mapRoutingMode(raw: string): "native" | "maas" {
-  if (raw === "maas") return "maas";
-  return "native";
 }
 
 export function mapCliRuntime(pb: PbCliRuntimeInfo): CLIRuntimeInfo {
@@ -184,13 +179,42 @@ export function mapMaasState(pb?: PbMaasState): MaasStateSnapshot {
   for (const [k, v] of Object.entries(pb.cliRouting)) {
     cliRouting[k] = {
       cli: v.cli,
-      mode: mapRoutingMode(v.mode),
+      mode: (v.mode === "maas" && "maas") || "native",
       providerId: v.providerId,
       providerName: v.providerName,
       defaultModel: v.defaultModel,
     };
   }
   return {
+    decisionRevision: pb.decisionRevision,
+    decisionPolicies: pb.decisionPolicies.map(({ projectId, routes }) => ({
+      projectId,
+      routes: routes.map(({ scenario, mode, providerId, model }) => ({
+        scenario,
+        mode,
+        providerId,
+        model,
+      })),
+    })),
+    decisionStats: pb.decisionStats.map((stat) => ({
+      projectId: stat.projectId,
+      scenario: stat.scenario,
+      mode: stat.mode,
+      providerId: stat.providerId,
+      model: stat.model,
+      observations: stat.observations,
+      compared: stat.compared,
+      matches: stat.matches,
+      abstained: stat.abstained,
+      failed: stat.failed,
+      lastStatus: stat.lastStatus,
+      lastLatencyMs: stat.lastLatencyMs,
+    })),
+    repairGrants: pb.repairGrants.map((g) => ({
+      sessionId: g.sessionId,
+      url: g.url,
+      headSha: g.headSha,
+    })),
     providers: pb.providers.map(mapMaasProvider),
     cliRouting,
   };

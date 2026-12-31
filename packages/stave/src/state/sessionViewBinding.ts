@@ -1,4 +1,5 @@
-import { localProjectMain, visibleProjectThreadId } from "../types/threadPanel";
+import { retainProjectCreation } from "../types/projectCreation";
+import { localProjectMain, visibleProjectThreadId, showProjectList } from "../types/threadPanel";
 import { retainProjectArtifact } from "./projectMemory";
 import { reconcileProjectMode } from "./projectExecution";
 import { visibleSideChatId } from "./sessionView";
@@ -18,12 +19,7 @@ import {
   loadPanel,
   savePanel,
 } from "./panelStorage";
-import {
-  initialMode,
-  initialSessionView,
-  shouldKeepView,
-  showProjectList,
-} from "./initialSessionView";
+import { initialMode, initialSessionView, shouldKeepView } from "./initialSessionView";
 import type { SessionView, ViewStorage } from "./viewTypes";
 
 function pruneRemovedViews(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
@@ -48,6 +44,7 @@ function captureView(s: StaveState): SessionView {
   return {
     activeSessionId: s.activeSessionId,
     summaryOpen: s.summaryOpen,
+    resolvedThreads: s.resolvedThreads,
     projectThreads: s.projectThreads,
     pullRequest: s.pullRequest,
     goalBusy: s.goalBusy,
@@ -65,6 +62,7 @@ function captureView(s: StaveState): SessionView {
     reviewDraft: s.reviewDraft,
     documents: new Map([...s.documents].filter(([id]) => protectedFile(s, id))),
     composerMode: s.composerMode,
+    workspaceSuggestions: s.workspaceSuggestions,
     composerRoleId: s.composerRoleId,
     composerSending: s.composerSending,
     composerReview: s.composerReview,
@@ -100,8 +98,9 @@ function readyProjectView(prev: StaveState, next: StaveState, storage?: ViewStor
   if (prev.activeSessionId !== next.activeSessionId || next.composerMode !== "read") return next;
   const main = localProjectMain(next);
   if (!main || prev.sessions.some((row) => row.id === main.id)) return next;
-  const panel = loadPanel(storage, next.sessionViewKey, showProjectList(next));
-  return { ...next, composerMode: initialMode(next, main), summaryOpen: panel.summaryOpen };
+  const open = showProjectList(next);
+  const { summaryOpen, resolvedThreads } = loadPanel(storage, next.sessionViewKey, open);
+  return { ...next, composerMode: initialMode(next, main), summaryOpen, resolvedThreads };
 }
 
 function switchView(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
@@ -227,6 +226,7 @@ function panelVisibilityChanged(prev: StaveState, next: StaveState) {
 function applyView(prev: StaveState, next: StaveState, storage?: ViewStorage): StaveState {
   if (prev.sessions.length > next.sessions.length) next = pruneRemovedViews(prev, next, storage);
   if (locationChanged(prev, next)) next = switchView(prev, next, storage);
+  next = retainProjectCreation(prev, next);
   next = retainProjectArtifact(next);
   next = reconcileProjectMode(prev, next);
   if (showingTools(prev, next)) next = { ...next, summaryOpen: false };

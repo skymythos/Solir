@@ -21,7 +21,7 @@ export interface UserInputReplyPayload {
 export type OnUserInputRequest = (
   prompt: PendingUserInputPrompt,
   respond: (reply: UserInputReplyPayload) => Promise<void>
-) => void;
+) => boolean | void;
 
 export async function dispatchReverseUserInput(
   native: NativeModules,
@@ -66,9 +66,6 @@ export async function dispatchReverseUserInput(
     await native.link.send(toArrayBuffer(outFrame));
   };
 
-  if (!onRequest) {
-    await sendReply({ dismissed: true, answers: {} });
-    return;
-  }
-  onRequest(prompt, sendReply);
+  if (onRequest && onRequest(prompt, sendReply) !== false) return;
+  await sendReply({ dismissed: true, answers: {} });
 }

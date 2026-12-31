@@ -15,8 +15,7 @@ import type { StaveState } from "../state/types";
 import type { WorkspaceTabDescriptor } from "../types/workspace";
 import type { SessionView } from "../state/viewTypes";
 import { detachedTabId, promotePreviewTab } from "../state/workspaceTabs";
-import { formatKnowledgeError } from "./projectMemoryHelpers";
-import type { ControllerContext } from "./types";
+import { formatKnowledgeError, type ControllerContext } from "./types";
 import { resolveWorkspaceSessionId } from "./workspaceOpsRefresh";
 
 export function patchDocument(view: SessionView, tabId: string, doc: FileDocument) {

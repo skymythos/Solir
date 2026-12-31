@@ -5,6 +5,7 @@ import {
   encodeProtoFrame,
   FRAME_KIND,
   fromBinary,
+  ListProjectArtifactsResponseSchema,
   ProjectMemoryResponseSchema,
   ProjectSchema,
   ReadProjectArtifactResponseSchema,
@@ -103,10 +104,14 @@ it("preserves external field errors and update-only reconsent", () => {
   ).toMatchObject({ ok: true, intent: { kind: "plugins.update", reconsentApproved: true } });
 });
 
-function artifactResult(content: string) {
+function artifactResult(content: string, path = "report.md") {
   return toBinary(
     ReadProjectArtifactResponseSchema,
-    create(ReadProjectArtifactResponseSchema, { content })
+    create(ReadProjectArtifactResponseSchema, {
+      content,
+      projectId: "project",
+      artifact: { path, revision: "current" },
+    })
   );
 }
 
@@ -189,4 +194,53 @@ it("keeps a late successful creation in the list without taking over a reopened 
     newProjectDialogOpen: true,
     activeProjectId: "project",
   });
+});
+
+it("keeps the newest project memory read across repeated settings visits", async () => {
+  const { dispatch, state, paused, requests, reply } = await setup();
+  paused.add(ClefOp.PROJECT_MEMORY_GET);
+  const load = () => dispatch({ kind: "project.loadMemory", projectId: "project" });
+  const old = load();
+  const fresh = load();
+  const calls = requests(ClefOp.PROJECT_MEMORY_GET);
+  reply(calls[1]!.reqId, snapshot("confirmed", "two"));
+  await fresh;
+  reply(calls[0]!.reqId, snapshot("stale", "one"));
+  await old;
+  expect(state().projectMemoryByProjectId.project?.content).toBe("confirmed");
+});
+
+it("ignores a stale list and retires previews after an artifact disappears", async () => {
+  const { dispatch, state, paused, requests, reply } = await setup({
+    [ClefOp.PROJECT_ARTIFACT_READ]: () => artifactResult("latest", "guide.md"),
+  });
+  paused.add(ClefOp.PROJECT_ARTIFACTS_LIST);
+  const load = () => dispatch({ kind: "project.loadArtifacts", projectId: "project" });
+  const list = (index: number, paths: string[]) => {
+    const call = requests(ClefOp.PROJECT_ARTIFACTS_LIST)[index]!;
+    reply(
+      call.reqId,
+      toBinary(
+        ListProjectArtifactsResponseSchema,
+        create(ListProjectArtifactsResponseSchema, {
+          projectId: "project",
+          artifacts: paths.map((path) => ({ path, revision: "current" })),
+        })
+      )
+    );
+  };
+  const old = load();
+  const fresh = load();
+  list(1, ["guide.md"]);
+  await fresh;
+  list(0, ["stale.md"]);
+  await old;
+  expect(state().projectArtifactsByProjectId.project?.map((row) => row.path)).toEqual(["guide.md"]);
+  await dispatch({ kind: "project.readArtifact", projectId: "project", path: "guide.md" });
+  expect(state().selectedArtifactContent).toBe("latest");
+  const removed = load();
+  list(2, []);
+  await removed;
+  expect(state().selectedArtifactContent).toBeNull();
+  expect(state().artifactListRequest).toBeUndefined();
 });

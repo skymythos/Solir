@@ -1,8 +1,13 @@
-import type { SessionSummary, WorkspaceProject, SubagentActivityItem } from "@solir/protocol";
+import type {
+  ApprovalItem,
+  SessionSummary,
+  WorkspaceProject,
+  SubagentActivityItem,
+} from "@solir/protocol";
 
 import type { PrimaryTab } from "./workbench";
 
-export type ProjectPane = "threads" | "overview" | "files";
+export type ProjectPane = "threads" | "overview" | "files" | "scheduled";
 
 export interface ThreadModel {
   readonly model: string;
@@ -17,7 +22,6 @@ export interface ProjectThreadView {
   readonly pane: ProjectPane;
   readonly selectedId: string;
   readonly selectedStarts?: readonly string[];
-  readonly defaults?: ThreadModel & { readonly toolId: string };
   readonly choices: Readonly<Record<string, ThreadChoice>>;
 }
 
@@ -50,18 +54,24 @@ export function isLocalSession(
   return !item.archived && (!item.executionEnv || item.executionEnv === "local") && !item.sshHostId;
 }
 
-function localRoot(
+function localWorkspaceSession(
   session: SessionSummary | undefined,
-  projectId: string
+  projectId: string | null
 ): session is SessionSummary {
   return Boolean(
     session &&
     session.projectId === projectId &&
-    !session.parentSessionId &&
     !session.sideChat &&
     !session.clusterId &&
     isLocalSession(session)
   );
+}
+
+function localRoot(
+  session: SessionSummary | undefined,
+  projectId: string
+): session is SessionSummary {
+  return localWorkspaceSession(session, projectId) && !session.parentSessionId;
 }
 
 function validRoot(root: SessionSummary, project: WorkspaceProject) {
@@ -99,6 +109,17 @@ export function projectWorkspaceRoot(
   return root;
 }
 
+export function projectWorkspaceLocation(state: ProjectLocation) {
+  const session = state.sessions.find((s) => s.id === state.activeSessionId);
+  if (!localWorkspaceSession(session, state.activeProjectId)) return;
+  if (!session.parentSessionId) return projectWorkspaceRoot(state, session);
+  if (!session.workspaceId) return;
+  const parent = state.sessions.find((s) => s.id === session.parentSessionId);
+  if (!parent) return;
+  const root = projectWorkspaceRoot(state, parent);
+  if (root && root === workspaceOwner(state, session)) return root;
+}
+
 export function localProjectMain(state: ProjectLocation) {
   if (!state.activeProjectId || !state.activeSessionId) return;
   const project = state.projects.find((p) => p.id === state.activeProjectId);
@@ -132,4 +153,94 @@ export function visibleProjectThreadId(state: ThreadPanel) {
   const tasks = state.subagentsBySession[state.activeSessionId];
   const child = tasks?.find((task) => task.id === view.selectedId)?.childSessionId;
   return projectChild(state, child || view.selectedId)?.id;
+}
+
+interface ProjectSelection {
+  readonly projectId: string | null;
+  readonly reveal?: { readonly viewKey: string; readonly threadId: string };
+}
+
+export function projectDestination(
+  state: ProjectLocation & { readonly sessionViewKey: string },
+  intent: ProjectSelection
+) {
+  const project = state.projects.find((p) => p.id === intent.projectId);
+  if (!project || project.archived) return;
+  const main = projectMainSession(project, state.sessions);
+  const activeSessionId = main?.id ?? "";
+  const next = { ...state, activeProjectId: project.id, activeSessionId };
+  if (intent.reveal && !validSelection(next, intent.reveal)) return;
+  return { project, main, activeSessionId };
+}
+
+function validSelection(
+  state: ProjectLocation & { readonly sessionViewKey: string },
+  reveal: NonNullable<ProjectSelection["reveal"]>
+) {
+  if (reveal.viewKey !== state.sessionViewKey || !localProjectMain(state)) return false;
+  return !reveal.threadId || Boolean(projectChild(state, reveal.threadId));
+}
+
+export function projectSelectionPanel(
+  selected: ProjectLocation & {
+    readonly capabilities: { readonly viewportClass: string };
+    readonly projectThreads: ProjectThreadView;
+  },
+  intent: ProjectSelection
+) {
+  if (!intent.reveal && !showProjectList(selected)) return;
+  const selectedId = intent.reveal?.threadId ?? "";
+  return {
+    workspaceLayoutMode: "chat",
+    summaryOpen: true,
+    projectThreads: { ...selected.projectThreads, pane: "threads", selectedId },
+  } as const;
+}
+
+export function showProjectList(
+  state: ProjectLocation & { readonly capabilities: { readonly viewportClass: string } }
+) {
+  return state.capabilities.viewportClass === "wide" && Boolean(localProjectMain(state));
+}
+
+export function currentSessionApproval(
+  child: SessionSummary,
+  item: ApprovalItem,
+  expectedRun?: string
+) {
+  if (child.archived || !item.sessionId || item.sessionId !== child.id) return false;
+  if (item.status !== "pending" || (item.projectId && item.projectId !== child.projectId))
+    return false;
+  return requestMatchesRun(child, item, child.latestRun?.runId || expectedRun);
+}
+
+function requestMatchesRun(child: SessionSummary, item: ApprovalItem, run?: string) {
+  if (child.parentSessionId && item.id === item.taskId) return false;
+  return !run || item.taskId === run || item.id === item.taskId;
+}
+
+export type ThreadResolution = string | { readonly runId: string; readonly reopenedAt: number };
+export type ThreadResolutions = Readonly<Record<string, ThreadResolution>>;
+
+function legacyResolution(value: string) {
+  if (value === "" || value.trim()) return value;
+}
+
+function resolution(value: unknown): ThreadResolution | undefined {
+  if (typeof value === "string") return legacyResolution(value);
+  if (!value || typeof value !== "object" || !("runId" in value) || !("reopenedAt" in value))
+    return;
+  const { runId, reopenedAt } = value;
+  if (typeof runId !== "string" || typeof reopenedAt !== "number") return;
+  if (Number.isSafeInteger(reopenedAt) && reopenedAt > 0) return { runId, reopenedAt };
+}
+
+export function parseResolvedThreads(raw: unknown): ThreadResolutions | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const runs = new Map<string, ThreadResolution>();
+  for (const [id, value] of Object.entries(raw)) {
+    const mark = resolution(value);
+    if (id.trim() && mark !== undefined) runs.set(id, mark);
+  }
+  if (runs.size) return Object.fromEntries(runs);
 }

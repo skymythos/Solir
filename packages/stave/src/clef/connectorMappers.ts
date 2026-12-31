@@ -48,6 +48,8 @@ export function mapSessionRemoteFields(pb: Session) {
     returnRoutePluginId: pb.returnRoutePluginId || undefined,
     returnRouteActive: Boolean(pb.returnRouteActive),
     boundPrUrls: [...pb.boundPrUrls],
+    threadResolution: pb.threadResolution,
+    threadPullRequests: [...pb.threadPullRequests],
     inboxHandledAt: pb.inboxHandledAt || undefined,
   };
 }

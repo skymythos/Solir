@@ -12,6 +12,7 @@ import {
 } from "@solir/protocol";
 import { parent, sessionId, setup } from "../testSupport/continuity";
 import { projectSettings } from "../testSupport/projectSettings";
+import { projectWorkspaceLocation, projectWorkspaceRoot } from "../types/threadPanel";
 import { automaticRevision, projectModePending } from "../types/projectExecution";
 
 const { projectId, toolId } = parent;
@@ -62,6 +63,52 @@ async function desktop(initial: "workspace" | "propose" = "propose") {
   if (initial === "propose") await choose("propose");
   return { ...env, refresh, choose, submitted, send, settings };
 }
+
+it("displays the linked thread location without giving the worker coordinator authority", async () => {
+  const { state } = await desktop("workspace");
+  const view = state();
+  const original = view.sessions.find((s) => s.id === sessionId)!;
+  const isolated = {
+    ...original,
+    id: "review",
+    workspaceId: "review",
+    worktreeMode: "worktree",
+    worktreePath: "/work/review",
+    branch: "docs/review",
+  };
+  const child = {
+    ...original,
+    id: "task",
+    parentSessionId: sessionId,
+    workspaceId: sessionId,
+    worktreeMode: "linked",
+    branch: "",
+  };
+  const location = (thread: typeof child) => ({
+    ...view,
+    activeSessionId: thread.id,
+    sessions: [original, isolated, thread],
+  });
+  const other = { ...child, parentSessionId: isolated.id, workspaceId: isolated.id };
+  expect(projectWorkspaceLocation(location(child))).toBe(original);
+  expect(projectWorkspaceLocation(location(other))).toBe(isolated);
+  expect(projectWorkspaceRoot(location(child))).toBeUndefined();
+  expect(projectWorkspaceRoot(location(other))).toBeUndefined();
+  for (const patch of [
+    { parentSessionId: "unknown" },
+    { workspaceId: isolated.id },
+    { projectId: "foreign" },
+    { sideChat: true },
+    { sshHostId: "remote" },
+    { archived: true },
+    { clusterId: "external" },
+    { worktreeMode: "" },
+    { worktreePath: "/other" },
+    { branch: "other" },
+  ]) {
+    expect(projectWorkspaceLocation(location({ ...child, ...patch }))).toBeUndefined();
+  }
+});
 
 describe("Project execution in the main composer", () => {
   it("enables Automatic only after reading a local policy and binds the reviewed revision to send", async () => {
@@ -162,6 +209,45 @@ describe("Project execution in the main composer", () => {
     handlers[ClefOp.COORDINATION_SETTINGS] = () => projectSettings(projectId, "v2");
     await refresh();
     expect(automaticRevision(state())).toBe("v2");
+  });
+
+  it("routes a manual project through suggestions and restores its workspace after a safe draft", async () => {
+    const { state, dispatch, handlers, refresh, send, submitted } = await desktop("workspace");
+    await refresh();
+    expect(state().composerMode).toBe("workspace");
+    handlers[ClefOp.COORDINATION_SETTINGS] = () => projectSettings(projectId, "v2", false, true);
+    await refresh();
+    expect(state().composerMode).toBe("propose");
+    await send("manual");
+    expect(submitted()).toMatchObject([{ workspaceMode: "propose", coordinationRevision: "" }]);
+    await dispatch({ kind: "composer.seedDraft", text: "Review first" });
+    await dispatch({ kind: "session.select", sessionId: "child" });
+    expect(state().workspaceSuggestions).toBeUndefined();
+    await dispatch({ kind: "session.select", sessionId });
+    handlers[ClefOp.COORDINATION_SETTINGS] = () => projectSettings(projectId, "v3");
+    await refresh();
+    expect(state().composerMode).toBe("propose");
+    expect(state().composerDraft).toBe("Review first");
+    await dispatch({
+      kind: "composer.references",
+      viewKey: state().sessionViewKey,
+      nonce: state().composerDraftNonce,
+      references: [],
+      text: "",
+    });
+    expect(state().composerMode).toBe("workspace");
+    expect(state().workspaceSuggestions).toBeUndefined();
+  });
+
+  it("requires suggestions on a failed initial workspace read and recovers from a fresh receipt", async () => {
+    const { state, handlers, refresh } = await desktop("workspace");
+    expect(projectModePending(state())).toBe(true);
+    handlers[ClefOp.COORDINATION_SETTINGS] = () => new Uint8Array();
+    await refresh();
+    expect(state().composerMode).toBe("propose");
+    handlers[ClefOp.COORDINATION_SETTINGS] = () => projectSettings(projectId, "v2");
+    await refresh();
+    expect(state().composerMode).toBe("workspace");
   });
 
   it("keeps Goal on its own execution path without silently granting automatic dispatch", async () => {

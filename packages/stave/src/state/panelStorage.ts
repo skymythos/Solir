@@ -1,3 +1,4 @@
+import { parseResolvedThreads } from "../types/threadPanel";
 import { workbenchLimits, parseTabReview } from "../types/workspace";
 import { loadShortcuts } from "./workspaceShortcuts";
 import { removeDraft } from "./draftStorage";
@@ -74,6 +75,7 @@ export function durablePanel(raw: unknown): PanelLayout {
     workspaceLayoutMode,
     activeWorkspaceTabId,
     summaryOpen: data?.summaryOpen === true,
+    resolvedThreads: parseResolvedThreads(data?.resolvedThreads),
   };
 }
 
@@ -158,6 +160,7 @@ export function saveWidth(
 export function panelChanged(prev: PanelLayout, next: PanelLayout): boolean {
   return (
     prev.summaryOpen !== next.summaryOpen ||
+    prev.resolvedThreads !== next.resolvedThreads ||
     prev.workspaceTabs !== next.workspaceTabs ||
     prev.activeWorkspaceTabId !== next.activeWorkspaceTabId ||
     prev.workspaceLayoutMode !== next.workspaceLayoutMode

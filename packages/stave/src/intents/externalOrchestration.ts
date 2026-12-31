@@ -221,6 +221,7 @@ export const EXTERNAL_ORCHESTRATION_PARSERS: Readonly<
     kind: "portal.respondUserInput",
     sessionId: reqStr(o, "sessionId", "portal.respondUserInput"),
     requestId: reqStr(o, "requestId", "portal.respondUserInput"),
+    runId: reqStr(o, "runId", "portal.respondUserInput"),
     dismissed: reqBool(o, "dismissed", "portal.respondUserInput"),
     answers: parseAnswersRecord(o.answers),
   }),

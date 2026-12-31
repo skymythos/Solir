@@ -117,6 +117,7 @@ export type OrchestrationAppIntent =
       readonly kind: "portal.respondUserInput";
       readonly sessionId: string;
       readonly requestId: string;
+      readonly runId: string;
       readonly dismissed: boolean;
       readonly answers: Readonly<Record<string, readonly string[]>>;
     } & JsonObject)

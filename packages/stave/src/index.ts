@@ -102,6 +102,7 @@ export {
 } from "./types/projectExecution";
 export * from "./types/threadAssignment";
 export * from "./types/threadDelivery";
+export { currentUserInput } from "./types/projectQuestions";
 export {
   coordinationFields,
   coordinationMinimum,
@@ -112,9 +113,11 @@ export {
   type ProjectPane,
   localProjectMain,
   projectWorkspaceRoot,
+  projectWorkspaceLocation,
   isLocalSession,
   projectMainSession,
   projectChild,
+  currentSessionApproval,
   visibleProjectThreadId,
 } from "./types/threadPanel";
 export {
@@ -148,6 +151,7 @@ export type { BrowserSlotBridge } from "@solir/native-spec";
 export * from "./intents";
 export { normalizeBrowserUrl } from "./intents/parsePtyBrowser";
 export * from "./di/objectGraph";
+export { projectInputLibrary, planProjectImport, type ProjectImport } from "./di/projectInputs";
 
 export type { ConversationMatch, ConversationFind } from "./state/conversationFind";
 

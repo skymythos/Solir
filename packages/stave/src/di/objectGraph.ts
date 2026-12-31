@@ -1,7 +1,7 @@
 import { createToastActions } from "./toast";
 import { sideChatBinding } from "./sideChat";
 import { SyncDeltaOp, type EventEnvelope, type StreamBlock } from "@solir/protocol";
-import type { Capabilities, NativeModules } from "@solir/native-spec";
+import type { NativeModules } from "@solir/native-spec";
 import type { I18nInstance } from "@solir/i18n";
 import type { A2uiSurfaceViewState } from "../a2ui/types";
 import { ClefClient } from "../clef/client";
@@ -10,7 +10,7 @@ import { A2uiSurfaceHub } from "../controllers/a2uiSurfaceHub";
 import { createApprovalHandlers } from "../controllers/approvalController";
 import { createAnnotationBatchSender } from "../controllers/browserAnnotationSend";
 import { createBrowserSlotController } from "../controllers/browserSlotController";
-import { projectThreadHandlers } from "./projectThreadActions";
+import { projectThreadHandlers, revealApprovalOwner } from "./projectThreadActions";
 import { coordinationHandlers } from "./coordinationSettings";
 import { createChatHandlers } from "../controllers/chatController";
 import { createComposerHandlers } from "../controllers/composerController";
@@ -19,7 +19,9 @@ import { createDelightHandlers } from "../controllers/delightController";
 import { createExtensibilityHandlers } from "../controllers/extensibilityController";
 import { createMaasHandlers } from "../controllers/maasController";
 import { createOrchestrationHandlers } from "../controllers/orchestrationController";
-import { createPortalHandlers, UserInputPromptHub } from "../controllers/portalController";
+import { createPortalHandlers } from "../controllers/portalController";
+import { bindSessionEvents, type SessionHost } from "./sessionEvents";
+import type { ProjectNoticePreferences } from "./projectNotices";
 import { createWorkspaceRefresh } from "../controllers/projectHelpers";
 import { setTerminalExit } from "../state/terminal";
 import { PtyChunkHub } from "../controllers/ptyChunkHub";
@@ -55,14 +57,12 @@ import {
 } from "../state/store";
 import { hydrateStoragePreferences, seedInitialBlocks } from "./objectGraphInit";
 
-export interface ObjectGraphDeps {
-  readonly native: NativeModules;
-  readonly capabilities: Capabilities;
-  readonly windowId?: string | null;
+export interface ObjectGraphDeps extends SessionHost {
   readonly seedBlocks?: Readonly<Record<string, readonly StreamBlock[]>>;
 }
 
 export interface StaveObjectGraph {
+  readonly projectNotices?: ProjectNoticePreferences;
   readonly desktop: NativeModules["desktop"];
   readonly dispatcher: IntentDispatcher;
   readonly sideChat?: (id: string) => StaveObjectGraph | undefined;
@@ -102,7 +102,7 @@ function buildObjectGraphRegistry(
     ...createComposerHandlers(ctx),
     ...createMaasHandlers(ctx),
     ...createUIHandlers(ctx, clearToastTimer),
-    ...createApprovalHandlers(ctx),
+    ...createApprovalHandlers(ctx, revealApprovalOwner),
     ...createSandboxHandlers(ctx),
     ...createSandboxProfileHandlers(ctx),
     ...createSecretsHandlers(ctx),
@@ -126,19 +126,6 @@ function buildObjectGraphRegistry(
 function resolveViewStorage(deps: ObjectGraphDeps) {
   if (deps.windowId === null) return undefined;
   return { windowId: deps.windowId ?? "main", storage: deps.native.storage };
-}
-
-function disconnectStore(store: StaveStoreApi) {
-  store.setState({
-    connected: false,
-    isStreaming: false,
-    streamingBySession: {},
-    stopBySession: {},
-    approvalsById: {},
-    activeApprovalModalId: null,
-    pendingUserInputBySession: {},
-    composerReview: null,
-  });
 }
 
 function receiveEnvelope(
@@ -175,7 +162,6 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
 
   const ptyHub = new PtyChunkHub((id) => setTerminalExit(store, id));
   const a2uiHub = new A2uiSurfaceHub();
-  const userInputHub = new UserInputPromptHub();
   let clefRef: ClefClient | null = null;
   const readA2uiBlob = (sessionId: string, sha256: string) => {
     if (!clefRef) return Promise.reject(new Error("ClefClient unavailable"));
@@ -187,17 +173,15 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
     if (syncContext) refresh.schedule(syncContext, block);
   });
   let syncContext: ControllerContext | null = null;
+  const events = bindSessionEvents(deps, store, sync, () => syncContext?.i18n);
   const clef = new ClefClient(deps.native, {
-    secondaryWindow: deps.windowId === null,
-    onClosed: () => disconnectStore(store),
+    ...events.callbacks,
     onSyncDelta: (delta) => {
-      sync.handleSyncDelta(delta);
+      events.apply(delta);
       if (syncContext && delta.op === SyncDeltaOp.TURN_COMPLETED)
         refresh.finish(syncContext, delta.sessionId);
     },
-    onSyncSnapshot: (snap) => sync.handleSyncSnapshot(snap),
     onPtyChunk: (chunk) => ptyHub.push(chunk.id, chunk.bytes),
-    onUserInputRequest: (prompt, respond) => userInputHub.register(store, prompt, respond),
   });
   clefRef = clef;
   sync.attachClef(clef);
@@ -227,15 +211,16 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
   const detachSessions = attachSessionRestoration(ctx);
   const registry = buildObjectGraphRegistry(ctx, clearToastTimer, {
     chatHandlers,
-    portalHandlers: createPortalHandlers(ctx, userInputHub),
+    portalHandlers: createPortalHandlers(ctx, events.userInputHub),
     documentHandlers: files.handlers,
     ptyHandlers: ptyController.handlers,
     browserHandlers: browserController.handlers,
   });
 
   const graph: StaveObjectGraph = {
+    projectNotices: events.preferences,
     sideChat(id) {
-      const binding = sideChatBinding(id, ctx, userInputHub, registry);
+      const binding = sideChatBinding(id, ctx, events.userInputHub, registry);
       if (!binding) return;
       return { ...graph, ...binding, sideChat: undefined, dispose: () => {} };
     },
@@ -258,7 +243,7 @@ export function createObjectGraph(deps: ObjectGraphDeps): StaveObjectGraph {
       browserController.dispose();
       ptyHub.dispose();
       a2uiHub.dispose();
-      userInputHub.dispose();
+      events.userInputHub.dispose();
       clef.dispose();
       clearToastTimer();
       scheduler.disposeAll();

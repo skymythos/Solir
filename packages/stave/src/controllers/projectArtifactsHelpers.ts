@@ -1,4 +1,10 @@
 import {
+  artifactList,
+  openingArtifact,
+  loadedArtifact,
+  mapArtifact,
+} from "../types/projectKnowledge";
+import {
   ClefOp,
   DeleteProjectArtifactRequestSchema,
   ListProjectArtifactsRequestSchema,
@@ -7,27 +13,32 @@ import {
   ReadProjectArtifactResponseSchema,
 } from "@solir/protocol";
 import type { ParsedIntentByKind } from "../intents/parseTypes";
-import { formatKnowledgeError, mapArtifact } from "./projectMemoryHelpers";
-import { runWithErrorToast, type ControllerContext } from "./types";
+import { formatKnowledgeError, runWithErrorToast, type ControllerContext } from "./types";
 
 export async function loadProjectArtifacts(
   ctx: ControllerContext,
   projectId: string
 ): Promise<void> {
-  await runWithErrorToast(ctx, "Failed to load project artifacts", async () => {
+  if (ctx.store.getState().activeProjectId !== projectId) return;
+  const artifactListRequest = { projectId };
+  ctx.store.setState({ artifactListRequest });
+  try {
     const res = await ctx.clef.call({
       op: ClefOp.PROJECT_ARTIFACTS_LIST,
       reqSchema: ListProjectArtifactsRequestSchema,
       reqInit: { projectId },
       resSchema: ListProjectArtifactsResponseSchema,
     });
-    ctx.store.setState((s) => ({
-      projectArtifactsByProjectId: {
-        ...s.projectArtifactsByProjectId,
-        [projectId]: res.artifacts.map(mapArtifact),
-      },
-    }));
-  });
+    const state = ctx.store.getState();
+    if (state.artifactListRequest !== artifactListRequest) return;
+    if (res.projectId && res.projectId !== projectId)
+      throw new Error("Project changed while loading artifacts");
+    ctx.store.setState(artifactList(state, projectId, res.artifacts.map(mapArtifact)));
+  } catch (error) {
+    if (ctx.store.getState().artifactListRequest !== artifactListRequest) return;
+    ctx.store.setState({ artifactListRequest: undefined });
+    ctx.showToast(formatKnowledgeError(error, "Failed to load project artifacts"));
+  }
 }
 
 export async function readProjectArtifact(
@@ -40,16 +51,7 @@ export async function readProjectArtifact(
     const state = ctx.store.getState();
     return state.activeProjectId === intent.projectId && state.artifactRequest === artifactRequest;
   };
-  ctx.store.setState({
-    artifactRequest,
-    selectedArtifactPath: intent.path,
-    selectedArtifactContent: null,
-    selectedArtifactMediaType: null,
-    selectedArtifactTruncated: false,
-    selectedArtifactLoading: true,
-    selectedArtifactError: null,
-  });
-
+  ctx.store.setState(openingArtifact(artifactRequest));
   try {
     const res = await ctx.clef.call({
       op: ClefOp.PROJECT_ARTIFACT_READ,
@@ -58,14 +60,7 @@ export async function readProjectArtifact(
       resSchema: ReadProjectArtifactResponseSchema,
     });
     if (!selected()) return;
-    ctx.store.setState({
-      selectedArtifactPath: res.artifact?.path ?? intent.path,
-      selectedArtifactContent: res.content,
-      selectedArtifactMediaType: res.artifact?.mediaType ?? null,
-      selectedArtifactTruncated: res.truncated,
-      selectedArtifactLoading: false,
-      selectedArtifactError: null,
-    });
+    ctx.store.setState(loadedArtifact(ctx.store.getState(), artifactRequest, res));
   } catch (err) {
     if (!selected()) return;
     ctx.store.setState({
@@ -80,6 +75,7 @@ export async function deleteProjectArtifact(
   ctx: ControllerContext,
   intent: ParsedIntentByKind<"project.deleteArtifact">
 ): Promise<void> {
+  if (ctx.store.getState().activeProjectId !== intent.projectId) return;
   await runWithErrorToast(ctx, "Failed to delete artifact", async () => {
     const res = await ctx.clef.call({
       op: ClefOp.PROJECT_ARTIFACT_DELETE,
@@ -87,14 +83,11 @@ export async function deleteProjectArtifact(
       reqInit: { projectId: intent.projectId, path: intent.path },
       resSchema: ListProjectArtifactsResponseSchema,
     });
-    ctx.store.setState((s) => ({
-      projectArtifactsByProjectId: {
-        ...s.projectArtifactsByProjectId,
-        [intent.projectId]: res.artifacts.map(mapArtifact),
-      },
-      ...(s.artifactRequest?.projectId === intent.projectId &&
-        s.selectedArtifactPath === intent.path && { artifactRequest: undefined }),
-    }));
+    const state = ctx.store.getState();
+    if (state.activeProjectId !== intent.projectId) return;
+    if (res.projectId && res.projectId !== intent.projectId)
+      throw new Error("Project changed while deleting artifact");
+    ctx.store.setState(artifactList(state, intent.projectId, res.artifacts.map(mapArtifact)));
   });
 }
 

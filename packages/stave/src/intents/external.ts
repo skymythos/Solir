@@ -18,7 +18,7 @@ import { COMBINED_EXTRA_PARSERS, type CombinedExtraIntentKind } from "./external
 import { parseChatSendExtra, parseProjectCreateExtra } from "./externalExtras";
 import type { AppIntent } from "./types";
 
-import { LOCAL_ACTIONS } from "./localActions";
+import { LOCAL_ACTIONS, addressesDecisionProvider } from "./localActions";
 const THEMES: readonly ThemePreference[] = ["system", "light", "dark"];
 const VIEWPORTS: readonly ViewportClass[] = ["compact", "medium", "wide"];
 const DECISIONS: readonly ("approved" | "rejected")[] = ["approved", "rejected"];
@@ -253,5 +253,7 @@ export function parseExternalAppIntent(raw: unknown): AppIntent {
   if (!Object.hasOwn(EXTERNAL_PARSERS, obj.kind)) {
     throw new Error(`L0 intent parse error: unknown kind "${obj.kind}"`);
   }
-  return EXTERNAL_PARSERS[obj.kind as AppIntent["kind"]](obj);
+  const intent = EXTERNAL_PARSERS[obj.kind as AppIntent["kind"]](obj);
+  if (addressesDecisionProvider(intent)) return fail(intent.kind, "external");
+  return intent;
 }

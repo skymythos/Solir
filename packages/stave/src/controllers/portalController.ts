@@ -1,12 +1,6 @@
-import {
-  ClefOp,
-  CompactSessionRequestSchema,
-  TurnEventSchema,
-  type PendingUserInputPrompt,
-} from "@solir/protocol";
+import { ClefOp, CompactSessionRequestSchema, TurnEventSchema } from "@solir/protocol";
 import { supportsAgentFeature } from "../state/conversationSelectors";
-import type { UserInputReplyPayload } from "../clef/client";
-import type { ParsedIntentRegistry } from "../intents/parseTypes";
+import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import type { StaveStoreApi } from "../state/types";
 import { runWithErrorToast, showErrorToast, type ControllerContext } from "./types";
 
@@ -20,48 +14,11 @@ type PortalHandlers = Pick<
   | "session.compact"
 >;
 
-export class UserInputPromptHub {
-  private readonly responders = new Map<string, (reply: UserInputReplyPayload) => Promise<void>>();
-
-  register(
+interface InputResponder {
+  respond(
     store: StaveStoreApi,
-    prompt: PendingUserInputPrompt,
-    respond: (reply: UserInputReplyPayload) => Promise<void>
-  ): void {
-    const key = `${prompt.sessionId}:${prompt.requestId}`;
-    this.responders.set(key, respond);
-    store.setState((s) => ({
-      pendingUserInputBySession: {
-        ...s.pendingUserInputBySession,
-        [prompt.sessionId]: prompt,
-      },
-    }));
-  }
-
-  async respond(
-    store: StaveStoreApi,
-    sessionId: string,
-    requestId: string,
-    reply: UserInputReplyPayload
-  ): Promise<void> {
-    const key = `${sessionId}:${requestId}`;
-    const fn = this.responders.get(key);
-    this.responders.delete(key);
-    store.setState((s) => {
-      const next = { ...s.pendingUserInputBySession };
-      if (next[sessionId]?.requestId === requestId) {
-        delete next[sessionId];
-      }
-      return { pendingUserInputBySession: next };
-    });
-    if (fn) {
-      await fn(reply);
-    }
-  }
-
-  dispose(): void {
-    this.responders.clear();
-  }
+    intent: ParsedIntentByKind<"portal.respondUserInput">
+  ): Promise<void>;
 }
 
 function accepted(
@@ -74,16 +31,13 @@ function accepted(
 
 export function createPortalHandlers(
   ctx: ControllerContext,
-  userInputHub: UserInputPromptHub
+  userInputHub: InputResponder
 ): PortalHandlers {
   const pending = new Set<string>();
   return {
     "portal.respondUserInput": async (intent) => {
       await runWithErrorToast(ctx, "Failed to submit answer", async () => {
-        await userInputHub.respond(ctx.store, intent.sessionId, intent.requestId, {
-          dismissed: intent.dismissed,
-          answers: intent.answers,
-        });
+        await userInputHub.respond(ctx.store, intent);
       });
     },
     "portal.dismissPlanCta": (intent) => {

@@ -1,3 +1,4 @@
+import type { ReadFileResponse } from "@solir/protocol";
 import type { CodePoint } from "./navigation";
 import type { ToolOptions } from "./toolOptions";
 
@@ -92,4 +93,26 @@ export function protectedFile(
     file?.draft !== undefined ||
     Boolean(file?.saving || view.toolViews.get(tabId)?.fileNote?.comment.trim())
   );
+}
+
+export function sourceDocument(
+  projectId: string,
+  relPath: string,
+  file: ReadFileResponse,
+  line?: number
+): FileDocument {
+  return {
+    ...EMPTY_FILE,
+    projectId,
+    path: relPath,
+    content: file.content,
+    highlightLine: line ?? null,
+    revision: file.revision,
+    redacted: file.redacted,
+    truncated: file.truncated,
+    mediaType: file.mediaType,
+    isBinary: file.isBinary,
+    rawBytes: file.rawBytes,
+    totalSize: Number(file.totalSize),
+  };
 }

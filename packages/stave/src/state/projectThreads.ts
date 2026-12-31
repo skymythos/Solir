@@ -16,7 +16,7 @@ function threadRow(child: SessionSummary, context: ProjectEvidence): ProjectThre
   return {
     id: child.id,
     title: activity?.role || child.title,
-    requestRunId: activity?.runId ?? "",
+    requestRunId: activity?.requestRunIds?.at(-1) ?? "",
     child,
     activity,
     status: projectDelivery(child, context),

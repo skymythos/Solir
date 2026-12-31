@@ -36,6 +36,7 @@ import {
   parseExternalAppIntent,
 } from "../index";
 import { setup, sessionId, parent } from "../testSupport/continuity";
+import { changePreference, preferenceServer } from "../testSupport/threadPreferences";
 
 const toolId = "codex";
 const projectId = "project";
@@ -371,6 +372,56 @@ describe("local project conversation", () => {
     });
   });
 
+  it("updates one automatic thread with its parent turn history after replay", async () => {
+    const { state, update, pane } = await project();
+    const replay = (runId: string, requestRunIds: string[]) =>
+      update(
+        SyncDeltaOp.SUBAGENT_UPDATED,
+        toBinary(
+          SubagentActivitySchema,
+          create(SubagentActivitySchema, {
+            id: childId,
+            parentSessionId: sessionId,
+            childSessionId: childId,
+            toolId,
+            runId,
+            requestRunIds,
+            status: SubagentStatus.RUNNING,
+          })
+        )
+      );
+    replay("worker-one", ["parent-one"]);
+    await pane(childId);
+    replay("worker-two", ["parent-one", "parent-two"]);
+    replay("worker-two", ["parent-one", "parent-two"]);
+    const rows = projectThreads(state());
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.requestRunId).toBe("parent-two");
+    expect(rows[0]?.activity?.requestRunIds).toEqual(["parent-one", "parent-two"]);
+    expect(visibleProjectThreadId(state())).toBe(childId);
+  });
+  it("binds every assignment to the same child without moving either draft", async () => {
+    const { graph, state, dispatch, suggest, pane, submissions, viewKey } = await project();
+    suggest("one", "first", { status: completed, childSessionId: childId, childRunId: "old" });
+    await pane("one");
+    expect(state().projectThreads.selectedId).toBe(childId);
+    const target = graph.sideChat?.(childId);
+    if (!target) throw new Error("Missing child");
+    await dispatch({ kind: "composer.edit", viewKey, text: "Keep main" });
+    await target.dispatcher.dispatch({ kind: "composer.seedDraft", text: "Keep worker" });
+    suggest("two", "second", { status: completed, childSessionId: childId, childRunId: "next" });
+    for (const id of ["one", "two", childId]) {
+      await pane(id);
+      expect(visibleProjectThreadId(state())).toBe(childId);
+      expect(
+        currentAssignment(projectThreads(state()), state().projectThreads.selectedId)?.id
+      ).toBe("two");
+      expect(state().composerDraft).toBe("Keep main");
+      expect(target.getState().composerDraft).toBe("Keep worker");
+    }
+    expect(submissions()).toHaveLength(0);
+  });
+
   it("ends the child binding outside chat and restores the selected thread on return", async () => {
     const { graph, state, dispatch, pane, submissions, suggest, start, viewKey } = await project();
     suggest("late");
@@ -383,7 +434,7 @@ describe("local project conversation", () => {
     await pane("late");
     await dispatch({ kind: "project.threadOptions", viewKey, model: "other", effort: "high" });
     await start("late");
-    expect(state().projectThreads.defaults).toBeUndefined();
+    expect(state().coordinationSettings?.newThreads).toBeUndefined();
     await binding.dispatcher.dispatch({
       kind: "chat.send",
       sessionId: childId,
@@ -532,12 +583,18 @@ describe("local project conversation", () => {
   });
 
   it("restores suggestions after clearing a project default without changing per-task choices", async () => {
-    const { suggest, start, dispatch, viewKey, submissions } = await project();
+    const env = await project(true);
+    const { suggest, start, dispatch, viewKey, submissions } = env;
+    const { writes } = preferenceServer(env);
     suggest("a");
     suggest("b");
-    await dispatch({ kind: "project.threadOptions", viewKey, model: "other", effort: "high" });
+    await changePreference(env, "other", "high");
     await dispatch({ kind: "project.threadOptions", viewKey, id: "b", model: "auto", effort: "" });
-    await dispatch({ kind: "project.threadOptions", viewKey, model: "", effort: "" });
+    await changePreference(env, "", "");
+    expect(writes()).toMatchObject([
+      { expectedRevision: "0", newThreads: { model: "other", effort: "high", toolId } },
+      { expectedRevision: "1", newThreads: { toolId: "" } },
+    ]);
     expect(submissions()).toHaveLength(0);
     await start("a", "b");
     expect(submissions()[0]?.threadStarts).toMatchObject([
@@ -547,12 +604,19 @@ describe("local project conversation", () => {
   });
 
   it("starts only the explicitly chosen tasks, separately from the draft and any mounted resources", async () => {
-    const { state, requests, suggest, start, dispatch, viewKey, submissions } = await project();
+    const env = await project(true);
+    const { state, requests, suggest, start, dispatch, viewKey, submissions } = env;
+    preferenceServer(env);
     await dispatch({ kind: "composer.seedDraft", text: "Unsent main draft" });
     await dispatch({ kind: "composer.toggleSkill", name: "local" });
     suggest("one");
     suggest("two");
-    await dispatch({ kind: "project.threadOptions", viewKey, model: "other", effort: "high" });
+    await changePreference(env, "other", "high");
+    expect(state().coordinationSettings?.newThreads).toMatchObject({
+      toolId,
+      model: "other",
+      effort: "high",
+    });
     await dispatch({
       kind: "project.threadOptions",
       viewKey,

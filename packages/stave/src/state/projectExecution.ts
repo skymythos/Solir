@@ -1,21 +1,9 @@
-import { localProjectMain } from "../types/threadPanel";
-import { projectExecutionMode } from "../types/projectExecution";
+import { hasDraftContext } from "./draftStorage";
+import { projectExecutionMode, projectModeSettled } from "../types/projectExecution";
 import type { StaveState } from "./types";
 
 function eligible(state: StaveState) {
-  if (state.composerMode !== "coordinate" && state.composerMode !== "propose") return false;
-  return !state.composerSending && !state.composerReview && !!localProjectMain(state);
-}
-
-function hasDraft(state: StaveState) {
-  return Boolean(
-    state.composerDraft ||
-    state.composerQuote ||
-    state.composerReferences.length ||
-    state.composerAttachments.length ||
-    state.composerMountedSkills.length ||
-    state.composerMountedMcps.length
-  );
+  return !state.composerSending && !state.composerReview && projectModeSettled(state);
 }
 
 function reconsider(prev: StaveState, next: StaveState) {
@@ -24,21 +12,26 @@ function reconsider(prev: StaveState, next: StaveState) {
     return true;
   if (prev.composerSending !== next.composerSending || prev.composerReview !== next.composerReview)
     return true;
-  return next.composerMode === "propose" && !hasDraft(next) && hasDraft(prev);
+  return next.composerMode === "propose" && !hasDraftContext(next) && hasDraftContext(prev);
 }
 
 function preserveDraft(prev: StaveState, next: StaveState) {
   const request = next.coordinationRequest;
   if (request?.action === "mode" && request !== prev.coordinationRequest) return false;
-  return hasDraft(next);
+  return hasDraftContext(next);
 }
 
 export function reconcileProjectMode(prev: StaveState, next: StaveState): StaveState {
   if (!reconsider(prev, next) || !eligible(next)) return next;
-  const request = next.coordinationRequest;
-  if (request?.projectId !== next.activeProjectId || request.status === "pending") return next;
   const mode = projectExecutionMode(next) ?? "propose";
+  if (next.composerMode === "workspace") {
+    if (mode !== "propose") return next;
+    return { ...next, composerMode: mode, workspaceSuggestions: true };
+  }
   if (mode === next.composerMode) return next;
-  if (mode === "coordinate" && preserveDraft(prev, next)) return next;
+  if (mode === "propose") return { ...next, composerMode: mode };
+  if (preserveDraft(prev, next)) return next;
+  if (next.workspaceSuggestions)
+    return { ...next, composerMode: "workspace", workspaceSuggestions: undefined };
   return { ...next, composerMode: mode };
 }

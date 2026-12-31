@@ -1,3 +1,4 @@
+import { saveResolution } from "./projectResolution";
 import type { SessionSummary, SubagentActivityItem } from "@solir/protocol";
 import type { ParsedIntentByKind, ParsedIntentRegistry } from "../intents/parseTypes";
 import { projectThreads, threadResult } from "../state/projectThreads";
@@ -5,6 +6,8 @@ import {
   currentAssignment,
   compatibleAssignments,
   readyToStart,
+  resolutionTarget,
+  threadResolved,
   threadChoice,
   threadNoteLimit,
 } from "../types/threadAssignment";
@@ -13,13 +16,15 @@ import {
   firstCoordinationRead,
   projectCapacity,
 } from "../types/projectExecution";
-import { localProjectMain, projectChild } from "../types/threadPanel";
+import { isLocalSession, localProjectMain, projectChild } from "../types/threadPanel";
 import { modelAvailable, revisionSelection } from "../types/runtimeModels";
 import { isSessionCliLocked } from "../state/cliSelection";
 import { editDraft, updateSessionView } from "../state/sessionView";
 import type { StaveState } from "../state/types";
 import { parseNonEmptyTrimmed } from "../types/values";
+import { selectSession } from "../controllers/sessionThreadHelpers";
 import { sendWithReceipt } from "../controllers/sendReceipt";
+import { changeThreadPreference } from "./coordinationSettings";
 import { refreshCoordinationSettings } from "../clef/coordinationSettings";
 import { runWithErrorToast, type ControllerContext } from "../controllers/types";
 
@@ -29,6 +34,7 @@ type ProjectThreadHandlers = Pick<
   | "project.threadOptions"
   | "project.selectThread"
   | "project.startThreads"
+  | "project.resolveThread"
   | "project.returnThread"
 >;
 
@@ -40,15 +46,17 @@ function activeMain(state: StaveState, viewKey: string) {
 function setPane(ctx: ControllerContext, intent: ParsedIntentByKind<"project.threads">) {
   const state = ctx.store.getState();
   if (!activeMain(state, intent.viewKey)) return;
-  if (intent.id && !projectThreads(state).some((row) => row.id === intent.id)) return;
+  const row = intent.id && currentAssignment(projectThreads(state), intent.id);
+  if (intent.id && !row) return;
+  const selectedId = (row && (row.child?.id || row.id)) || "";
   ctx.store.setState({
     summaryOpen: true,
-    projectThreads: { ...state.projectThreads, pane: intent.pane, selectedId: intent.id ?? "" },
+    projectThreads: { ...state.projectThreads, pane: intent.pane, selectedId },
   });
 }
 
 function canChangeOptions(state: StaveState, intent: ParsedIntentByKind<"project.threadOptions">) {
-  if (state.activeTab !== "settings") return activeMain(state, intent.viewKey);
+  if (state.activeTab !== "settings") return !!intent.id && activeMain(state, intent.viewKey);
   return (
     !intent.id &&
     state.settingsSection === "projects" &&
@@ -65,15 +73,10 @@ function changeOptions(
   if (!canChangeOptions(state, intent) || isSessionCliLocked(state)) return;
   const view = state.projectThreads;
   const selection = { model: intent.model, effort: intent.effort };
-  if (!intent.id) {
-    let defaults;
-    if (selection.model) defaults = { ...selection, toolId: state.selectedCli };
-    ctx.store.setState({ projectThreads: { ...view, defaults } });
-    return;
-  }
+  if (!intent.id) return changeThreadPreference(ctx, state, intent);
   const row = projectThreads(state).find((r) => r.id === intent.id);
   if (row?.status !== "pending" || !row.suggestion) return;
-  const note = intent.note ?? threadChoice(view, row.suggestion).note;
+  const note = intent.note ?? selectionFor(state, row.suggestion).note;
   const choices = { ...view.choices, [row.id]: { ...selection, note } };
   ctx.store.setState({ projectThreads: { ...view, choices } });
 }
@@ -90,6 +93,22 @@ function selectThread(ctx: ControllerContext, intent: ParsedIntentByKind<"projec
   }
   if (!intent.selected) selected.delete(intent.id);
   ctx.store.setState({ projectThreads: { ...view, selectedStarts: [...selected] } });
+}
+
+function resolveThread(
+  ctx: ControllerContext,
+  intent: ParsedIntentByKind<"project.resolveThread">
+) {
+  const state = ctx.store.getState();
+  const main = activeMain(state, intent.viewKey);
+  if (!main || !state.connected) return;
+  const row = currentAssignment(projectThreads(state), intent.id);
+  if (!row?.child || row.child.id !== intent.id) return;
+  const target = resolutionTarget(row);
+  if (!target || target.runId !== intent.runId || target.expectedVersion !== intent.expectedVersion)
+    return;
+  if (threadResolved(row, state.resolvedThreads, Date.now()) === intent.resolved) return;
+  return saveResolution(ctx, main, intent);
 }
 
 function stageResult(ctx: ControllerContext, intent: ParsedIntentByKind<"project.returnThread">) {
@@ -110,8 +129,12 @@ function stageResult(ctx: ControllerContext, intent: ParsedIntentByKind<"project
   ctx.showToast(ctx.i18n.t("web:threads.returned"));
 }
 
+function selectionFor(state: StaveState, task: SubagentActivityItem) {
+  return threadChoice(state.projectThreads, task, currentCoordination(state)?.newThreads);
+}
+
 function checkedStart(ctx: ControllerContext, state: StaveState, task: SubagentActivityItem) {
-  const choice = threadChoice(state.projectThreads, task);
+  const choice = selectionFor(state, task);
   const target = task.proposal?.targetSessionId;
   if (target && !projectChild(state, target)) throw new Error(ctx.i18n.t("web:threads.changed"));
   const cli = state.clis.find((c) => c.id === task.toolId);
@@ -216,10 +239,34 @@ export function projectThreadHandlers(ctx: ControllerContext): ProjectThreadHand
     "project.threads": (intent) => setPane(ctx, intent),
     "project.threadOptions": (intent) => changeOptions(ctx, intent),
     "project.selectThread": (intent) => selectThread(ctx, intent),
+    "project.resolveThread": (intent) => resolveThread(ctx, intent),
     "project.returnThread": (intent) => stageResult(ctx, intent),
     "project.startThreads": (intent) =>
       runWithErrorToast(ctx, ctx.i18n.t("web:threads.startFailed"), () =>
         startThreads(ctx, intent)
       ),
   };
+}
+
+export function revealApprovalOwner(
+  ctx: ControllerContext,
+  approvalId: string | null,
+  sessionId: string,
+  projectId?: string
+) {
+  const state = ctx.store.getState();
+  const owner = state.sessions.find(
+    (s) => s.id === sessionId && (!projectId || s.projectId === projectId)
+  );
+  if (!owner || !isLocalSession(owner)) return;
+  if (!owner.parentSessionId) return ctx.store.setState({ activeApprovalModalId: approvalId });
+  if (!projectChild(state, owner.id))
+    return selectSession(ctx, { kind: "session.select", sessionId: owner.id });
+  ctx.store.setState({
+    activeApprovalModalId: null,
+    activeTab: "chat",
+    projectOverview: null,
+    summaryOpen: true,
+    projectThreads: { ...state.projectThreads, pane: "threads", selectedId: owner.id },
+  });
 }

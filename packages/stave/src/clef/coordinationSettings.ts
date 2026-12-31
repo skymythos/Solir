@@ -21,7 +21,19 @@ interface CoordinationContext {
   readonly store: StaveStoreApi;
   readonly clef: ClefClient;
 }
-type Change = Exclude<CoordinationIntent, { kind: "project.coordinationRefresh" }>;
+interface ThreadPreferenceChange {
+  readonly kind: "newThreads";
+  readonly projectId: string;
+  readonly expectedRevision: string;
+  readonly newThreads?: Pick<
+    NonNullable<CoordinationSettingsResponse["newThreads"]>,
+    "toolId" | "model" | "effort"
+  >;
+}
+
+type Change =
+  | Exclude<CoordinationIntent, { kind: "project.coordinationRefresh" }>
+  | ThreadPreferenceChange;
 type Snapshot = NonNullable<StaveState["coordinationSettings"]>;
 
 function accessible(state: StaveState, projectId: string) {
@@ -58,6 +70,7 @@ function matchesSnapshot(snapshot: Snapshot, change: Change) {
     return !!item && item.stopRequired === change.confirmedStopped;
   }
   if (snapshot.revision !== change.expectedRevision) return false;
+  if (change.kind === "newThreads") return !!change.projectId;
   if (change.kind === "project.coordinationMode") return snapshot.inheritedManual !== undefined;
   return coordinationFields.every((field) => {
     const value = change.overrides[field];
@@ -91,6 +104,8 @@ function settingsUpdate(change?: Exclude<Change, { kind: "project.coordinationRe
   const { expectedRevision } = change;
   if (change.kind === "project.coordinationSave")
     return { expectedRevision, overrides: change.overrides };
+  if (change.kind === "newThreads")
+    return { expectedRevision, newThreads: change.newThreads ?? {} };
   if (change.mode === "inherit") return { expectedRevision, inheritMode: true };
   return { expectedRevision, manual: change.mode === "manual" };
 }
@@ -133,10 +148,31 @@ function action(change?: Change): CoordinationRequest["action"] {
   if (!change) return "refresh";
   if (change.kind === "project.coordinationMode") return "mode";
   if (change.kind === "project.coordinationSave") return "save";
+  if (change.kind === "newThreads") return "threads";
   return "resolve";
 }
 
-function requireModeReceipt(result: Snapshot, change?: Change) {
+function requirePreferenceReceipt(result: Snapshot, change: ThreadPreferenceChange) {
+  const expected = change.newThreads;
+  const actual = result.newThreads;
+  if (result.revision === change.expectedRevision)
+    throw new Error("Thread preference revision did not advance");
+  if (!expected && !actual) return;
+  if (
+    !expected ||
+    !actual ||
+    expected.toolId !== actual.toolId ||
+    expected.model !== actual.model ||
+    expected.effort !== actual.effort
+  )
+    throw new Error("Unexpected new thread preference receipt");
+}
+
+function requireReceipt(result: Snapshot, change?: Change) {
+  if (change?.kind === "newThreads") {
+    requirePreferenceReceipt(result, change);
+    return;
+  }
   if (change?.kind !== "project.coordinationMode") return;
   const expected = settingsUpdate(change);
   if (
@@ -157,7 +193,7 @@ async function collectResponse(
     const result = await readOrChange(ctx, projectId, change);
     if (currentRequest(ctx.store.getState(), projectId) !== request) return;
     checkResponse(result, projectId);
-    requireModeReceipt(result, change);
+    requireReceipt(result, change);
     if (!accessible(ctx.store.getState(), projectId)) {
       update(ctx, { ...request, status: "failed" });
       return;

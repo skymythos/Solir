@@ -7,7 +7,7 @@ import type { WorkspaceAppIntent } from "./workspaceTypes";
 import type { A2uiAppIntent } from "./a2uiTypes";
 import type { ConnectorAppIntent } from "./connectorTypes";
 import type { ExtensibilityAppIntent } from "./extensibilityTypes";
-import type { MaasAppIntent } from "./maasTypes";
+import type { DecisionIntent, MaasAppIntent } from "../types/maas";
 import type { OrchestrationAppIntent } from "./orchestrationTypes";
 import type { BrowserAppIntent, PtyAppIntent } from "./ptyBrowserTypes";
 import type { RemoteAppIntent } from "./remoteTypes";
@@ -126,7 +126,6 @@ export type AppIntent =
   | ({ readonly kind: "project.addDraftDir"; readonly dir: string } & JsonObject)
   | ({ readonly kind: "project.removeDraftDir"; readonly dir: string } & JsonObject)
   | ({ readonly kind: "project.pickDirectory" } & JsonObject)
-  | ({ readonly kind: "project.select"; readonly projectId: string | null } & JsonObject)
   | ({
       readonly kind: "project.create";
       readonly name: string;
@@ -244,6 +243,7 @@ export type AppIntent =
       readonly handle: string;
     } & JsonObject)
   | MaasAppIntent
+  | DecisionIntent
   | WorkbenchToolIntent
   | PtyAppIntent
   | BrowserAppIntent

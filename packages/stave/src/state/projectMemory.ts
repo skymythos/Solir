@@ -39,10 +39,16 @@ export const EMPTY_ARTIFACT_SELECTION = {
 } as const;
 
 export function retainProjectArtifact(next: StaveState): StaveState {
+  if (next.artifactListRequest && next.artifactListRequest.projectId !== next.activeProjectId)
+    next = { ...next, artifactListRequest: undefined };
   if (
     next.selectedArtifactPath === null ||
     next.artifactRequest?.projectId === next.activeProjectId
   )
     return next;
   return { ...next, ...EMPTY_ARTIFACT_SELECTION };
+}
+
+export function memoryBusy(current: ProjectMemoryEntry | undefined, saving: boolean) {
+  return current?.saving || (saving && current?.loading);
 }

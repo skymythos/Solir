@@ -62,7 +62,7 @@ describe("Opening a local project", () => {
     if (first === "project") publish();
     expect(localProjectMain(state())?.id).toBe(project.mainSessionId);
     expect(state().composerMode).toBe("workspace");
-    expect(state().summaryOpen).toBe(false);
+    expect(state().summaryOpen).toBe(true);
     await dispatch({ kind: "project.coordinationRefresh", projectId: project.id });
     expect(state().composerMode).toBe("workspace");
     await dispatch({ kind: "composer.setMode", mode: "read" });
@@ -71,5 +71,20 @@ describe("Opening a local project", () => {
     await dispatch({ kind: "project.coordinationRefresh", projectId: project.id });
     expect(state().composerMode).toBe("read");
     expect(state().summaryOpen).toBe(false);
+    await dispatch({ kind: "composer.seedDraft", text: "Keep this draft" });
+    await dispatch({ kind: "workspaceTab.new" });
+    const tab = state().activeWorkspaceTabId;
+    await dispatch({ kind: "workspace.setLayoutMode", mode: "full" });
+    expect(state().workspaceLayoutMode).toBe("full");
+    await dispatch({ kind: "project.select", projectId: project.id });
+    expect(state()).toMatchObject({
+      activeSessionId: project.mainSessionId,
+      workspaceLayoutMode: "chat",
+      activeWorkspaceTabId: tab,
+      summaryOpen: true,
+      projectThreads: { pane: "threads", selectedId: "" },
+      composerMode: "read",
+      composerDraft: "Keep this draft",
+    });
   });
 });

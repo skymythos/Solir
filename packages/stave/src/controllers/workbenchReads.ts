@@ -14,7 +14,8 @@ import {
 import type { ReadContext } from "./types";
 import { currentSources } from "../state/terminal";
 import { canonicalFilePath } from "../types/workspace";
-import { EMPTY_FILE } from "../types/fileDocument";
+import { sourceDocument } from "../types/fileDocument";
+import { listedContextSource } from "../types/projectKnowledge";
 import { mapDiffFile } from "../clef/catalogMappers";
 
 const directoryPageSize = 100;
@@ -63,10 +64,9 @@ export function repositoryReader(graph: ReadContext, rootKey = "") {
     );
     return { files, truncated: result.truncated };
   }
-  async function read(relPath: string, line?: number) {
+  async function readFile(relPath: string, line?: number) {
     check(rootKey);
-    if (!rootKey || !relPath || canonicalFilePath(relPath) !== relPath)
-      throw new Error("Invalid source file");
+    if (!relPath || canonicalFilePath(relPath) !== relPath) throw new Error("Invalid source file");
     const file = await graph.clef.call({
       op: ClefOp.PROJECT_READ_FILE,
       reqSchema: ReadFileRequestSchema,
@@ -75,22 +75,20 @@ export function repositoryReader(graph: ReadContext, rootKey = "") {
     });
     check(file.rootKey);
     if (file.relPath !== relPath) throw new Error("File changed");
-    return {
-      ...EMPTY_FILE,
-      projectId,
-      path: relPath,
-      content: file.content,
-      highlightLine: line ?? null,
-      revision: file.revision,
-      redacted: file.redacted,
-      truncated: file.truncated,
-      mediaType: file.mediaType,
-      isBinary: file.isBinary,
-      rawBytes: file.rawBytes,
-      totalSize: Number(file.totalSize),
-    };
+    return sourceDocument(projectId, relPath, file, line);
   }
-  return { list, read, ...repositoryGit(graph.clef, scope, check) };
+  function read(relPath: string, line?: number) {
+    if (!rootKey) throw new Error("Invalid source file");
+    return readFile(relPath, line);
+  }
+  async function previewSource(path: string) {
+    if (rootKey || !listedContextSource(graph.getState(), path))
+      throw new Error("Invalid project source");
+    const file = await readFile(path);
+    if (!listedContextSource(graph.getState(), path)) throw new Error("Project changed");
+    return file;
+  }
+  return { list, read, previewSource, ...repositoryGit(graph.clef, scope, check) };
 }
 function repositoryGit(
   clef: ReadContext["clef"],

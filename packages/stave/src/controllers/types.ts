@@ -40,3 +40,8 @@ export interface ReadContext {
   readonly clef: ClefClient;
   readonly getState: StaveStoreApi["getState"];
 }
+
+export function formatKnowledgeError(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim()) return err.message;
+  return fallback;
+}

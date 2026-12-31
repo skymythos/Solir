@@ -1,3 +1,4 @@
+import { hasDraftContext } from "./draftStorage";
 import {
   goalStatus,
   turnStatus,
@@ -23,20 +24,6 @@ export function allowNativePrediction(s: StaveState, cli: string) {
   if (!s.showPredictions || s.collaborationMode === "plan" || s.selectedCli !== cli) return false;
   if (!s.clis.some((agent) => agent.id === cli && nativeRuntime(agent))) return false;
   return supportsAgentFeature(s, "promptPrediction");
-}
-
-function hasDraftContext(s: StaveState) {
-  return [
-    s.composerDraft,
-    s.composerQuote,
-    s.composerReferences.length,
-    s.composerAttachments.length,
-    s.pendingAttachments.size,
-    s.composerMountedSkills.length,
-    s.composerMountedMcps.length,
-    s.ideEnabled,
-    s.unifiedAnnotations.length,
-  ].some(Boolean);
 }
 
 function composerAvailable(s: StaveState) {

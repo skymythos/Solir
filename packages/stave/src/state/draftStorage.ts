@@ -78,6 +78,20 @@ export function restoredLocation(prefs?: ViewStorage) {
   return { sessionId: obj.sessionId, projectId: obj.projectId || null };
 }
 
+export function hasDraftContext(s: StaveState) {
+  return [
+    s.composerDraft,
+    s.composerQuote,
+    s.composerReferences.length,
+    s.composerAttachments.length,
+    s.pendingAttachments.size,
+    s.composerMountedSkills.length,
+    s.composerMountedMcps.length,
+    s.ideEnabled,
+    s.unifiedAnnotations.length,
+  ].some(Boolean);
+}
+
 function hasStoredContent(view: ComposerView) {
   return Boolean(
     view.composerReferences.length ||

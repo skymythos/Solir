@@ -1,10 +1,13 @@
+import type { AppIntent } from "./types";
+import { dedicatedDecision } from "../types/maas";
 import { failExternalField, reqStr, type RawIntentObject } from "./externalFields";
 
-function localOnly(o: RawIntentObject): never {
-  return failExternalField(String(o.kind), "external");
-}
+const localOnly = (o: RawIntentObject): never => failExternalField(String(o.kind), "external");
 
 export const LOCAL_ACTIONS = {
+  "maas.connectDecisionProvider": localOnly,
+  "maas.refreshDecisions": localOnly,
+  "maas.setDecisionPolicy": localOnly,
   "composer.markup": localOnly,
   "composer.references": localOnly,
   "composer.prediction": localOnly,
@@ -14,6 +17,7 @@ export const LOCAL_ACTIONS = {
   "project.startThreads": localOnly,
   "project.selectThread": localOnly,
   "project.returnThread": localOnly,
+  "project.resolveThread": localOnly,
   "project.coordinationRefresh": localOnly,
   "project.coordinationMode": localOnly,
   "project.coordinationSave": localOnly,
@@ -51,3 +55,18 @@ export const LOCAL_ACTIONS = {
   "composer.cancelSend": localOnly,
   "composer.confirmSend": localOnly,
 };
+
+export function addressesDecisionProvider(intent: AppIntent) {
+  if (intent.kind === "secrets.check")
+    return intent.keys.some((k) => k.trim().startsWith("maas:decision-"));
+  if (intent.kind === "secrets.set" || intent.kind === "secrets.delete")
+    return intent.key.trim().startsWith("maas:decision-");
+  if (intent.kind === "maas.upsertProvider") return dedicatedDecision(intent.id?.trim() ?? "");
+  if (
+    intent.kind.startsWith("maas.") &&
+    "providerId" in intent &&
+    typeof intent.providerId === "string"
+  )
+    return dedicatedDecision(intent.providerId.trim());
+  return false;
+}
