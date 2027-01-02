@@ -281,16 +281,38 @@ func TestExplicitWorktreeRequiresGitRepository(t *testing.T) {
 	if err := os.Mkdir(repo, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	canonicalRepo, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
 	project, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{Dir: repo})
 	if err != nil {
 		t.Fatal(err)
 	}
 	pid := project.(*clefpb.Project).GetId()
-	if _, err := gw.createSessionInternal(t.Context(), &clefpb.CreateSessionRequest{ProjectId: pid, UseWorktree: true}); err == nil {
-		t.Fatal("isolated work cannot silently run in the project directory")
+	isolated, err := gw.createSessionInternal(t.Context(), &clefpb.CreateSessionRequest{ProjectId: pid, UseWorktree: true})
+	if err != nil {
+		t.Fatalf("expected sparse isolated workspace for non-Git directory: %v", err)
+	}
+	if isolated.GetWorktreeMode() != "worktree" || isolated.GetWorktreePath() == "" || workspaceRootsOverlap(isolated.GetWorktreePath(), canonicalRepo) {
+		t.Fatalf("isolated work cannot silently run in the project directory: %v", isolated)
+	}
+	if _, gitErr := os.Lstat(filepath.Join(repo, ".git")); !os.IsNotExist(gitErr) {
+		t.Fatal("sparse workspace must not initialize .git in the project directory")
 	}
 	direct, err := gw.createSessionInternal(t.Context(), &clefpb.CreateSessionRequest{ProjectId: pid})
 	if err != nil || direct.GetWorktreeMode() != "direct" {
 		t.Fatalf("regular sessions require no git repository: %v %v", direct, err)
+	}
+	broken := filepath.Join(home, "broken-git")
+	if err := os.MkdirAll(filepath.Join(broken, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	brokenProj, err := invokeDirectOp(t, gw, clefpb.ClefOp_CLEF_OP_PROJECT_CREATE, &clefpb.CreateProjectRequest{Dir: broken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.createSessionInternal(t.Context(), &clefpb.CreateSessionRequest{ProjectId: brokenProj.(*clefpb.Project).GetId(), UseWorktree: true}); err == nil {
+		t.Fatal("isolated work cannot silently ignore a broken or unborn Git repository")
 	}
 }
