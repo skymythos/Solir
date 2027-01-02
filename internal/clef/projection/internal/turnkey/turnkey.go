@@ -84,12 +84,26 @@ func CheckCodexSandboxAuthReady(profileHome string, envOverlay map[string]string
 	return msg, false
 }
 
+func IsResidentWorkerTool(toolID string) bool {
+	switch strings.ToLower(strings.TrimSpace(toolID)) {
+	case "codex", "agy", "gemini", "grok", "qwen", "opencode", "pi", "dsh":
+		return true
+	default:
+		return false
+	}
+}
+
 func EphemeralGrantForTool(toolID, runDir string, envOverlay map[string]string) string {
-	if !strings.EqualFold(strings.TrimSpace(toolID), "codex") {
+	norm := strings.ToLower(strings.TrimSpace(toolID))
+	if !IsResidentWorkerTool(norm) {
+		return runDir
+	}
+	if norm == "dsh" && strings.TrimSpace(envOverlay["SOLIR_MAAS_API_KEY"]) != "" {
 		return runDir
 	}
 	delete(envOverlay, "SOLIR_EPHEMERAL_RUN_DIR")
 	delete(envOverlay, "SOLIR_CODEX_MCP_CONFIG")
+	delete(envOverlay, "SOLIR_MCP_CONFIG")
 	return ""
 }
 

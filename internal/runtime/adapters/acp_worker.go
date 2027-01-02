@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -46,6 +47,7 @@ type acpWorker struct {
 	idleTimer   *time.Timer
 	activeTurns atomic.Int32
 	lastUsed    atomic.Int64
+	ephemeral   atomic.Bool
 	retireOnce  sync.Once
 	onRetire    func(*acpWorker)
 }
@@ -195,14 +197,61 @@ func (w *acpWorker) stopIdleTimer() {
 	}
 }
 
-func (p *ACPPool) releaseTurn(w *acpWorker) {
+func (p *ACPPool) releaseTurn(w *acpWorker, ephemeral bool) {
+	if ephemeral {
+		w.ephemeral.Store(true)
+	}
+	var victims []*acpWorker
 	p.mu.Lock()
 	w.lastUsed.Store(time.Now().UnixNano())
-	if w.activeTurns.Add(-1) == 0 && p.workers[w.key] == w {
-		w.idleTimer = time.AfterFunc(p.idleTTL, func() { p.RetireIdle(-1) })
+	remaining := w.activeTurns.Add(-1)
+	owned := p.workers[w.key] == w
+	if remaining == 0 && owned && w.ephemeral.Load() {
+		w.stopIdleTimer()
+		delete(p.workers, w.key)
+		victims = append(victims, w)
 	}
+	if remaining == 0 && owned && !w.ephemeral.Load() {
+		w.idleTimer = scheduleIdleTimer(p.idleTTL, func() { p.RetireIdle(-1) })
+	}
+	victims = append(victims, p.collectLRUVictimsLocked()...)
 	p.mu.Unlock()
+	for _, victim := range victims {
+		victim.retire(errors.New("acp worker retired"))
+	}
 	p.retireIfEmpty(w)
+}
+
+func (p *ACPPool) collectLRUVictimsLocked() []*acpWorker {
+	if p.maxIdle < 0 {
+		return nil
+	}
+	var idle []*acpWorker
+	for _, w := range p.workers {
+		if w != nil && !w.Broken() && w.activeTurns.Load() == 0 {
+			idle = append(idle, w)
+		}
+	}
+	if len(idle) <= p.maxIdle {
+		return nil
+	}
+	slices.SortFunc(idle, func(x, y *acpWorker) int {
+		lx := x.lastUsed.Load()
+		ly := y.lastUsed.Load()
+		if lx < ly {
+			return -1
+		}
+		if lx > ly {
+			return 1
+		}
+		return 0
+	})
+	victims := idle[:len(idle)-p.maxIdle]
+	for _, w := range victims {
+		w.stopIdleTimer()
+		delete(p.workers, w.key)
+	}
+	return victims
 }
 
 func (p *ACPPool) retireIfEmpty(w *acpWorker) {

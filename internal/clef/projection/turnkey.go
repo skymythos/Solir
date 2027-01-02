@@ -20,6 +20,10 @@ func CheckCodexSandboxAuthReady(profileHome string, envOverlay map[string]string
 	return turnkey.CheckCodexSandboxAuthReady(profileHome, envOverlay)
 }
 
+func IsResidentWorkerTool(toolID string) bool {
+	return turnkey.IsResidentWorkerTool(toolID)
+}
+
 func EphemeralGrantForTool(toolID, runDir string, envOverlay map[string]string) string {
 	return turnkey.EphemeralGrantForTool(toolID, runDir, envOverlay)
 }
@@ -43,12 +47,18 @@ func ScopeAntigravityWorker(turn *adapters.TurnRequest, settingsPath, mcpPath, r
 		return
 	}
 	spec := &turn.ExecSpecBase
-	if len(spec.Grants) != 1 || spec.Grants[0].Path != runDir || spec.CoordinatorSocket != "" || spec.ComputerUseSocket != "" {
+	hasOnlyRunGrant := len(spec.Grants) == 1 && spec.Grants[0].Path == runDir
+	if (!hasOnlyRunGrant && len(spec.Grants) != 0) || spec.CoordinatorSocket != "" || spec.ComputerUseSocket != "" {
 		return
 	}
 	delete(turn.Env, "SOLIR_EPHEMERAL_RUN_DIR")
 	spec.Grants = nil
-	identity := []string{turn.SessionID, turn.BinaryPath, turn.PermissionMode, mode, fmt.Sprint(turn.ReadOnly), spec.ProxyURL, spec.Layout.ProfileHome(spec.ProfileID)}
+	var identity []string
+	if turn.WorkerScopeDir != "" && turn.ReadOnly {
+		identity = []string{turn.WorkerScopeDir, turn.BinaryPath, spec.ProxyURL, spec.Layout.ProfileHome(spec.ProfileID)}
+	} else {
+		identity = []string{turn.SessionID, turn.BinaryPath, turn.PermissionMode, mode, fmt.Sprint(turn.ReadOnly), spec.ProxyURL, spec.Layout.ProfileHome(spec.ProfileID)}
+	}
 	key := sha256.Sum256(fmt.Appendf(nil, "%q:%#v", identity, snap.PathGrants))
 	turn.WorkerIsolationKey = hex.EncodeToString(key[:])
 }
@@ -57,7 +67,13 @@ func emptyAgentConfig(turn *adapters.TurnRequest, settingsPath, mcpPath, runDir 
 	if settingsPath != "" || mcpPath != "" || len(turn.Attachments) > 0 || len(turn.ExtraArgs) > 0 {
 		return false
 	}
-	return len(turn.Env) == 1 && turn.Env["SOLIR_EPHEMERAL_RUN_DIR"] == runDir && len(turn.EnvUnset) == 0
+	if len(turn.EnvUnset) != 0 {
+		return false
+	}
+	if len(turn.Env) == 0 {
+		return true
+	}
+	return len(turn.Env) == 1 && turn.Env["SOLIR_EPHEMERAL_RUN_DIR"] == runDir
 }
 
 func MissingToolMessage(toolID string, listed []tools.ToolEntry) string {

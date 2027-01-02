@@ -24,6 +24,7 @@ type ACPPool struct {
 
 	driver  agentio.Driver
 	idleTTL time.Duration
+	maxIdle int
 
 	mu       sync.Mutex
 	closed   bool
@@ -50,6 +51,7 @@ func NewACPPool(driver agentio.Driver) *ACPPool {
 	return &ACPPool{
 		driver:   driver,
 		idleTTL:  acpDefaultIdleTTL,
+		maxIdle:  acpDefaultMaxIdle,
 		workers:  make(map[acpPoolKey]*acpWorker),
 		starting: make(map[acpPoolKey]*acpWorkerSlot),
 		active:   make(map[string]*acpActiveSession),
@@ -99,7 +101,7 @@ func (p *ACPPool) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) 
 	if err != nil {
 		return TurnResult{}, err
 	}
-	defer p.releaseTurn(worker)
+	defer p.releaseTurn(worker, parsed.ephemeralWorker)
 	p.dropSessionExcept(parsed.sessionID, worker)
 
 	worker.registerScrubber(parsed.sessionID, parsed.scrub)
@@ -215,6 +217,7 @@ func (p *ACPPool) RetireIdle(maxIdle time.Duration) int {
 	var victims []*acpWorker
 	for key, w := range p.workers {
 		if w.shouldRetireIdle(now, maxIdle) {
+			w.stopIdleTimer()
 			delete(p.workers, key)
 			victims = append(victims, w)
 		}
@@ -231,6 +234,9 @@ func (p *ACPPool) Close() error {
 	p.mu.Lock()
 	p.closed = true
 	workers := slices.Collect(maps.Values(p.workers))
+	for _, w := range workers {
+		w.stopIdleTimer()
+	}
 	clear(p.workers)
 	clear(p.active)
 	p.mu.Unlock()
@@ -244,7 +250,7 @@ func (p *ACPPool) Close() error {
 func (p *ACPPool) acquireWorker(ctx context.Context, parsed *parsedTurnRequest) (*acpWorker, error) {
 	key := acpPoolKey{
 		toolID:       parsed.toolID,
-		workDir:      parsed.workDir,
+		workDir:      parsed.poolScopeDir(),
 		isolationKey: parsed.workerIsolationKey,
 		binary:       parsed.binaryPath,
 		account:      parsed.threadAccount(),

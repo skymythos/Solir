@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
@@ -22,13 +23,16 @@ type CodexAppServerAdapter struct {
 	EmbeddedApps
 	ImageResults
 
-	driver agentio.Driver
+	driver  agentio.Driver
+	idleTTL time.Duration
+	maxIdle int
 
-	mu      sync.Mutex
-	closed  bool
-	workers map[codexWorkerKey]*codexWorker
-	active  map[string]*codexActiveTurn
-	models  map[string]*codexModelSession
+	mu       sync.Mutex
+	closed   bool
+	workers  map[codexWorkerKey]*codexWorker
+	starting map[codexWorkerKey]*codexWorkerSlot
+	active   map[string]*codexActiveTurn
+	models   map[string]*codexModelSession
 }
 
 type codexWorkerKey struct {
@@ -41,10 +45,13 @@ type codexWorkerKey struct {
 
 func NewCodexAppServerAdapter(driver agentio.Driver) *CodexAppServerAdapter {
 	return &CodexAppServerAdapter{
-		driver:  driver,
-		workers: make(map[codexWorkerKey]*codexWorker),
-		active:  make(map[string]*codexActiveTurn),
-		models:  make(map[string]*codexModelSession),
+		driver:   driver,
+		idleTTL:  codexDefaultIdleTTL,
+		maxIdle:  codexDefaultMaxIdle,
+		workers:  make(map[codexWorkerKey]*codexWorker),
+		starting: make(map[codexWorkerKey]*codexWorkerSlot),
+		active:   make(map[string]*codexActiveTurn),
+		models:   make(map[string]*codexModelSession),
 	}
 }
 
@@ -62,10 +69,12 @@ func (a *CodexAppServerAdapter) RunTurn(ctx context.Context, req TurnRequest, si
 	if err != nil {
 		return TurnResult{}, err
 	}
-	worker, err := a.acquireWorker(ctx, &parsed)
+	a.RetireIdle(-1)
+	worker, err := a.acquireWorkerForTurn(ctx, &parsed)
 	if err != nil {
 		return TurnResult{}, err
 	}
+	defer a.releaseWorkerTurn(worker, parsed.ephemeralWorker)
 	worker.setScrub(parsed.scrub)
 
 	if err := a.prepareCodexSession(ctx, worker, &parsed, req.NativeCodexModels()); err != nil {
@@ -209,7 +218,7 @@ func (a *CodexAppServerAdapter) HasResidentWorker(toolID string) bool {
 			return true
 		}
 	}
-	return false
+	return len(a.starting) > 0
 }
 
 func (a *CodexAppServerAdapter) DropSession(sessionID string) {
@@ -233,6 +242,9 @@ func (a *CodexAppServerAdapter) Close() error {
 	a.mu.Lock()
 	a.closed = true
 	workers := slices.Collect(maps.Values(a.workers))
+	for _, w := range workers {
+		w.stopIdleTimer()
+	}
 	clear(a.workers)
 	clear(a.active)
 	clear(a.models)

@@ -24,8 +24,17 @@ func (limit workerBudget) bind(parent context.Context) (context.Context, context
 	return context.WithTimeout(parent, time.Duration(limit))
 }
 
-const pendingPredictionLimit = 3 * time.Second
+const (
+	pendingPredictionLimit = 3 * time.Second
+	codexDefaultIdleTTL    = 5 * time.Minute
+	codexDefaultMaxIdle    = 2
+	acpDefaultMaxIdle      = 2
+)
 
 func predictionExpiry(expire func()) *time.Timer {
 	return time.AfterFunc(pendingPredictionLimit, expire)
+}
+
+func scheduleIdleTimer(ttl time.Duration, expire func()) *time.Timer {
+	return time.AfterFunc(ttl, expire)
 }

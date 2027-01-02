@@ -30,6 +30,10 @@ func (p RunPermission) ScopeWorker(turn *TurnRequest) {
 	if !p.bound(turn.ToolID) {
 		return
 	}
+	if turn.WorkerScopeDir != "" && turn.ReadOnly && turn.ExecSpecBase.ReadOnlyWorkDir && turn.WorkDir == turn.WorkerScopeDir && turn.coordinatorDir == "" {
+		turn.WorkerIsolationKey += fmt.Sprintf("/ro/%s/%d/%q", p.Mode, p.Revision, turn.WorkerScopeDir)
+		return
+	}
 	turn.WorkerIsolationKey += fmt.Sprintf("/%s/%s/%d/%q/%t", p.Mode, p.Target, p.Revision, turn.WorkDir, turn.ReadOnly)
 	if turn.coordinatorDir != "" {
 		turn.WorkerIsolationKey += "/workspace"

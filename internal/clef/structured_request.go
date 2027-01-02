@@ -126,7 +126,7 @@ func (g *Gateway) prepareTurnRequest(
 			CoordinatorBinary: coordCfg.BinaryPath,
 		},
 	}
-	return g.finishTurnRequest(ctx, sendReq, turn, prep, snap)
+	return g.finishTurnRequest(ctx, sendReq, coordCfg, turn, prep, snap)
 }
 
 func (g *Gateway) turnBinding(layout *sandbox.SandboxLayout, profile, runDir string, req *clefpb.SendPromptRequest) isolation.MaaSBindingSpec {
@@ -137,13 +137,14 @@ func (g *Gateway) turnBinding(layout *sandbox.SandboxLayout, profile, runDir str
 	return spec
 }
 
-func (g *Gateway) finishTurnRequest(ctx context.Context, sendReq *clefpb.SendPromptRequest, turn adapters.TurnRequest, prep *isolation.PreparedRun, snap sandbox.PersistedPolicy) (adapters.TurnRequest, error) {
+func (g *Gateway) finishTurnRequest(ctx context.Context, sendReq *clefpb.SendPromptRequest, coordCfg coordRunConfig, turn adapters.TurnRequest, prep *isolation.PreparedRun, snap sandbox.PersistedPolicy) (adapters.TurnRequest, error) {
 	memory, err := g.turnMemory(sendReq)
 	if err != nil {
 		return adapters.TurnRequest{}, err
 	}
 	turn.MemoryPreferences = memory
 	permission := g.configureAgentTurn(ctx, sendReq, &turn)
+	g.bindProjectWorkerScope(sendReq, coordCfg, &turn)
 	projection.ScopeAntigravityWorker(&turn, prep.SettingsPath, prep.MCPPath, prep.RunDir, sendReq.GetWorkspaceMode(), snap)
 	permission.ScopeWorker(&turn)
 	g.ensureNativeScope(sendReq, &turn)

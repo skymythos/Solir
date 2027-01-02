@@ -3,12 +3,12 @@ package adapters
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
@@ -29,53 +29,12 @@ type codexWorker struct {
 	modelEpoch     atomic.Uint64
 	initialCatalog atomic.Bool
 
+	idleTimer   *time.Timer
+	activeTurns atomic.Int32
+	lastUsed    atomic.Int64
+	ephemeral   atomic.Bool
+
 	onExit func(*codexWorker)
-}
-
-func (a *CodexAppServerAdapter) acquireWorker(ctx context.Context, parsed *parsedTurnRequest) (*codexWorker, error) {
-	key := codexWorkerKey{
-		binaryPath:   parsed.binaryPath,
-		workDir:      parsed.workDir,
-		isolationKey: parsed.workerIsolationKey,
-		readOnly:     parsed.execSpecBase.ReadOnlyWorkDir, allowDirect: parsed.execSpecBase.AllowDirect,
-	}
-	a.mu.Lock()
-	if a.closed {
-		a.mu.Unlock()
-		return nil, ErrAdapterClosed
-	}
-	existing := a.workers[key]
-	if existing != nil && !existing.Broken() {
-		a.mu.Unlock()
-		return existing, nil
-	}
-	if existing != nil {
-		delete(a.workers, key)
-	}
-	a.mu.Unlock()
-
-	if existing != nil {
-		existing.shutdown(errors.New("codex worker replaced"))
-	}
-	fresh, err := a.spawnCodexWorker(ctx, key, parsed)
-	if err != nil {
-		return nil, err
-	}
-
-	a.mu.Lock()
-	if a.closed {
-		a.mu.Unlock()
-		fresh.shutdown(ErrAdapterClosed)
-		return nil, ErrAdapterClosed
-	}
-	if current := a.workers[key]; current != nil && !current.Broken() {
-		a.mu.Unlock()
-		fresh.shutdown(errors.New("codex worker deduplicated"))
-		return current, nil
-	}
-	a.workers[key] = fresh
-	a.mu.Unlock()
-	return fresh, nil
 }
 
 func (a *CodexAppServerAdapter) spawnCodexWorker(
@@ -97,6 +56,7 @@ func (a *CodexAppServerAdapter) spawnCodexWorker(
 		onExit:  a.detachWorker,
 	}
 	w.initialCatalog.Store(true)
+	w.lastUsed.Store(time.Now().UnixNano())
 	go w.ReadStderr(stderr, w.getScrub)
 	go w.readLoop(stdout)
 
@@ -110,6 +70,7 @@ func (a *CodexAppServerAdapter) spawnCodexWorker(
 func (a *CodexAppServerAdapter) detachWorker(w *codexWorker) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	w.stopIdleTimer()
 	maps.DeleteFunc(a.models, func(_ string, s *codexModelSession) bool { return s.worker == w })
 	if a.workers[w.key] == w {
 		delete(a.workers, w.key)

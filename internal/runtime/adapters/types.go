@@ -196,6 +196,8 @@ type TurnRequest struct {
 	PermissionMode     string
 	SystemPrompt       string
 	WorkerIsolationKey string
+	WorkerScopeDir     string
+	EphemeralWorker    bool
 	Prediction         PredictionMode
 	MemoryPreferences  *MemoryPreferences
 	GeneratedImageHome string

@@ -31,6 +31,8 @@ type parsedTurnRequest struct {
 	permissionMode     string
 	systemPrompt       string
 	workerIsolationKey string
+	workerScopeDir     string
+	ephemeralWorker    bool
 	prediction         PredictionMode
 	memoryPreferences  *MemoryPreferences
 	generatedImageHome string
@@ -88,6 +90,8 @@ func parseTurnRequest(req TurnRequest, sink EventSink) (parsedTurnRequest, error
 		permissionMode:     strings.TrimSpace(req.PermissionMode),
 		systemPrompt:       strings.TrimSpace(req.SystemPrompt),
 		workerIsolationKey: strings.TrimSpace(req.WorkerIsolationKey),
+		workerScopeDir:     strings.TrimSpace(req.WorkerScopeDir),
+		ephemeralWorker:    req.EphemeralWorker,
 		prediction:         req.Prediction.forTurn(collaboration),
 		memoryPreferences:  req.MemoryPreferences,
 		generatedImageHome: req.GeneratedImageHome,
@@ -134,10 +138,14 @@ func cloneEnvMap(src map[string]string) map[string]string {
 	return maps.Clone(src)
 }
 
+func (r *parsedTurnRequest) poolScopeDir() string {
+	return firstNonEmpty(r.workerScopeDir, r.workDir)
+}
+
 func (r *parsedTurnRequest) execSpec(args []string) agentio.Spec {
 	spec := r.execSpecBase
-	spec.SessionID = r.sessionID
-	spec.WorkDir = r.workDir
+	spec.SessionID = firstNonEmpty(r.execSpecBase.SessionID, r.sessionID)
+	spec.WorkDir = r.poolScopeDir()
 	spec.Binary = r.binaryPath
 	spec.Args = append([]string(nil), args...)
 	mergedEnv := make(map[string]string, len(r.execSpecBase.Env)+len(r.env))
