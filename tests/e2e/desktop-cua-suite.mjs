@@ -7,6 +7,7 @@ import { prepareTestApp } from "./cua-dock.mjs";
 import { runPermissionJourney } from "./cua-permissions.mjs";
 import { runProjectDeliveryJourney } from "./cua-coordination.mjs";
 import { runProjectSuggestionsJourney } from "./cua-journeys-suggestions.mjs";
+import { runSparseWorkspaceJourney } from "./cua-journeys-sparse.mjs";
 import { runPlan, saveReport } from "./cua-plan.mjs";
 import { startLocalBrowserFixture } from "./cua-fixtures.mjs";
 import { createSampleRepo } from "./cua-runtime-checks.mjs";
@@ -57,6 +58,7 @@ const drivers = {
   destinations: runDestinationsJourney,
   projectOnboarding: project,
   workbench: runWorkbenchJourney,
+  sparseWorkspace: runSparseWorkspaceJourney,
   chatControls: runChatControlsJourney,
   computerUse: (ctx) => runComputerUseJourney(ctx, ctx.appPid, ctx.home),
   modelManagement: runModelManagementJourney,

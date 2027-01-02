@@ -293,6 +293,9 @@ func (g *Gateway) finishLocalRun(in *clefpb.SendPromptRequest, id string, execEr
 	a.complete(event.Status)
 	g.sessionActivity[sid] = a
 	g.runStateMu.Unlock()
+	if event.Status == sessionlog.RunDone {
+		g.refreshSparseThreadVerifiedChange(g.baseCtx, sid)
+	}
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_TURN_COMPLETED, sid, event)
 	sess := g.sessionSnapshot(sid)
 	g.publishSync(clefpb.SyncTopic_SYNC_TOPIC_SESSIONS, clefpb.SyncDeltaOp_SYNC_DELTA_OP_SESSION_UPDATED, sid, sess)

@@ -30,6 +30,22 @@ function TrackedFiles({ status }: { readonly status: GitStatusSummary }) {
     </details>
   );
 }
+function BranchHeader({ status }: { readonly status: GitStatusSummary }) {
+  return (
+    <div className="flex items-center gap-1.5 text-[13px] font-medium">
+      <GitBranch className="size-4 shrink-0 text-muted-foreground" />
+      <span className="truncate" title={status.branch}>
+        {status.branch}
+      </span>
+      {Boolean(status.headSha) && (
+        <code className="shrink-0 text-xs text-muted-foreground">
+          {status.headSha.slice(0, commitWidth.detail)}
+        </code>
+      )}
+    </div>
+  );
+}
+
 export function WorkspaceSourceReview({
   status,
   origin,
@@ -54,15 +70,7 @@ export function WorkspaceSourceReview({
   };
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-1.5 text-[13px] font-medium">
-        <GitBranch className="size-4 shrink-0 text-muted-foreground" />
-        <span className="truncate" title={status.branch}>
-          {status.branch}
-        </span>
-        <code className="shrink-0 text-xs text-muted-foreground">
-          {status.headSha.slice(0, commitWidth.detail)}
-        </code>
-      </div>
+      <BranchHeader status={status} />
       {!status.files.length && (
         <p className="text-xs text-muted-foreground">{t("reviewSend.clean")}</p>
       )}

@@ -56,7 +56,7 @@ function suite(t, filter) {
 test("only a complete run with independent cleanup can publish a full ledger", async (t) => {
   const run = suite(t);
   await run.execute();
-  assert.equal(Object.keys(run.report.journeys).length, 14);
+  assert.equal(Object.keys(run.report.journeys).length, 15);
   assert.deepEqual(run.report.sessions.auto.active, ["permissionAuto"]);
   assert.deepEqual(run.report.sessions.full.active, ["permissionFull"]);
   assert.deepEqual(run.report.sessions.delivery.active, ["projectDelivery"]);

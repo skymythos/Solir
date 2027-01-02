@@ -134,6 +134,7 @@ func (g *Gateway) opReviewMutation(ctx context.Context, conn *peerConn, req *cle
 	if err := changeReviewedPaths(ctx, dir, v, in); err != nil {
 		return nil, err
 	}
+	g.refreshSparseThreadVerifiedChange(ctx, in.GetSessionId())
 	status, err := projects.GitStatus(ctx, dir)
 	if err != nil {
 		return nil, err

@@ -34,6 +34,39 @@ func WorkspaceFile(dir, home, path string) bool {
 	return root.Close() == nil && allowed
 }
 
+func readOnlySourceRel(dir, home, path string, allowRel func(string) bool) (string, bool) {
+	if !filepath.IsAbs(dir) || !singlePath(path) || !filepath.IsAbs(path) || ProtectedPath(path, home) {
+		return "", false
+	}
+	rel, err := filepath.Rel(dir, path)
+	if err != nil {
+		return "", false
+	}
+	if rel != "." && (!filepath.IsLocal(rel) || (allowRel != nil && !allowRel(rel))) {
+		return "", false
+	}
+	return rel, true
+}
+
+func ReadOnlySourceFile(dir, home, path string, allowRel func(string) bool) bool {
+	rel, ok := readOnlySourceRel(dir, home, path, allowRel)
+	if !ok {
+		return false
+	}
+	abs := filepath.Join(dir, rel)
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil || resolved != abs {
+		return false
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return false
+	}
+	info, statErr := root.Lstat(rel)
+	allowed := statErr == nil && info != nil && (info.Mode().IsRegular() || info.IsDir())
+	return root.Close() == nil && allowed
+}
+
 func singlePath(path string) bool {
 	if path == "" || strings.ContainsAny(path, ",\n\r\x00") {
 		return false

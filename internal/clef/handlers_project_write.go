@@ -100,5 +100,6 @@ func (g *Gateway) opProjectWriteFile(ctx context.Context, conn *peerConn, req *c
 	if err != nil {
 		return nil, err
 	}
+	g.refreshSparseThreadVerifiedChange(ctx, in.GetSessionId())
 	return &clefpb.WriteFileResponse{Revision: meta.Revision}, nil
 }

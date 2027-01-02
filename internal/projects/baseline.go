@@ -21,6 +21,8 @@ import (
 type WorkspaceBaseline struct {
 	Status      GitStatusResult
 	Revision    string
+	Sparse      bool
+	FileDigests map[string]string
 	tracked     []string
 	indexDigest [32]byte
 }
@@ -33,6 +35,8 @@ type baselineRecord struct {
 	Untracked   []string
 	Branch      string
 	Commit      string
+	Sparse      bool              `json:"Sparse,omitempty"`
+	FileDigests map[string]string `json:"FileDigests,omitempty"`
 }
 
 func VerifyBaseline(dir, revision, branch, commit string) error {
@@ -81,6 +85,9 @@ func InspectBaseline(ctx context.Context, dir string) (WorkspaceBaseline, error)
 	}
 	if root != dir {
 		return WorkspaceBaseline{}, errors.New("project root changed; reopen the project")
+	}
+	if _, gitStatErr := os.Lstat(filepath.Join(dir, ".git")); errors.Is(gitStatErr, fs.ErrNotExist) {
+		return inspectSparseDirectoryBaseline(ctx, dir)
 	}
 	out, err := gitCommand(ctx, dir, "status", "--porcelain=v2", "--branch", "--untracked-files=all", "--no-renames", "-z").Output()
 	if err != nil {
@@ -137,6 +144,10 @@ func parseBaselineStatus(raw string) (GitStatusResult, error) {
 		return GitStatusResult{}, errors.New("check out a local branch with a first commit before editing")
 	}
 	return status, nil
+}
+
+func SourcePathAllowed(path string) bool {
+	return sourcePathAllowed(path)
 }
 
 func sourcePathAllowed(path string) bool {
@@ -266,6 +277,9 @@ func (b WorkspaceBaseline) Materialize(ctx context.Context, dir, dest, mode, bra
 		return "", err
 	}
 	defer func() { _ = target.Close() }()
+	if b.Sparse {
+		return b.materializeAndCommitSparse(ctx, dir, dest, target, mode, branch, selected)
+	}
 	switch mode {
 	case "head":
 		if len(selected) > 0 {
@@ -291,7 +305,15 @@ func (b WorkspaceBaseline) Materialize(ctx context.Context, dir, dest, mode, bra
 	if err != nil {
 		return "", err
 	}
-	data, err := json.Marshal(baselineRecord{b.Status, b.Revision, hex.EncodeToString(b.indexDigest[:]), mode, selected, branch, sha})
+	data, err := json.Marshal(baselineRecord{
+		Source:      b.Status,
+		Revision:    b.Revision,
+		IndexSHA256: hex.EncodeToString(b.indexDigest[:]),
+		Mode:        mode,
+		Untracked:   selected,
+		Branch:      branch,
+		Commit:      sha,
+	})
 	if err != nil {
 		return "", err
 	}

@@ -17,6 +17,8 @@ const (
 type PermissionScope struct {
 	ToolID, Mode, WorkspaceMode      string
 	WorkDir, UserHome                string
+	ReadOnlySourceDir                string
+	AllowSourceRel                   func(string) bool
 	Local, ReadOnly, DispatchGranted bool
 }
 
@@ -76,12 +78,21 @@ func (scope PermissionScope) permits(kind string, p ApprovalPrompt) bool {
 		return false
 	}
 	switch kind {
-	case workspaceRead, workspaceWrite:
+	case workspaceWrite:
 		return scope.workspaceFile(p.VerifiedPath)
+	case workspaceRead:
+		return scope.workspaceFile(p.VerifiedPath) || scope.readOnlySourceFile(firstNonEmpty(p.VerifiedPath, p.Target))
 	case "execute", commandExecution:
 		return scope.Mode == "full" && p.VerifiedCommand && p.Target != "" && p.Kind != ""
 	}
 	return false
+}
+
+func (scope PermissionScope) readOnlySourceFile(path string) bool {
+	if scope.ReadOnlySourceDir == "" || (scope.ToolID == "agy" && !filepath.IsAbs(path)) {
+		return false
+	}
+	return agentio.ReadOnlySourceFile(scope.ReadOnlySourceDir, scope.UserHome, path, scope.AllowSourceRel)
 }
 
 func (scope PermissionScope) coordinatorScope() bool {

@@ -53,19 +53,20 @@ type activeToolStream struct {
 }
 
 type structuredStreamBridge struct {
-	workDir       string
-	readOnly      bool
-	eventMu       sync.Mutex
-	finished      bool
-	gw            *Gateway
-	ctx           context.Context
-	conn          *peerConn
-	sessionID     string
-	projectID     string
-	runID         string
-	toolID        string
-	fallbackModel string
-	mainBlockID   string
+	workDir           string
+	readOnlySourceDir string
+	readOnly          bool
+	eventMu           sync.Mutex
+	finished          bool
+	gw                *Gateway
+	ctx               context.Context
+	conn              *peerConn
+	sessionID         string
+	projectID         string
+	runID             string
+	toolID            string
+	fallbackModel     string
+	mainBlockID       string
 
 	mu               sync.Mutex
 	seq              int

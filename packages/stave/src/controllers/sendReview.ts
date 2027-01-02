@@ -87,7 +87,7 @@ async function reviewSource(
     resSchema: GitStatusResponseSchema,
   });
   const baseline = mapGitStatusResponse(status);
-  if (!status.baselineRevision || !baseline.isGitRepo) throw new Error("Invalid Git baseline");
+  if (!status.baselineRevision) throw new Error("Invalid workspace baseline");
   return {
     baseline,
     baselineRevision: status.baselineRevision,

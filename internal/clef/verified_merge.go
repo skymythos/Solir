@@ -40,6 +40,9 @@ func (g *Gateway) mergeVerifiedCandidate(ctx context.Context, in *clefpb.MergeSe
 		return nil, errors.New("wait for the current coordinator turn to finish")
 	}
 	v := parent.GetVerifiedChange()
+	if g.isSparseVerifiedMerge(parent, v) {
+		return g.mergeSparseVerifiedChange(ctx, parent, v, in.GetVerifiedCommit())
+	}
 	if v == nil || !matchesVerification(v, in) || !g.isProjectMainChatSession(parent) {
 		return nil, &RemoteRPCError{Code: clefpb.StatusCode_STATUS_CODE_PERMISSION_DENIED, Reason: "WORKSPACE_PROTECTED", I18NKey: "err.unsupported_op", Detail: "current verified commit required"}
 	}

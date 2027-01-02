@@ -81,6 +81,7 @@ func (g *Gateway) executeStructuredAttempt(
 
 	bridge.workDir = turnReq.WorkDir
 	bridge.readOnly = turnReq.ReadOnly || !adapters.WritableWorkspaceMode(sendReq.GetWorkspaceMode())
+	bridge.readOnlySourceDir = g.sparseReferenceSourceDir(sessionID, bridge.readOnly)
 	res, runErr := g.adapters.RunTurn(ctx, turnReq, bridge.handleEvent)
 	if runErr == nil && res.Thread != nil {
 		g.recordNativeThread(sessionID, runID, res.Thread)

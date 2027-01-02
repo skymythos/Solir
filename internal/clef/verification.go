@@ -51,7 +51,7 @@ type reviewBundle struct {
 }
 
 func (g *Gateway) verificationFor(parent *clefpb.Session, w orchestration.Wake) (*verificationRun, error) {
-	if !w.CanVerify() || g.cfg.Sessions == nil {
+	if !w.CanVerify() || g.cfg.Sessions == nil || g.isNonGitProject(w.ProjectID) {
 		return nil, nil
 	}
 	_, repo, err := g.resolveLocalProjectDir(w.ProjectID)

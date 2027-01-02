@@ -25,6 +25,17 @@ func (g *Gateway) turnFiles(req *clefpb.SendPromptRequest) (*sandbox.SandboxLayo
 	return layout, attachments, err
 }
 
+func (g *Gateway) appendSparseAddDirArg(sessionID, toolID string, readOnly bool, args []string) []string {
+	if !strings.EqualFold(toolID, "claude") {
+		return args
+	}
+	refSourceDir := g.sparseReferenceSourceDir(sessionID, readOnly)
+	if refSourceDir == "" {
+		return args
+	}
+	return append(args, "--add-dir", refSourceDir)
+}
+
 func (g *Gateway) prepareTurnRequest(
 	ctx context.Context,
 	runID string, sendReq *clefpb.SendPromptRequest,
@@ -70,6 +81,7 @@ func (g *Gateway) prepareTurnRequest(
 	if dirErr != nil {
 		return adapters.TurnRequest{}, dirErr
 	}
+	extraArgs = g.appendSparseAddDirArg(sessionID, toolID, readOnly, extraArgs)
 	model, err := applyMagpieBinding(toolID, binding.RuntimeModel(sendReq.GetModel()), envOverlay, &extraArgs)
 	if err != nil {
 		return adapters.TurnRequest{}, err
@@ -224,6 +236,10 @@ func (g *Gateway) turnContext(req *clefpb.SendPromptRequest) (ComputerUseEndpoin
 		return ep, prompt + "\nAnswer only from the conversation. Do not use tools or access files.", nil, nil, coordRunConfig{}, nil, nil
 	}
 	if req.GetWorkspaceMode() == "" {
+		if refSourceDir := g.sparseReferenceSourceDir(sid, false); refSourceDir != "" {
+			prompt = combinePromptSections(prompt, g.scrubber.ScrubString(sparseWorkerPromptSection(refSourceDir)))
+			grants = append(grants, sandbox.PathGrant{Path: refSourceDir, Access: sandbox.AccessReadOnly, Scope: sandbox.ScopeOnce})
+		}
 		cfg, prompt, mcps, err := g.mergeCoordinatorForRun(sid, req.GetToolId(), appendBuiltinA2UISkillPrompt(prompt), mcps)
 		return ep, prompt, mcps, env, cfg, grants, err
 	}
@@ -243,7 +259,14 @@ func (g *Gateway) turnContext(req *clefpb.SendPromptRequest) (ComputerUseEndpoin
 	if g.isProjectMainChatSession(session) {
 		prompt = combinePromptSections("You are the read-only project coordinator. Discuss the current work. Do not start tasks or change the project.", prompt)
 	}
-	return ep, prompt, nil, env, coordRunConfig{}, nil, nil
+	var modeGrants []sandbox.PathGrant
+	if req.GetWorkspaceMode() == "write" {
+		if refSourceDir := g.sparseReferenceSourceDir(sid, false); refSourceDir != "" {
+			prompt = combinePromptSections(prompt, g.scrubber.ScrubString(sparseWorkerPromptSection(refSourceDir)))
+			modeGrants = append(modeGrants, sandbox.PathGrant{Path: refSourceDir, Access: sandbox.AccessReadOnly, Scope: sandbox.ScopeOnce})
+		}
+	}
+	return ep, prompt, nil, env, coordRunConfig{}, modeGrants, nil
 
 }
 

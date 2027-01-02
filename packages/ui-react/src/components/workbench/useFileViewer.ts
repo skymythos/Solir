@@ -51,9 +51,10 @@ function useFileModel() {
   const viewKey = useSlice((s) => s.sessionViewKey);
   const tabId = useSlice((s) => s.activeWorkspaceTabId);
   const projectId = useSlice((s) => s.activeProjectId) || file.projectId;
-  const git = useSlice((s) => s.projects.find((p) => p.id === s.activeProjectId)?.isGitRepo);
+  const projectGit = useSlice((s) => s.projects.find((p) => p.id === s.activeProjectId)?.isGitRepo);
   const diffs = useSlice((s) => s.diffs);
   const writable = useSlice(writableCopy);
+  const git = Boolean(projectGit) || writable;
   const { path, content, isBinary, draft, saving, revision } = file;
   const kind = detectRichPreviewKind(path, file.mediaType);
   const mode = fileMode(kind, isBinary, options.mode);

@@ -57,18 +57,23 @@ function folderField(els) {
   return findElement(els, { role: "AXTextField", text: "Folder Path" });
 }
 
-export function projectOpened(els) {
-  return Boolean(
-    selectedAccess(els, "Auto") &&
-    findElement(els, { role: "AXHeading", text: /^sample-repo$/ }) &&
-    findElement(els, { role: "AXButton", text: /^sample-repo$/ }) &&
-    findElement(els, { role: "AXHeading", text: /^Working in the original folder$/ }) &&
-    findElement(els, { role: "AXStaticText", text: /^Original folder$/ }) &&
-    !folderField(els)
-  );
+export function projectOpenedFor(name) {
+  return (els) =>
+    Boolean(
+      selectedAccess(els, "Auto") &&
+      findElement(els, { role: "AXHeading", text: new RegExp("^" + name + "$") }) &&
+      findElement(els, { role: "AXButton", text: new RegExp("^" + name + "$") }) &&
+      findElement(els, { role: "AXHeading", text: /^Working in the original folder$/ }) &&
+      findElement(els, { role: "AXStaticText", text: /^Original folder$/ }) &&
+      !folderField(els)
+    );
 }
 
-export async function runProjectOnboardingJourney(ctx, repoDir) {
+export function projectOpened(els) {
+  return projectOpenedFor("sample-repo")(els);
+}
+
+export async function runProjectOnboardingJourney(ctx, repoDir, projectName = "sample-repo") {
   await waitPress(ctx, { text: "Add local project" }, "Add local project", folderField);
   takeShot(ctx, "03-new-project-dialog");
   await verifyCoordinatorExcludes(
@@ -85,7 +90,12 @@ export async function runProjectOnboardingJourney(ctx, repoDir) {
     )
   );
   takeShot(ctx, "03c-project-access-review");
-  await waitPress(ctx, { role: "AXButton", text: /^Open project$/ }, "Open project", projectOpened);
+  await waitPress(
+    ctx,
+    { role: "AXButton", text: /^Open project$/ },
+    "Open project",
+    projectOpenedFor(projectName)
+  );
   takeShot(ctx, "04-project-opened");
   return { status: "PASS", repoDir };
 }

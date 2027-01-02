@@ -165,9 +165,13 @@ func (g *Gateway) probeAntigravity(ctx context.Context, sid, profile string) err
 	return nil
 }
 
+func clearsVerifiedChangeMode(mode string) bool {
+	return dispatchMode(mode) || mode == "write"
+}
+
 func (g *Gateway) applyTurnScope(req *clefpb.SendPromptRequest) {
 	sid := req.GetSessionId()
-	if dispatchMode(req.GetWorkspaceMode()) {
+	if clearsVerifiedChangeMode(req.GetWorkspaceMode()) {
 		g.clearVerifiedChange(sid)
 	}
 	var changed *clefpb.Session

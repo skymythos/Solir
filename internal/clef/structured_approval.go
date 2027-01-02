@@ -8,6 +8,7 @@ import (
 	"github.com/SkyMythos-ai/skybot/internal/auth"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/clef/projection"
+	"github.com/SkyMythos-ai/skybot/internal/projects"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
 )
 
@@ -111,6 +112,7 @@ func (b *structuredStreamBridge) assessApproval(prompt adapters.ApprovalPrompt) 
 	workspace, _ := mode.(string)
 	return (adapters.PermissionScope{
 		ToolID: b.toolID, Mode: a.mode, WorkspaceMode: workspace, WorkDir: b.workDir, UserHome: b.gw.cfg.UserHome,
+		ReadOnlySourceDir: b.readOnlySourceDir, AllowSourceRel: projects.SourcePathAllowed,
 		ReadOnly: b.readOnly, Local: b.conn != nil && isLocalIPCTransport(b.conn.peer.Transport),
 		DispatchGranted: b.delegatedDispatch(prompt),
 	}).Assess(prompt)

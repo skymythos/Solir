@@ -7,7 +7,7 @@ import { MissingView } from "./cua-ax-helpers.mjs";
 
 const groups = {
   navigation: ["destinations"],
-  project: ["projectOnboarding", "workbench"],
+  project: ["projectOnboarding", "workbench", "sparseWorkspace"],
   threads: ["chatControls", "superAgent"],
   auto: ["permissionAuto"],
   full: ["permissionFull"],

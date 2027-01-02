@@ -57,10 +57,19 @@ function useReviewAccess(
   const shouldLoadStatus = !historical && !status;
   return { status, writable, reviewId, shouldLoadStatus };
 }
+function resolveReviewRepo(
+  projectIsRepo: boolean | undefined,
+  privateCopy: boolean,
+  sessionHasWorktree: boolean
+): boolean | undefined {
+  if (projectIsRepo || privateCopy || sessionHasWorktree) return true;
+  return projectIsRepo;
+}
+
 export function useReviewData(options: ToolOptions) {
   const dispatch = useDispatch();
   const projectId = useSlice((s) => s.activeProjectId);
-  const isRepo = useSlice(
+  const projectIsRepo = useSlice(
     (s) => s.projects.find((item) => item.id === s.activeProjectId)?.isGitRepo
   );
   const busy = useSlice((s) => s.gitBusy);
@@ -78,6 +87,12 @@ export function useReviewData(options: ToolOptions) {
     historical,
     sessionId,
   } = useReviewSnapshot(options, privateCopy, busy);
+  const sessionHasWorktree = useSlice((s) => {
+    const sess = s.sessions.find((row) => row.id === sessionId);
+    return Boolean(sess?.worktreePath) || sess?.worktreeMode === "linked";
+  });
+  const isRepo = resolveReviewRepo(projectIsRepo, privateCopy, sessionHasWorktree);
+  const shouldLoadGitStatus = Boolean(projectIsRepo) || privateCopy;
   const { status, writable, reviewId, shouldLoadStatus } = useReviewAccess(
     current,
     historical,
@@ -86,14 +101,14 @@ export function useReviewData(options: ToolOptions) {
   const read = useCallback(
     (node: HTMLDivElement | null) => {
       if (!node || !projectId) return;
-      if (isRepo && shouldLoadStatus) void dispatch({ kind: "git.status", projectId });
+      if (shouldLoadGitStatus && shouldLoadStatus) void dispatch({ kind: "git.status", projectId });
       if (scoped && readKey) void dispatch({ kind: "review.read" });
     },
-    [dispatch, scoped, readKey, shouldLoadStatus, projectId, isRepo]
+    [dispatch, scoped, readKey, shouldLoadStatus, projectId, shouldLoadGitStatus]
   );
   const refresh = () => {
     if (!projectId) return;
-    if (!historical && isRepo) void dispatch({ kind: "git.status", projectId });
+    if (!historical && shouldLoadGitStatus) void dispatch({ kind: "git.status", projectId });
     if (scoped) return void dispatch({ kind: "review.read" });
     void dispatch({ kind: "project.refreshDiff", projectId });
   };

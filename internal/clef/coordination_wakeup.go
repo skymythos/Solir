@@ -211,6 +211,7 @@ func (g *Gateway) runWakeup(ctx context.Context, parent *clefpb.Session, w orche
 		}
 	}
 	req.Prompt += g.reviewEvidence(evidence)
+	g.stageSparseWaveVerifiedChange(ctx, parent, evidence)
 	return g.executeAgentTurnInternal(ctx, nil, runID, req, true)
 }
 

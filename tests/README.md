@@ -21,6 +21,7 @@
 9. `skillsAndChat` grants discovery in a fresh profile and mounts the disposable `solir-qa-notes` skill from the slash menu. The streamed reply must confirm the skill name and body before the test revokes discovery.
 10. `embeddedBrowser` opens a loopback URL from the new tab search in WKWebView, checks a request to the fixture, verifies entry into and exit from annotation mode and closes the panel.
 11. `projectDelivery` switches to Manual and starts a read-only task and an edit in one confirmation. Both fixture workers claim success. Only the read-only result can complete without a patch. The edit needs attention and the original working tree stays unchanged.
+12. `sparseWorkspace` onboards a non-Git parent directory containing a nested child repository, dispatches a writable sparse workspace worker with the original folder mounted read-only, reviews the diff, and applies `AGENTS.md` via SHA-256 CAS without creating `.git` in the root.
 
 The Auto and Full Access journeys run the same delegated documentation check. Auto requires one approval inside the requesting worker. Full Access requires zero approval prompts. Both journeys verify the command receipt and the original repository.
 

@@ -128,6 +128,7 @@ func (g *Gateway) coordinatorInstructions(sess *clefpb.Session, isMain, isGenera
 }
 
 func (g *Gateway) appendCoordinatorRoster(prompt string, sess *clefpb.Session, action string, scoped bool) string {
+	prompt = combinePromptSections(prompt, g.scrubber.ScrubString(g.nonGitCoordinatorWorkspaceSection(sess.GetProjectId())))
 	prompt = combinePromptSections(prompt, g.scrubber.ScrubString(projection.AvailableThreadRuntimes(g.runtimeCLIs(scoped), action)))
 	parent := ""
 	if scoped {

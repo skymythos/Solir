@@ -146,7 +146,7 @@ func (g *Gateway) resolveOrCreateDispatchThread(
 	if err != nil {
 		return nil, "", "", "", false, err
 	}
-	useWorktree := parsed.UseWorktree && proj != nil && proj.GetIsGitRepo()
+	useWorktree := parsed.UseWorktree && proj != nil && g.canStageProjectWorkspace(projectID)
 	var owner string
 	if parent := g.sessionSnapshot(parentSessionID); g.activeWorkspaceCoordinator(parent) {
 		if parsed.ParentRunID == "" || parsed.ParentRunID != g.dispatchRun(parentSessionID) {
@@ -156,7 +156,7 @@ func (g *Gateway) resolveOrCreateDispatchThread(
 		useWorktree = false
 	}
 	if owner == "" && parsed.UseWorktree && !useWorktree {
-		return nil, "", "", "", false, errors.New("editing requires a Git worktree")
+		return nil, "", "", "", false, errors.New("editing requires a local project workspace")
 	}
 	child, err = g.createSessionInternal(ctx, &clefpb.CreateSessionRequest{
 		Title: parsed.Title, ProjectId: projectID, ParentSessionId: parentSessionID, ToolId: cli, Model: model, Effort: effort, UseWorktree: useWorktree, WorkspaceId: owner,
