@@ -46,11 +46,19 @@ func TestServeUsesUnixSocketAndSupportsConcurrency(t *testing.T) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		_ = json.NewEncoder(w).Encode([]ToolDef{{
-			Name:        "project_dispatch_thread",
-			Description: "dispatch",
-			Parameters:  map[string]any{"type": "object"},
-		}})
+		_ = json.NewEncoder(w).Encode([]ToolDef{
+			{
+				Name:        "project_dispatch_thread",
+				Description: "dispatch",
+				Parameters:  map[string]any{"type": "object"},
+				Annotations: ReadOnlyAnnotations(),
+			},
+			{
+				Name:        "project_pty_write_stdin",
+				Description: "pty write",
+				Parameters:  map[string]any{"type": "object"},
+			},
+		})
 	})
 	mux.HandleFunc("POST /tool", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer tok-secret" {
@@ -130,6 +138,38 @@ func TestServeUsesUnixSocketAndSupportsConcurrency(t *testing.T) {
 	if len(responses) != 4 {
 		t.Fatalf("expected 4 JSON-RPC responses, got %d: %+v", len(responses), responses)
 	}
+	assertToolsListAnnotations(t, responses)
+}
+
+func assertToolsListAnnotations(t *testing.T, responses []rpcResponse) {
+	t.Helper()
+	for _, resp := range responses {
+		if string(resp.ID) != "2" {
+			continue
+		}
+		raw, err := json.Marshal(resp.Result)
+		if err != nil {
+			t.Fatalf("marshal tools/list result: %v", err)
+		}
+		var list struct {
+			Tools []map[string]any `json:"tools"`
+		}
+		if err := json.Unmarshal(raw, &list); err != nil {
+			t.Fatalf("unmarshal tools/list result: %v", err)
+		}
+		if len(list.Tools) != 2 {
+			t.Fatalf("expected 2 tools, got %d", len(list.Tools))
+		}
+		ann, ok := list.Tools[0]["annotations"].(map[string]any)
+		if !ok || ann["readOnlyHint"] != true || ann["destructiveHint"] != false || ann["openWorldHint"] != false {
+			t.Fatalf("unexpected annotations on first tool: %#v", list.Tools[0]["annotations"])
+		}
+		if _, exists := list.Tools[1]["annotations"]; exists {
+			t.Fatalf("expected unannotated tool to omit annotations, got %#v", list.Tools[1]["annotations"])
+		}
+		return
+	}
+	t.Fatal("missing tools/list response")
 }
 
 func TestCoordinatorRequiresBothSocketAndToken(t *testing.T) {

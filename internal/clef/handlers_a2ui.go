@@ -30,6 +30,7 @@ func a2uiCoordinatorToolDef() mcp.ToolDef {
 				"messages": map[string]any{"type": "array", "description": "Optional array of A2UI v1.0 message objects", "items": map[string]any{"type": "object"}},
 			},
 		},
+		Annotations: mcp.ReadOnlyAnnotations(),
 	}
 }
 

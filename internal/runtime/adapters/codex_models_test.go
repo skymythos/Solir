@@ -329,6 +329,10 @@ func TestCodexModelAccountUpdateAndDisposal(t *testing.T) {
 	if worker == nil || threadID != first.Thread.ThreadID {
 		t.Fatalf("missing worker for the active thread %q", first.Thread.ThreadID)
 	}
+	worker.dispatchLine([]byte(`{"method":"account/updated","params":{"reason":"workspaceRoutingReady"}}`))
+	if _, ok := r.SessionCapabilities(req.ToolID, req.SessionID); !ok {
+		t.Fatal("workspaceRoutingReady notification invalidated the loaded model catalog")
+	}
 	worker.dispatchLine([]byte(`{"method":"account/updated","params":{}}`))
 	if _, ok := r.SessionCapabilities(req.ToolID, req.SessionID); ok {
 		t.Fatal("account change retained the previous model catalog")

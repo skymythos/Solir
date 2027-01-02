@@ -23,12 +23,14 @@ func threadTools(task mcp.ToolDef, properties map[string]any) []mcp.ToolDef {
 			Label:       "List Project Threads",
 			Description: "List active thread sessions for this project with live status and Git diff summary.",
 			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			Annotations: mcp.ReadOnlyAnnotations(),
 		},
 		{
 			Name:        "project_inspect_thread",
 			Label:       "Inspect Thread Session",
 			Description: "Inspect a thread session's live status, latest output, and worktree diff patch.",
 			Parameters:  projection.ThreadParameters(),
+			Annotations: mcp.ReadOnlyAnnotations(),
 		},
 	}
 }
@@ -37,7 +39,7 @@ func WorkspaceDispatchTools() []mcp.ToolDef {
 	properties := projection.ThreadAssignmentProperties()
 	properties["use_worktree"] = map[string]any{"type": "boolean", "description": "Enable writes in the selected directory. Omit for read-only analysis. This does not create another checkout."}
 	properties["wait"] = map[string]any{"type": "boolean", "enum": []bool{false}}
-	tools := threadTools(mcp.ToolDef{Name: DispatchThreadTool, Label: "Dispatch workspace task", Description: "Start an asynchronous child in this conversation's selected directory. Use a compatible child thread_id to continue. Dispatch independent tasks together, then end your turn and wait for the completion notification."}, properties)
+	tools := threadTools(mcp.ToolDef{Name: DispatchThreadTool, Label: "Dispatch workspace task", Description: "Start an asynchronous child in this conversation's selected directory. Use a compatible child thread_id to continue. Dispatch independent tasks together, then end your turn and wait for the completion notification.", Annotations: mcp.BoundedLocalAnnotations()}, properties)
 	return append(tools, stopThreadTool())
 }
 
@@ -50,6 +52,7 @@ func DispatchTools() []mcp.ToolDef {
 		Name:        DispatchThreadTool,
 		Label:       "Dispatch Thread Session",
 		Description: "Create a child thread session (or continue an existing thread when thread_id is provided) under this project and launch a task asynchronously (non-blocking by default). Proactively dispatch without waiting for the user to mention \"thread\" whenever a task needs multi-file/repo-wide analysis, architecture explanation, code review, or deep investigation (use_worktree=false), as well as ALL code edits, refactors, or file-mutating tests/builds (use_worktree=true, since Main Chat is a read-only router). When a follow-up request shares the same topic, goal, or worktree as an existing compatible thread, pass its thread_id to continue in the same thread instead of spawning a duplicate. Child threads do NOT need to use the main chat's CLI or model: adaptively choose cli, model, and effort based on task complexity and capabilities from Available Thread Worker Runtimes. Keep use_worktree=false (default) for read-only analysis, code review, investigation, research, or Q&A; set use_worktree=true ONLY when the thread will modify repository files, run file-mutating commands/tests, or needs isolated Git branch changes. When dispatched thread(s) complete, Solir automatically wakes the Main Coordinator with their status, diff summary, artifacts, and output summary. Do not sleep or poll.",
+		Annotations: mcp.BoundedLocalAnnotations(),
 	}, properties)
 	return append(tools, stopThreadTool())
 }
@@ -60,6 +63,7 @@ func stopThreadTool() mcp.ToolDef {
 		Label:       "Stop Thread Session",
 		Description: "Stop a running thread session cleanly.",
 		Parameters:  projection.ThreadParameters(),
+		Annotations: mcp.BoundedLocalAnnotations(),
 	}
 }
 
@@ -79,6 +83,7 @@ func ProposalTools(knowledge bool) []mcp.ToolDef {
 		Name:        ProposalTool,
 		Label:       "Suggest a project thread",
 		Description: "Suggest one concrete task for the user to review. This does not start a thread or change any file. Use thread_id only for a compatible existing child.",
+		Annotations: mcp.ReadOnlyAnnotations(),
 	}, properties)
 	if !knowledge {
 		delete(properties, "thread_id")
@@ -99,6 +104,7 @@ func SecurityTools() []mcp.ToolDef {
 			Label:       "List Sandboxed Project PTYs",
 			Description: "List active sandboxed PTY sessions scoped to this project. Host shell terminals are never exposed.",
 			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			Annotations: mcp.ReadOnlyAnnotations(),
 		},
 		{
 			Name:        "project_pty_write_stdin",
@@ -122,6 +128,7 @@ func KnowledgeTools() []mcp.ToolDef {
 			Label:       "Read Project Memory",
 			Description: "Read the shared MEMORY.md notes persisted for this project.",
 			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			Annotations: mcp.ReadOnlyAnnotations(),
 		},
 		{
 			Name:        "project_memory_write",
@@ -135,18 +142,21 @@ func KnowledgeTools() []mcp.ToolDef {
 					"mode":    map[string]any{"type": "string", "enum": []string{"append", "replace"}, "description": "append (default) or replace"},
 				},
 			},
+			Annotations: mcp.BoundedLocalAnnotations(),
 		},
 		{
 			Name:        ArtifactList,
 			Label:       "List Project Files",
 			Description: "List thread artifacts, or read-only project inputs when scope is inputs.",
 			Parameters:  artifactQuery(false),
+			Annotations: mcp.ReadOnlyAnnotations(),
 		},
 		{
 			Name:        ArtifactRead,
 			Label:       "Read Project File",
 			Description: "Read a thread artifact or a versioned read-only project input.",
 			Parameters:  artifactQuery(true),
+			Annotations: mcp.ReadOnlyAnnotations(),
 		},
 		{
 			Name:        "project_artifact_write",
@@ -162,6 +172,7 @@ func KnowledgeTools() []mcp.ToolDef {
 					"encoding": map[string]any{"type": "string", "enum": []string{"utf8", "base64"}, "description": "Content encoding (default utf8)"},
 				},
 			},
+			Annotations: mcp.BoundedLocalAnnotations(),
 		},
 	}
 }
@@ -173,6 +184,7 @@ func WorkspaceTools() []mcp.ToolDef {
 			Label:       "List Solir Employees",
 			Description: "List all configured Solir digital employees (agent profiles) with their roles, default CLI tools, system prompts, and completed task counts.",
 			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			Annotations: mcp.ReadOnlyAnnotations(),
 		},
 		{
 			Name:        "solir_create_employee",
@@ -190,6 +202,7 @@ func WorkspaceTools() []mcp.ToolDef {
 					"system_prompt":   map[string]any{"type": "string", "description": "Behavioral instructions injected when chatting with this employee"},
 				},
 			},
+			Annotations: mcp.BoundedLocalAnnotations(),
 		},
 		{
 			Name:        "solir_delete_employee",
@@ -208,6 +221,7 @@ func WorkspaceTools() []mcp.ToolDef {
 			Label:       "List Solir Automations",
 			Description: "List all configured Solir automations and available non-archived projects so you can pick an accurate project_id.",
 			Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			Annotations: mcp.ReadOnlyAnnotations(),
 		},
 		{
 			Name:        "solir_create_automation",
@@ -226,6 +240,7 @@ func WorkspaceTools() []mcp.ToolDef {
 					"enabled":    map[string]any{"type": "boolean", "description": "Whether the automation is enabled (default true)"},
 				},
 			},
+			Annotations: mcp.BoundedLocalAnnotations(),
 		},
 		{
 			Name:        "solir_run_automation",
@@ -238,6 +253,7 @@ func WorkspaceTools() []mcp.ToolDef {
 					"automation_id": map[string]any{"type": "string", "description": "Target automation ID"},
 				},
 			},
+			Annotations: mcp.BoundedLocalAnnotations(),
 		},
 	}
 }

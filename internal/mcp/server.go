@@ -277,11 +277,15 @@ func handleMCPToolsList(ctx context.Context, client *http.Client, creds Config, 
 		if schema == nil {
 			schema = map[string]any{"type": "object", "properties": map[string]any{}}
 		}
-		mcpTools = append(mcpTools, map[string]any{
+		entry := map[string]any{
 			"name":        td.Name,
 			"description": td.Description,
 			"inputSchema": schema,
-		})
+		}
+		if td.Annotations != nil {
+			entry["annotations"] = td.Annotations
+		}
+		mcpTools = append(mcpTools, entry)
 	}
 	_ = writeResp(rpcResponse{
 		JSONRPC: "2.0",

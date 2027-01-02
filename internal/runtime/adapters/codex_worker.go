@@ -146,6 +146,9 @@ func (w *codexWorker) dispatchLine(line []byte) {
 }
 
 func (w *codexWorker) routeServerEvent(env agentio.Envelope) {
+	if env.Method == codexAccountUpdated && isCodexRoutingReadyAccountUpdate(env.Params) {
+		return
+	}
 	if env.Method == codexAccountUpdated || env.Method == codexModelListChanged {
 		if env.Method == codexModelListChanged {
 			w.initialCatalog.Store(false)

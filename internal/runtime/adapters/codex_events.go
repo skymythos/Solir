@@ -68,7 +68,7 @@ func handleCodexEnvelope(
 		err := handleCodexToolApproval(env, turn, parsed, state)
 		return err != nil, err
 	case codexAccountUpdated:
-		parsed.sink(parsed.baseEvent(EventCapabilitiesChanged))
+		emitCodexAccountUpdated(env.Params, parsed)
 	case codexItemAgentMessageDelta:
 		handleCodexDelta(EventTextDelta, env.Params, parsed, state)
 	case codexItemReasoningDelta, codexItemReasoningSummaryTextDelta, codexItemReasoningTextDelta:
@@ -354,6 +354,26 @@ func handleCodexTurnCompleted(
 		return errors.New(cleanErr)
 	}
 	return nil
+}
+
+func emitCodexAccountUpdated(raw json.RawMessage, parsed *parsedTurnRequest) {
+	if isCodexRoutingReadyAccountUpdate(raw) {
+		return
+	}
+	parsed.sink(parsed.baseEvent(EventCapabilitiesChanged))
+}
+
+func isCodexRoutingReadyAccountUpdate(raw json.RawMessage) bool {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return false
+	}
+	var p struct {
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal(raw, &p) != nil {
+		return false
+	}
+	return p.Reason == "workspaceRoutingReady"
 }
 
 func extractCodexCompletionStatus(p codexTurnCompletedParams) (string, string, string) {
