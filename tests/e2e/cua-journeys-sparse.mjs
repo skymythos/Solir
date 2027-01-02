@@ -9,7 +9,7 @@ import {
   waitForView,
   waitPress,
 } from "./cua-ax-helpers.mjs";
-import { SPARSE_PROPOSE_PROMPT, SPARSE_WORKER_TITLE } from "./cua-fixtures.mjs";
+import { SPARSE_PROPOSE_PROMPT, SPARSE_WORKER_TITLE } from "./cua-fixture-coordinator.mjs";
 import { runProjectOnboardingJourney } from "./cua-journeys-core.mjs";
 import { typeDraft } from "./cua-journeys-runtime.mjs";
 import { pinnedTool } from "./cua-journeys-workbench.mjs";

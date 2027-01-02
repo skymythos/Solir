@@ -13,10 +13,6 @@ type codexWorkerSlot struct {
 	err   error
 }
 
-func (a *CodexAppServerAdapter) acquireWorker(ctx context.Context, parsed *parsedTurnRequest) (*codexWorker, error) {
-	return a.acquireWorkerLeased(ctx, parsed, false)
-}
-
 func (a *CodexAppServerAdapter) acquireWorkerForTurn(ctx context.Context, parsed *parsedTurnRequest) (*codexWorker, error) {
 	return a.acquireWorkerLeased(ctx, parsed, true)
 }
@@ -137,14 +133,8 @@ func (a *CodexAppServerAdapter) releaseWorkerTurn(w *codexWorker, ephemeral bool
 	w.lastUsed.Store(time.Now().UnixNano())
 	remaining := w.activeTurns.Add(-1)
 	owned := a.workers[w.key] == w
-	if remaining == 0 && owned && w.ephemeral.Load() {
-		w.stopIdleTimer()
-		delete(a.workers, w.key)
-		maps.DeleteFunc(a.models, func(_ string, s *codexModelSession) bool { return s.worker == w })
-		victims = append(victims, w)
-	}
-	if remaining == 0 && owned && !w.ephemeral.Load() {
-		if a.idleTTL == 0 {
+	if remaining == 0 && owned {
+		if w.ephemeral.Load() || a.idleTTL == 0 {
 			w.stopIdleTimer()
 			delete(a.workers, w.key)
 			maps.DeleteFunc(a.models, func(_ string, s *codexModelSession) bool { return s.worker == w })
@@ -225,16 +215,19 @@ func (w *codexWorker) stopIdleTimer() {
 	}
 }
 
-func (w *codexWorker) shouldRetireIdle(now time.Time, maxIdle time.Duration) bool {
-	if w.Broken() {
+func shouldRetireIdleWorker(broken bool, activeTurns int32, lastUsedNano int64, now time.Time, maxIdle time.Duration) bool {
+	if broken {
 		return true
 	}
-	if w.activeTurns.Load() > 0 {
+	if activeTurns > 0 {
 		return false
 	}
 	if maxIdle == 0 {
 		return true
 	}
-	last := time.Unix(0, w.lastUsed.Load())
-	return now.Sub(last) >= maxIdle
+	return now.Sub(time.Unix(0, lastUsedNano)) >= maxIdle
+}
+
+func (w *codexWorker) shouldRetireIdle(now time.Time, maxIdle time.Duration) bool {
+	return shouldRetireIdleWorker(w.Broken(), w.activeTurns.Load(), w.lastUsed.Load(), now, maxIdle)
 }

@@ -107,7 +107,7 @@ func (g *Gateway) captureInitialTurnCheckpoint(ctx context.Context, sid, runID, 
 	if err != nil {
 		return "", "", false
 	}
-	treeSHA, _, ok, err := projects.CreateGitCheckpoint(ctx, workDir, sid, runID)
+	treeSHA, _, ok, err := projects.CreateWorkspaceCheckpoint(ctx, g.cfg.SolirHome, workDir, sid, runID)
 	if err != nil {
 		slog.Debug("capture git checkpoint skipped", "sessionId", sid, "runId", runID, "err", err)
 		return "", workDir, false

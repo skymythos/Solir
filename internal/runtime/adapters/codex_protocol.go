@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"bytes"
 	"encoding/json"
 	"path/filepath"
 	"strings"
@@ -303,6 +304,11 @@ func buildCodexApprovalResponsePayload(pending codexPendingApproval, decision st
 	return map[string]string{"decision": normalized}
 }
 
+func hasCodexJSONPayload(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
+}
+
 func buildCodexPermissionsPayload(requested json.RawMessage, normalized string) map[string]any {
 	if normalized != "accept" && normalized != "acceptForSession" {
 		return map[string]any{"permissions": map[string]any{}, "scope": "turn"}
@@ -312,30 +318,16 @@ func buildCodexPermissionsPayload(requested json.RawMessage, normalized string) 
 		scope = "session"
 	}
 	perms := any(map[string]any{})
-	if len(requested) > 0 {
+	if hasCodexJSONPayload(requested) {
 		perms = requested
 	}
 	return map[string]any{"permissions": perms, "scope": scope}
 }
 
 func parseCodexThreadID(raw json.RawMessage) string {
-	var res codexThreadStartResult
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return ""
-	}
-	if res.Thread != nil && res.Thread.ID != "" {
-		return res.Thread.ID
-	}
-	return strings.TrimSpace(res.ThreadID)
+	return agentio.ParseCodexIDField(raw, "thread", "threadId")
 }
 
 func parseCodexTurnID(raw json.RawMessage) string {
-	var res codexTurnStartResult
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return ""
-	}
-	if res.Turn != nil && res.Turn.ID != "" {
-		return res.Turn.ID
-	}
-	return strings.TrimSpace(res.TurnID)
+	return agentio.ParseCodexIDField(raw, "turn", "turnId")
 }

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/SkyMythos-ai/skybot/internal/projects/internal/sparse"
 )
 
 func createSparseMultiRepoFixture(t *testing.T) string {
@@ -26,7 +28,7 @@ func createSparseMultiRepoFixture(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := largeFile.Truncate(maxSparseSingleFileBytes + 16); err != nil {
+	if err := largeFile.Truncate(sparse.MaxSingleFileBytes + 16); err != nil {
 		t.Fatal(err)
 	}
 	if err := largeFile.Close(); err != nil {

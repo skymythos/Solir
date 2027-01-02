@@ -85,23 +85,23 @@ func TestBackgroundProcessesOnlyControlReviewedThread(t *testing.T) {
 func TestProcessSnapshotIgnoresOnlyTransientMetrics(t *testing.T) {
 	owner := processOwner{thread: "thread", generation: 4}
 	base := BackgroundProcess{ProcessID: "process", ItemID: "item", Command: "job", Cwd: "dir", PID: new(int64(3))}
-	previous := processSnapshot(owner, []BackgroundProcess{base})
+	previous := agentio.BuildProcessSnapshot(owner.thread, owner.generation, []BackgroundProcess{base})
 	base.CPU = new(15.8)
 	base.MemoryKB = new(int64(4096))
-	if processSnapshot(owner, []BackgroundProcess{base}).Revision != previous.Revision {
+	if agentio.BuildProcessSnapshot(owner.thread, owner.generation, []BackgroundProcess{base}).Revision != previous.Revision {
 		t.Fatal("metric churn blocked a reviewed stop")
 	}
 	other := base
 	other.ProcessID = "new-process"
-	if processSnapshot(owner, []BackgroundProcess{base, other}).Revision == previous.Revision {
+	if agentio.BuildProcessSnapshot(owner.thread, owner.generation, []BackgroundProcess{base, other}).Revision == previous.Revision {
 		t.Fatal("new process inherited a stop-all")
 	}
 	base.PID = new(int64(4))
-	if processSnapshot(owner, []BackgroundProcess{base}).Revision == previous.Revision {
+	if agentio.BuildProcessSnapshot(owner.thread, owner.generation, []BackgroundProcess{base}).Revision == previous.Revision {
 		t.Fatal("process id reused")
 	}
 	owner.generation++
-	if processSnapshot(owner, previous.Processes).Revision == previous.Revision {
+	if agentio.BuildProcessSnapshot(owner.thread, owner.generation, previous.Processes).Revision == previous.Revision {
 		t.Fatal("new owner inherited a stop")
 	}
 }

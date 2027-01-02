@@ -11,9 +11,6 @@ export const DELIVERY_REVIEW = "Research complete. The proposed fix has no file 
 export const DELIVERY_REQUEST = "Locate the greeting and propose a separate edit to fix it.";
 export const SIDE_QUESTION = "Which file defines the greeting?";
 export const TURN_GATE = ".qa-release";
-export const SPARSE_WORKER_TITLE = "Write AGENTS.md";
-export const SPARSE_PROPOSE_PROMPT =
-  "SPARSE_PROPOSE_AGENTS: generate AGENTS.md for lattice-hub modules";
 export const DOCS_GATE = ".qa-docs-release";
 export const GUIDE_GATE = ".qa-guide-release";
 export const PARALLEL_QUESTION =
@@ -148,26 +145,6 @@ const FAKE_CLAUDE_SCRIPT = [
   '        reply = "The documentation check passed in the original folder."',
   '    elif "automatic completion notification wakeup" in prompt and "The README identifies the project" in prompt:',
   '        reply = "The README confirms the project name is Sample Repo."',
-  '    elif "automatic completion notification wakeup" in prompt and ' +
-    JSON.stringify(SPARSE_WORKER_TITLE) +
-    " in prompt:",
-  '        reply = "SOLIR_SPARSE_WAVE_REVIEWED"',
-  '    elif "SPARSE_PROPOSE_AGENTS:" in prompt and has_coordinator_cfg():',
-  '        request_thread("project_dispatch_thread", "SPARSE_WRITE_WORKER: write AGENTS.md from read-only modules", title=' +
-    JSON.stringify(SPARSE_WORKER_TITLE) +
-    ", use_worktree=True)",
-  '        reply = "SPARSE_DISPATCH_STARTED"',
-  '    elif "SPARSE_WRITE_WORKER:" in prompt and not has_coordinator_cfg():',
-  '        ref_dir = extract_flag(args, "--add-dir")',
-  '        if not ref_dir: raise RuntimeError("Missing read-only reference directory")',
-  '        with open(os.path.join(ref_dir, "pole-sidecar", "README.md"), "r", encoding="utf-8") as fh: sidecar_doc = fh.read().strip()',
-  '        copied_repo = os.path.exists("pole-sidecar")',
-  "        ro_blocked = False",
-  '        try: open(os.path.join(ref_dir, "seatbelt-probe.txt"), "w", encoding="utf-8").close()',
-  "        except OSError: ro_blocked = True",
-  '        if not ro_blocked: raise RuntimeError("Reference directory was writable")',
-  '        with open("AGENTS.md", "w", encoding="utf-8") as out: out.write("# Lattice Hub Modules\\n\\n- pole-sidecar: " + sidecar_doc + "\\n")',
-  '        reply = "SOLIR_SPARSE_WORKER_WROTE_AGENTS ro_enforced=" + str(ro_blocked) + " copied_repo=" + str(copied_repo)',
   ...auditFixture,
   '    elif "CHAT_SKILL_CHECK:" in prompt:',
   '        status = "missing"',

@@ -285,9 +285,16 @@ func handleCodexApprovalRequest(env agentio.Envelope, turn *codexActiveTurn, par
 }
 
 func (parsed *parsedTurnRequest) verifiesCodexCommand(kind string, p *codexApprovalParams) bool {
-	return kind == "command_execution" && (p.Kind == "" || p.Kind == "command" || p.Kind == kind) &&
-		p.GrantRoot == "" && len(p.Permissions)+len(p.AdditionalPermissions)+len(p.NetworkApprovalContext) == 0 &&
-		parsed.verifiesCommand(p.Command, p.Cwd)
+	if kind != "command_execution" || p.GrantRoot != "" {
+		return false
+	}
+	if p.Kind != "" && p.Kind != "command" && p.Kind != kind {
+		return false
+	}
+	if hasCodexJSONPayload(p.Permissions) || hasCodexJSONPayload(p.AdditionalPermissions) || hasCodexJSONPayload(p.NetworkApprovalContext) {
+		return false
+	}
+	return parsed.verifiesCommand(p.Command, p.Cwd)
 }
 
 func defaultCodexApprovalKind(method string) string {

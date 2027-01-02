@@ -155,6 +155,8 @@ func TestRunPermissionCodexCommandKind(t *testing.T) {
 	}{
 		{`{"kind":"command","command":"make docs-check","cwd":"/worktree"}`, true},
 		{`{"kind":"command_execution","command":"make docs-check"}`, true},
+		{`{"kind":"command","command":"make docs-check","cwd":"/worktree","approvalId":null,"reason":null,"networkApprovalContext":null}`, true},
+		{`{"kind":"command","command":"make docs-check","permissions":null,"additionalPermissions":null,"networkApprovalContext":null}`, true},
 		{`{"kind":"network","command":"make docs-check"}`, false},
 		{`{"kind":"command","command":"make docs-check","additionalPermissions":{"fileSystem":{}}}`, false},
 		{`{"kind":"command","command":"make docs-check","networkApprovalContext":{}}`, false},
@@ -168,6 +170,11 @@ func TestRunPermissionCodexCommandKind(t *testing.T) {
 		if parsed.verifiesCodexCommand(commandExecution, &in) != test.verified || parsed.verifiesCodexCommand("permissions", &in) {
 			t.Errorf("wrong authority for %s", test.input)
 		}
+	}
+	payload := buildCodexPermissionsPayload(json.RawMessage("null"), "accept")
+	perms, ok := payload["permissions"].(map[string]any)
+	if !ok || len(perms) != 0 {
+		t.Fatalf("expected empty permissions map for null payload, got %#v", payload["permissions"])
 	}
 }
 

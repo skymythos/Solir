@@ -294,26 +294,46 @@ func (b WorkspaceBaseline) Materialize(ctx context.Context, dir, dest, mode, bra
 	if err != nil {
 		return "", err
 	}
+	return verifyAndWriteMaterializedBaseline(
+		ctx,
+		dir,
+		dest,
+		branch,
+		target,
+		func(next WorkspaceBaseline) bool { return b.Revision == next.Revision },
+		func(sha string) baselineRecord {
+			return baselineRecord{
+				Source:      b.Status,
+				Revision:    b.Revision,
+				IndexSHA256: hex.EncodeToString(b.indexDigest[:]),
+				Mode:        mode,
+				Untracked:   selected,
+				Branch:      branch,
+				Commit:      sha,
+			}
+		},
+	)
+}
+
+func verifyAndWriteMaterializedBaseline(
+	ctx context.Context,
+	dir, dest, branch string,
+	target *os.Root,
+	valid func(WorkspaceBaseline) bool,
+	buildRecord func(commit string) baselineRecord,
+) (string, error) {
 	next, err := InspectBaseline(ctx, dir)
 	if err != nil {
 		return "", err
 	}
-	if b.Revision != next.Revision {
+	if !valid(next) {
 		return "", errors.New("workspace changed during preparation; review the baseline again")
 	}
 	sha, err := commitPrivateBaseline(ctx, dest, branch)
 	if err != nil {
 		return "", err
 	}
-	data, err := json.Marshal(baselineRecord{
-		Source:      b.Status,
-		Revision:    b.Revision,
-		IndexSHA256: hex.EncodeToString(b.indexDigest[:]),
-		Mode:        mode,
-		Untracked:   selected,
-		Branch:      branch,
-		Commit:      sha,
-	})
+	data, err := json.Marshal(buildRecord(sha))
 	if err != nil {
 		return "", err
 	}

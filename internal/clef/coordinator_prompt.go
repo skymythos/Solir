@@ -128,7 +128,9 @@ func (g *Gateway) coordinatorInstructions(sess *clefpb.Session, isMain, isGenera
 }
 
 func (g *Gateway) appendCoordinatorRoster(prompt string, sess *clefpb.Session, action string, scoped bool) string {
-	prompt = combinePromptSections(prompt, g.scrubber.ScrubString(g.nonGitCoordinatorWorkspaceSection(sess.GetProjectId())))
+	mode, _ := g.turnModes.Load(sess.Id)
+	layoutSection := g.nonGitWorkspaceSection(sess.GetProjectId(), mode == workspaceMode)
+	prompt = combinePromptSections(prompt, g.scrubber.ScrubString(layoutSection))
 	prompt = combinePromptSections(prompt, g.scrubber.ScrubString(projection.AvailableThreadRuntimes(g.runtimeCLIs(scoped), action)))
 	parent := ""
 	if scoped {
@@ -138,6 +140,9 @@ func (g *Gateway) appendCoordinatorRoster(prompt string, sess *clefpb.Session, a
 		parent = sess.Id
 	}
 	roster := projection.ExistingProjectThreads(g.coordinatorThreads(sess.ProjectId, parent), action, g.sessionStatus)
+	if roster == "" && mode == workspaceMode {
+		roster = "Existing Workspace Workers:\nNone yet in this selected directory. Omit thread_id when calling " + action + " to start a new worker; never pass thread IDs from earlier isolated or read-only modes."
+	}
 	return combinePromptSections(prompt, g.scrubber.ScrubString(roster))
 }
 

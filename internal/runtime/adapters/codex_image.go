@@ -6,10 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 
-	"io"
-	"os"
-	"path/filepath"
-	"strings"
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 const emptyResultBytes = 2
@@ -145,80 +142,9 @@ func (images codexTurnImages) data(home string, item *codexItemPayload) []byte {
 }
 
 func inlineImage(result json.RawMessage) []byte {
-	if len(result) > base64.StdEncoding.EncodedLen(maxGeneratedImage)+2 {
-		return nil
-	}
-	var encoded string
-	if json.Unmarshal(result, &encoded) != nil {
-		return nil
-	}
-	data, err := base64.StdEncoding.Strict().DecodeString(encoded)
-	if err != nil {
-		return nil
-	}
-	return data
+	return agentio.InlineImage(result, maxGeneratedImage)
 }
 
 func savedImage(home, threadID, path string) []byte {
-	if !filepath.IsAbs(home) || !filepath.IsAbs(path) || threadID == "" || strings.ContainsAny(threadID, "./\\") {
-		return nil
-	}
-	dir := filepath.Join(home, "generated_images", threadID)
-	if filepath.Dir(path) != dir || filepath.Clean(path) != path {
-		return nil
-	}
-	root, err := os.OpenRoot(home)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = root.Close() }()
-	images := imageDirectory(root, "generated_images")
-	if images == nil {
-		return nil
-	}
-	defer func() { _ = images.Close() }()
-	thread := imageDirectory(images, threadID)
-	if thread == nil {
-		return nil
-	}
-	defer func() { _ = thread.Close() }()
-	return readImageFile(thread, filepath.Base(path))
-}
-
-func imageDirectory(parent *os.Root, name string) *os.Root {
-	info, err := parent.Lstat(name)
-	if err != nil || !info.IsDir() {
-		return nil
-	}
-	dir, err := parent.OpenRoot(name)
-	if err != nil {
-		return nil
-	}
-	opened, err := dir.Stat(".")
-	if err != nil || !os.SameFile(info, opened) {
-		defer func() { _ = dir.Close() }()
-		return nil
-	}
-	return dir
-}
-
-func readImageFile(root *os.Root, name string) []byte {
-	info, err := root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxGeneratedImage {
-		return nil
-	}
-	f, err := root.Open(name)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = f.Close() }()
-	opened, err := f.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		return nil
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxGeneratedImage+1))
-	if err != nil {
-		return nil
-	}
-	return data
+	return agentio.SavedImage(home, threadID, path, maxGeneratedImage)
 }

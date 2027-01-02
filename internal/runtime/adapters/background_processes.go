@@ -2,19 +2,12 @@ package adapters
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"slices"
 	"strings"
 	"sync/atomic"
-)
 
-const (
-	processPageSize  = 64
-	processPageLimit = 8
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 const (
@@ -23,28 +16,9 @@ const (
 	ProcessStop    = "stop"
 )
 
-type BackgroundProcess struct {
-	ItemID    string   `json:"itemId"`
-	ProcessID string   `json:"processId"`
-	Command   string   `json:"command"`
-	Cwd       string   `json:"cwd"`
-	PID       *int64   `json:"osPid"`
-	CPU       *float64 `json:"cpuPercent"`
-	MemoryKB  *int64   `json:"rssKb"`
-}
-
-type ProcessSnapshot struct {
-	Processes []BackgroundProcess
-	Revision  string
-	Available bool
-}
-type ProcessAction struct {
-	ToolID    string
-	SessionID string
-	Action    string
-	ProcessID string
-	Revision  string
-}
+type BackgroundProcess = agentio.BackgroundProcess
+type ProcessSnapshot = agentio.ProcessSnapshot
+type ProcessAction = agentio.ProcessAction
 
 type processOwner struct {
 	account        string
@@ -150,46 +124,23 @@ func (a *CodexAppServerAdapter) BackgroundProcesses(ctx context.Context, in Proc
 func (w *codexWorker) listProcesses(ctx context.Context, owner processOwner) (ProcessSnapshot, error) {
 	rows := make([]BackgroundProcess, 0)
 	seen := make(map[string]bool)
-	params := map[string]any{"threadId": owner.thread, "limit": processPageSize}
-	for range processPageLimit {
+	params := map[string]any{"threadId": owner.thread, "limit": agentio.ProcessPageSize}
+	for range agentio.ProcessPageLimit {
 		raw, err := w.Call(ctx, codexThreadBackgroundTerminalsList, params)
 		if err != nil {
 			return ProcessSnapshot{}, err
 		}
-		var page struct {
-			Data       []BackgroundProcess
-			NextCursor string
-		}
-		if json.Unmarshal(raw, &page) != nil || page.Data == nil || len(page.Data) > processPageSize {
+		data, next, err := agentio.DecodeProcessPage(raw, seen)
+		if err != nil {
 			return ProcessSnapshot{}, ErrInvalidRequest
 		}
-		for _, p := range page.Data {
-			if p.ProcessID == "" || p.ItemID == "" || seen[p.ProcessID] {
-				return ProcessSnapshot{}, ErrInvalidRequest
-			}
-			seen[p.ProcessID] = true
-			rows = append(rows, p)
+		rows = append(rows, data...)
+		if next == "" {
+			return agentio.BuildProcessSnapshot(owner.thread, owner.generation, rows), nil
 		}
-		if page.NextCursor == "" {
-			return processSnapshot(owner, rows), nil
-		}
-		params["cursor"] = page.NextCursor
+		params["cursor"] = next
 	}
 	return ProcessSnapshot{}, ErrRPCOverload
-}
-
-func processSnapshot(owner processOwner, rows []BackgroundProcess) ProcessSnapshot {
-	slices.SortFunc(rows, func(a, b BackgroundProcess) int { return strings.Compare(a.ProcessID, b.ProcessID) })
-	identity := fmt.Appendf(nil, "%q/%d", owner.thread, owner.generation)
-	for _, p := range rows {
-		var pid int64
-		if p.PID != nil {
-			pid = *p.PID
-		}
-		identity = fmt.Appendf(identity, "%q/%d", []string{p.ProcessID, p.ItemID, p.Command, p.Cwd}, pid)
-	}
-	hash := sha256.Sum256(identity)
-	return ProcessSnapshot{Available: true, Processes: rows, Revision: hex.EncodeToString(hash[:])}
 }
 
 func (w *codexWorker) stopProcesses(ctx context.Context, owner processOwner, rows []BackgroundProcess, in ProcessAction) error {

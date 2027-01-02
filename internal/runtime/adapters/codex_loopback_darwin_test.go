@@ -208,7 +208,7 @@ func bindFixtureAccount(t *testing.T, a *CodexAppServerAdapter, req TurnRequest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := a.acquireWorker(t.Context(), &p)
+	w, err := a.acquireWorkerLeased(t.Context(), &p, false)
 	if err != nil {
 		t.Fatal(err)
 	}

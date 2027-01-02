@@ -3,8 +3,6 @@ package clef
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
@@ -57,196 +55,61 @@ func (g *Gateway) executeWorkspaceManagementTool(
 }
 
 func (g *Gateway) coordListEmployees() (mcp.ToolResult, error) {
-	profiles := g.listProfilesSortedPB()
-	type employeeView struct {
-		ID             string `json:"id"`
-		Name           string `json:"name"`
-		Role           string `json:"role"`
-		Description    string `json:"description"`
-		DefaultToolID  string `json:"default_tool_id"`
-		SystemPrompt   string `json:"system_prompt,omitempty"`
-		CompletedCount int32  `json:"completed_count"`
-	}
-	views := make([]employeeView, 0, len(profiles))
-	for _, p := range profiles {
-		views = append(views, employeeView{
-			ID:             p.GetId(),
-			Name:           p.GetName(),
-			Role:           p.GetRole(),
-			Description:    p.GetDescription(),
-			DefaultToolID:  p.GetDefaultToolId(),
-			SystemPrompt:   p.GetSystemPrompt(),
-			CompletedCount: p.GetCompletedCount(),
-		})
-	}
-	return jsonCoordinatorResult(map[string]any{"employees": views})
+	return jsonCoordinatorResult(orchestration.BuildEmployeesPayload(g.listProfilesSortedPB()))
 }
 
 func (g *Gateway) coordCreateEmployee(rawInput json.RawMessage) (mcp.ToolResult, error) {
-	var in struct {
-		ID            string `json:"id"`
-		Name          string `json:"name"`
-		Role          string `json:"role"`
-		Description   string `json:"description"`
-		DefaultToolID string `json:"default_tool_id"`
-		SystemPrompt  string `json:"system_prompt"`
-	}
-	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return mcp.ToolResult{}, fmt.Errorf("invalid employee input: %w", err)
-	}
-	created, err := g.upsertAgentProfileInternal(&clefpb.AgentProfile{
-		Id:            in.ID,
-		Name:          in.Name,
-		Role:          in.Role,
-		Description:   in.Description,
-		DefaultToolId: in.DefaultToolID,
-		SystemPrompt:  in.SystemPrompt,
-	})
+	input, err := orchestration.ParseEmployeeInput(rawInput)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonCoordinatorResult(map[string]any{
-		"ok": true,
-		"employee": map[string]any{
-			"id":              created.GetId(),
-			"name":            created.GetName(),
-			"role":            created.GetRole(),
-			"description":     created.GetDescription(),
-			"default_tool_id": created.GetDefaultToolId(),
-			"system_prompt":   created.GetSystemPrompt(),
-			"completed_count": created.GetCompletedCount(),
-		},
-	})
+	created, err := g.upsertAgentProfileInternal(input)
+	if err != nil {
+		return mcp.ToolResult{}, err
+	}
+	return jsonCoordinatorResult(orchestration.BuildCreatedEmployeePayload(created))
 }
 
 func (g *Gateway) coordDeleteEmployee(rawInput json.RawMessage) (mcp.ToolResult, error) {
-	var in struct {
-		ProfileID string `json:"profile_id"`
-	}
-	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return mcp.ToolResult{}, fmt.Errorf("invalid delete employee input: %w", err)
-	}
-	deleted, err := g.deleteAgentProfileInternal(in.ProfileID)
+	profileID, err := orchestration.ParseDeleteEmployeeID(rawInput)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonCoordinatorResult(map[string]any{
-		"profile_id": strings.TrimSpace(in.ProfileID),
-		"deleted":    deleted,
-	})
+	deleted, err := g.deleteAgentProfileInternal(profileID)
+	if err != nil {
+		return mcp.ToolResult{}, err
+	}
+	return jsonCoordinatorResult(map[string]any{"profile_id": strings.TrimSpace(profileID), "deleted": deleted})
 }
 
 func (g *Gateway) coordListAutomations() (mcp.ToolResult, error) {
-	autos := g.listAutomationsSortedPB()
-	type automationView struct {
-		ID        string `json:"id"`
-		Name      string `json:"name"`
-		ProjectID string `json:"project_id,omitempty"`
-		ToolID    string `json:"tool_id"`
-		Prompt    string `json:"prompt"`
-		Schedule  string `json:"schedule"`
-		Enabled   bool   `json:"enabled"`
-		LastRunAt string `json:"last_run_at,omitempty"`
-	}
-	autoViews := make([]automationView, 0, len(autos))
-	for _, a := range autos {
-		autoViews = append(autoViews, automationView{
-			ID:        a.GetId(),
-			Name:      a.GetName(),
-			ProjectID: a.GetProjectId(),
-			ToolID:    a.GetToolId(),
-			Prompt:    a.GetPrompt(),
-			Schedule:  a.GetSchedule(),
-			Enabled:   a.GetEnabled(),
-			LastRunAt: a.GetLastRunAt(),
-		})
-	}
-	type projectRef struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-		Dir  string `json:"dir"`
-	}
-	projs := g.listProjectsPB()
-	projViews := make([]projectRef, 0, len(projs))
-	for _, p := range projs {
-		if p == nil || p.GetArchived() {
-			continue
-		}
-		projViews = append(projViews, projectRef{
-			ID:   p.GetId(),
-			Name: p.GetName(),
-			Dir:  p.GetDir(),
-		})
-	}
-	sort.Slice(projViews, func(i, j int) bool { return projViews[i].Name < projViews[j].Name })
-	return jsonCoordinatorResult(map[string]any{
-		"automations": autoViews,
-		"projects":    projViews,
-	})
+	return jsonCoordinatorResult(orchestration.BuildAutomationsPayload(g.listAutomationsSortedPB(), g.listProjectsPB()))
 }
 
 func (g *Gateway) coordCreateAutomation(scopeProjectID string, rawInput json.RawMessage) (mcp.ToolResult, error) {
-	var in struct {
-		ID        string `json:"id"`
-		Name      string `json:"name"`
-		Prompt    string `json:"prompt"`
-		ProjectID string `json:"project_id"`
-		ToolID    string `json:"tool_id"`
-		Schedule  string `json:"schedule"`
-		Enabled   *bool  `json:"enabled"`
-	}
-	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return mcp.ToolResult{}, fmt.Errorf("invalid automation input: %w", err)
-	}
-	projectID := strings.TrimSpace(in.ProjectID)
-	if projectID == "" && scopeProjectID != "" && scopeProjectID != workspaceScopeProjectID {
-		projectID = scopeProjectID
-	}
-	enabled := true
-	if in.Enabled != nil {
-		enabled = *in.Enabled
-	}
-	created, err := g.upsertAutomationInternal(&clefpb.Automation{
-		Id:        in.ID,
-		Name:      in.Name,
-		ProjectId: projectID,
-		ToolId:    in.ToolID,
-		Prompt:    in.Prompt,
-		Schedule:  in.Schedule,
-		Enabled:   enabled,
-	})
+	input, err := orchestration.ParseAutomationInput(scopeProjectID, workspaceScopeProjectID, rawInput)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
-	return jsonCoordinatorResult(map[string]any{
-		"ok": true,
-		"automation": map[string]any{
-			"id":          created.GetId(),
-			"name":        created.GetName(),
-			"project_id":  created.GetProjectId(),
-			"tool_id":     created.GetToolId(),
-			"prompt":      created.GetPrompt(),
-			"schedule":    created.GetSchedule(),
-			"enabled":     created.GetEnabled(),
-			"last_run_at": created.GetLastRunAt(),
-		},
-	})
+	created, err := g.upsertAutomationInternal(input)
+	if err != nil {
+		return mcp.ToolResult{}, err
+	}
+	return jsonCoordinatorResult(orchestration.BuildCreatedAutomationPayload(created))
 }
 
 func (g *Gateway) coordRunAutomation(ctx context.Context, rawInput json.RawMessage) (mcp.ToolResult, error) {
-	var in struct {
-		AutomationID string `json:"automation_id"`
+	automationID, err := orchestration.ParseRunAutomationID(rawInput)
+	if err != nil {
+		return mcp.ToolResult{}, err
 	}
-	if err := json.Unmarshal(rawInput, &in); err != nil {
-		return mcp.ToolResult{}, fmt.Errorf("invalid run automation input: %w", err)
-	}
-	ev, err := g.runAutomationInternal(ctx, in.AutomationID)
+	ev, err := g.runAutomationInternal(ctx, automationID)
 	if err != nil {
 		return mcp.ToolResult{}, err
 	}
 	return jsonCoordinatorResult(map[string]any{
 		"ok":            true,
-		"automation_id": strings.TrimSpace(in.AutomationID),
+		"automation_id": strings.TrimSpace(automationID),
 		"session_id":    ev.GetSessionId(),
 		"run_id":        ev.GetRunId(),
 		"status":        sessionlog.RunRunning,

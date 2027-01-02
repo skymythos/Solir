@@ -24,7 +24,7 @@ func (g *Gateway) finishTurnSnapshot(sid, run string) {
 	if err != nil || dir != cp.WorkDir {
 		return
 	}
-	tree, _, captured, err := projects.CreateGitCheckpoint(ctx, dir, sid, run+"-after")
+	tree, _, captured, err := projects.CreateWorkspaceCheckpoint(ctx, g.cfg.SolirHome, dir, sid, run+"-after")
 	if err != nil || !captured {
 		slog.Warn("turn snapshot unavailable", "sessionId", sid, "run", run, "err", err)
 		return
@@ -124,6 +124,7 @@ func (g *Gateway) readSnapshot(ctx context.Context, cp persistedCheckpoint, in *
 	var err error
 	opts := projects.ReviewOptions{Source: "turn", BeforeTree: cp.TreeSHA, AfterTree: cp.AfterTree, IgnoreWhitespace: in.IgnoreWhitespace, FullContext: in.FullContext, ContextPath: in.ContextPath}
 	out := &clefpb.ProjectDiffResponse{ProjectId: in.ProjectId, Source: in.Source, TurnId: cp.CheckpointID}
+	repoDir := projects.ResolveTurnSnapshotRepo(ctx, g.cfg.SolirHome, cp.WorkDir)
 	switch {
 	case in.SnapshotPath != "":
 		if in.PreviewPath != "" || in.ContextPath != "" {
@@ -131,13 +132,13 @@ func (g *Gateway) readSnapshot(ctx context.Context, cp persistedCheckpoint, in *
 		}
 		out.Snapshot, err = g.turnFile(ctx, cp, in)
 	case in.PreviewPath != "":
-		preview, readErr := projects.ReviewFileMedia(ctx, cp.WorkDir, "", in.PreviewPath, opts)
+		preview, readErr := projects.ReviewFileMedia(ctx, repoDir, "", in.PreviewPath, opts)
 		if readErr != nil {
 			return nil, readErr
 		}
 		out.Preview = &clefpb.ReviewMedia{Path: in.PreviewPath, MediaType: preview.MediaType, Before: preview.Before, After: preview.After}
 	default:
-		files, readErr := projects.ReviewChanges(ctx, cp.WorkDir, "", opts)
+		files, readErr := projects.ReviewChanges(ctx, repoDir, "", opts)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -151,7 +152,8 @@ func (g *Gateway) turnFile(ctx context.Context, cp persistedCheckpoint, in *clef
 	if in.BeforeSnapshot {
 		tree = cp.TreeSHA
 	}
-	meta, data, err := projects.TurnFile(ctx, cp.WorkDir, tree, in.SnapshotPath)
+	repoDir := projects.ResolveTurnSnapshotRepo(ctx, g.cfg.SolirHome, cp.WorkDir)
+	meta, data, err := projects.TurnFile(ctx, repoDir, tree, in.SnapshotPath)
 	if err != nil {
 		return nil, err
 	}
@@ -190,11 +192,18 @@ func (g *Gateway) turnSnapshotDir(ctx context.Context, sess *clefpb.Session) (st
 	if err != nil || dir == "" {
 		return "", missingTurnReview()
 	}
+	return g.checkTurnSnapshotRoot(ctx, sess.ProjectId, dir)
+}
+
+func (g *Gateway) checkTurnSnapshotRoot(ctx context.Context, projectID, dir string) (string, error) {
 	prefix, err := projects.RunGit(ctx, dir, "rev-parse", "--show-prefix")
-	if err != nil || prefix != "\n" {
-		return "", missingTurnReview()
+	if err == nil && prefix == "\n" {
+		return dir, nil
 	}
-	return dir, nil
+	if err != nil && g.isNonGitProject(projectID) && !projects.IsInsideGitWorkTree(ctx, dir) {
+		return dir, nil
+	}
+	return "", missingTurnReview()
 }
 
 func (g *Gateway) workspaceDelivery(ctx context.Context, s *clefpb.Session, run string) projects.DiffManifest {
@@ -203,6 +212,7 @@ func (g *Gateway) workspaceDelivery(ctx context.Context, s *clefpb.Session, run 
 		return projects.DiffManifest{}
 	}
 	opts := projects.ReviewOptions{Source: "turn", BeforeTree: cp.TreeSHA, AfterTree: cp.AfterTree}
-	files, err := projects.ReviewChanges(ctx, cp.WorkDir, "", opts)
+	repoDir := projects.ResolveTurnSnapshotRepo(ctx, g.cfg.SolirHome, cp.WorkDir)
+	files, err := projects.ReviewChanges(ctx, repoDir, "", opts)
 	return projects.DiffManifest{Files: files, Complete: err == nil}
 }

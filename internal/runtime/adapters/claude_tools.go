@@ -2,10 +2,11 @@ package adapters
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters/internal/agentio"
 )
 
 type claudePendingTool struct {
@@ -55,49 +56,11 @@ func handleClaudeToolUse(block claudeContentBlock, parsed *parsedTurnRequest, st
 }
 
 func claudeToolParams(rawInput json.RawMessage) map[string]any {
-	var params map[string]any
-	if err := json.Unmarshal(rawInput, &params); err != nil {
-		return nil
-	}
-	return params
+	return agentio.ParseToolParams(rawInput)
 }
 
 func classifyClaudeToolUse(name string, params map[string]any, scrub func(string) string) (string, string, string, string) {
-	cmd := scrub(claudeParamString(params, "command", "query", "pattern", "url"))
-	filePath := scrub(claudeParamString(params, "file_path", "path"))
-	lower := strings.ToLower(strings.TrimSpace(name))
-	switch lower {
-	case "read", "notebookread":
-		return "read", cmd, filePath, firstNonEmpty(filepath.Base(filePath), name)
-	case "glob", "ls":
-		return "list", cmd, filePath, firstNonEmpty(filePath, cmd, name)
-	case "grep", "search":
-		return "search", cmd, filePath, firstNonEmpty(cmd, filePath, name)
-	case "bash":
-		return "command", cmd, filePath, firstNonEmpty(cmd, name)
-	case "edit", "write", "multiedit", "notebookedit":
-		return "file_change", cmd, filePath, firstNonEmpty(filepath.Base(filePath), name)
-	case "websearch", "webfetch":
-		return "web_search", cmd, filePath, firstNonEmpty(cmd, name)
-	}
-	if strings.HasPrefix(lower, "mcp__") {
-		return "mcp", cmd, filePath, name
-	}
-	return "tool", cmd, filePath, name
-}
-
-func claudeParamString(params map[string]any, keys ...string) string {
-	for _, key := range keys {
-		raw, ok := params[key]
-		if !ok {
-			continue
-		}
-		val, ok := raw.(string)
-		if ok && strings.TrimSpace(val) != "" {
-			return strings.TrimSpace(val)
-		}
-	}
-	return ""
+	return agentio.ClassifyClaudeToolUse(name, params, scrub)
 }
 
 func handleClaudeTodoWrite(block claudeContentBlock, parsed *parsedTurnRequest) {

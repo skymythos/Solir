@@ -269,17 +269,7 @@ func (p *ACPPool) retireIfEmpty(w *acpWorker) {
 }
 
 func (w *acpWorker) shouldRetireIdle(now time.Time, maxIdle time.Duration) bool {
-	if w.Broken() {
-		return true
-	}
-	if w.activeTurns.Load() > 0 {
-		return false
-	}
-	if maxIdle == 0 {
-		return true
-	}
-	last := time.Unix(0, w.lastUsed.Load())
-	return now.Sub(last) >= maxIdle
+	return shouldRetireIdleWorker(w.Broken(), w.activeTurns.Load(), w.lastUsed.Load(), now, maxIdle)
 }
 
 func (w *acpWorker) registerScrubber(sessionID string, fn func(string) string) {

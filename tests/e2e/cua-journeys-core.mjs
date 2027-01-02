@@ -57,7 +57,7 @@ function folderField(els) {
   return findElement(els, { role: "AXTextField", text: "Folder Path" });
 }
 
-export function projectOpenedFor(name) {
+function projectOpenedFor(name) {
   return (els) =>
     Boolean(
       selectedAccess(els, "Auto") &&

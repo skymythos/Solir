@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/SkyMythos-ai/skybot/internal/auth"
+	"github.com/SkyMythos-ai/skybot/internal/clef/orchestration"
 	clefpb "github.com/SkyMythos-ai/skybot/internal/clef/pb"
 	"github.com/SkyMythos-ai/skybot/internal/clef/rejoin"
 	"github.com/SkyMythos-ai/skybot/internal/runtime/adapters"
@@ -221,5 +223,124 @@ func TestSparseNonGitProposalGrantBridgeAndCASMerge(t *testing.T) {
 	}
 	if r := callPipeRPC(t, env.clientPipe, "replay-sparse", clefpb.ClefOp_CLEF_OP_SESSION_MERGE, mergeReq); r.GetOk() {
 		t.Fatal("replayed sparse merge")
+	}
+}
+
+func dispatchDirectWorkspaceChild(ctx context.Context, g *Gateway, projectID, mainID, title string) (string, error) {
+	raw, err := json.Marshal(map[string]any{
+		"title":        title,
+		"prompt":       title,
+		"cli":          "codex",
+		"use_worktree": true,
+		"wait":         false,
+	})
+	if err != nil {
+		return "", err
+	}
+	res, err := g.coordDispatchThread(ctx, projectID, mainID, raw)
+	if err != nil {
+		return "", err
+	}
+	var payload struct {
+		ThreadID string `json:"thread_id"`
+	}
+	if err := json.Unmarshal([]byte(res.Content[0].Text), &payload); err != nil {
+		return "", err
+	}
+	return payload.ThreadID, nil
+}
+
+func runNonGitDirectWorkspaceChild(t *testing.T, env *waveTestEnv, title string, mutate func(string) error) (string, string) {
+	t.Helper()
+	g := env.gw
+	var childID, childRunID string
+	g.toolExecHook = func(ctx context.Context, req *clefpb.SendPromptRequest) (parsedCLIOutput, error) {
+		if req.SessionId == env.mainID && req.WorkspaceMode != workspaceMode {
+			return parsedCLIOutput{Text: "reviewed"}, nil
+		}
+		if req.SessionId == env.mainID {
+			id, err := dispatchDirectWorkspaceChild(ctx, g, env.project.GetId(), env.mainID, title)
+			childID = id
+			return parsedCLIOutput{Text: "dispatched"}, err
+		}
+		childRunID = g.runSnapshot(req.SessionId).GetRunId()
+		if mutate != nil {
+			if err := mutate(env.project.GetDir()); err != nil {
+				return parsedCLIOutput{}, err
+			}
+		}
+		return parsedCLIOutput{Text: "done"}, nil
+	}
+	var sent clefpb.SendPromptResponse
+	callGatewayTestRPC(t, env.clientPipe, "send-ws-"+title, clefpb.ClefOp_CLEF_OP_SESSION_SEND, &clefpb.SendPromptRequest{
+		SessionId: env.mainID, ToolId: "claude", WorkspaceMode: workspaceMode, Prompt: title,
+	}, &sent)
+	g.asyncWG.Wait()
+	if childID == "" || childRunID == "" {
+		t.Fatalf("missing child dispatch ids: child=%q run=%q act=%+v", childID, childRunID, g.orch.Proposal(childID))
+	}
+	return childID, childRunID
+}
+
+func assertNoInspectionWakeup(t *testing.T, g *Gateway, parentID string) {
+	t.Helper()
+	g.asyncMu.Lock()
+	defer g.asyncMu.Unlock()
+	for _, w := range g.ledger.Pending[parentID] {
+		if w.Stage == orchestration.WakeInspection {
+			t.Fatalf("unexpected WakeInspection wakeup: %+v", w)
+		}
+	}
+}
+
+func TestNonGitDirectWorkspacePromptCheckpointsAndEmptyDelivery(t *testing.T) {
+	env := newSparseWaveTestEnv(t)
+	g := env.gw
+	g.turnModes.Store(env.mainID, workspaceMode)
+	prompt, mcpOnly := g.coordinatorInstructions(g.sessionSnapshot(env.mainID), true, false)
+	if !mcpOnly {
+		t.Fatal("expected mcpOnly for workspace mode")
+	}
+	if !strings.Contains(prompt, "Workers run directly in this selected directory") || !strings.Contains(prompt, "None yet in this selected directory") {
+		t.Fatalf("unexpected workspace mode prompt: %s", prompt)
+	}
+	if strings.Contains(prompt, "stages an isolated sparse workspace") {
+		t.Fatalf("workspace mode prompt leaked sparse workspace copy: %s", prompt)
+	}
+
+	childID, childRunID := runNonGitDirectWorkspaceChild(t, env, "Edit docs", func(dir string) error {
+		if err := os.MkdirAll(filepath.Join(dir, "docs"), 0755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("# Direct Guide\n"), 0644); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dir, "docs", "nav.md"), []byte("# Nav\n"), 0644)
+	})
+	if _, err := os.Lstat(filepath.Join(env.project.GetDir(), ".git")); !os.IsNotExist(err) {
+		t.Fatal("must not create .git inside non-Git project directory")
+	}
+	assertNoInspectionWakeup(t, g, env.mainID)
+	act := g.orch.Proposal(childID)
+	if act == nil || act.GetNeedsInspection() || act.GetStatus() != clefpb.SubagentStatus_SUBAGENT_STATUS_COMPLETED {
+		cp, ok := g.turnCheckpoint(childID, childRunID)
+		t.Fatalf("unexpected child activity after direct edits: %+v (cpOk=%v cp=%+v dir=%q solirHome=%q)", act, ok, cp, env.project.GetDir(), g.cfg.SolirHome)
+	}
+	if !slices.Equal(act.GetChangedFiles(), []string{"AGENTS.md", "docs/nav.md"}) {
+		t.Fatalf("unexpected changed files: %v", act.GetChangedFiles())
+	}
+	var diffOut clefpb.ProjectDiffResponse
+	callGatewayTestRPC(t, env.clientPipe, "diff-direct", clefpb.ClefOp_CLEF_OP_PROJECT_DIFF, &clefpb.ProjectDiffRequest{
+		ProjectId: env.project.GetId(), SessionId: childID, Source: "turn", TurnId: childRunID,
+	}, &diffOut)
+	if len(diffOut.GetFiles()) != 2 {
+		t.Fatalf("expected 2 turn diff files, got %+v", diffOut.GetFiles())
+	}
+
+	emptyID, _ := runNonGitDirectWorkspaceChild(t, env, "No-op edit", nil)
+	assertNoInspectionWakeup(t, g, env.mainID)
+	emptyAct := g.orch.Proposal(emptyID)
+	if emptyAct == nil || emptyAct.GetNeedsInspection() || !emptyAct.GetEmptyDelivery() {
+		t.Fatalf("expected non-locking EmptyDelivery for no-op child, got %+v", emptyAct)
 	}
 }
